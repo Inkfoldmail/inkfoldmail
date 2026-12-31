@@ -77,7 +77,7 @@ Not from an accepted text: which rights `doctor` and `admin` need exactly; T45c 
 | Port of the vault | For | Published on | Source |
 |---|---|---|---|
 | 7443 | the edge's mail connection | the WireGuard address **only** | B3.1; SCR-055; T45c |
-| 8443 | the members' apps | the WireGuard address **only** | T45c, item 4 |
+| 8443, the port of `client.listen` | the members' apps. In private-network mode they dial 443, and the deployment maps that to this port (SCR-112, decision 5) | the WireGuard address (T45c, item 4). Where the private network's 443 is offered: **NOT SPECIFIED**, below | B3.1; T45c, item 4; SCR-112, decision 5 |
 | 8444 | the web page, only if switched on | the WireGuard address **only** | SCR-079, SCR-082 |
 
 Out: 443, to the certificate authority and the push relay (B3.1).
@@ -89,13 +89,14 @@ Out: 443, to the certificate authority and the push relay (B3.1).
 3. The certificate for the web page is proved inside the TLS handshake (TLS-ALPN-01, SCR-079), which a proxy answers itself.
 4. The gate puts the client's address in front of the connection (SCR-082); a proxy would replace it.
 
-The ports are published on the tunnel's address, never on "all addresses" (T45c, item 4).
+The ports are published on the tunnel's address, never on "all addresses" (T45c, item 4). The private network's 443 of SCR-112, decision 5, is the one thing more, and no card has it yet.
 
-- B3.1 also names port 443 on the private network ("tailnet 443") for the apps. T45c does not publish it, and this page follows T45c.
-- The certificate and key that the vault shows to the apps, **in a test install only** ([SCR-112](../../scr/112-the-key-of-the-client-listener.md), accepted, not built): the key comes on standard input and the certificate stands in the signed configuration. Port 443: SCR-112, decision 5, has the deployment map it to 8443; on a real host that is not accepted yet (T45c, G5).
-- **NOT SPECIFIED:** the mapping of port 443 to 8443 on a real host. Owed by: T45c (G5).
+- B3.1 names "tailnet 443 or `wg0:8443`" for the apps. SCR-112, decision 5 (accepted, for test installs only), rules it: `vault-core` binds the port of `client.listen` and no port below 1024; in private-network mode the client dials 443, and the host or the container maps the private network's 443 to that port. T45c, item 4, is older and has no such mapping. Where the two differ, this page follows SCR-112.
+- The certificate and key that the vault shows to the apps, **in a test install only** ([SCR-112](../../scr/112-the-key-of-the-client-listener.md), accepted, not built): the key comes on standard input and the certificate stands in the signed configuration. A test install has no mapping: its client dials `client.listen` itself (SCR-112, decision 5).
+- **NOT SPECIFIED:** the mapping of 443 on a real host: on which address of the private network it is offered, and whether the host or the container makes it. SCR-112 does not accept making it on a real host, and did not look at how a client on the private network reaches a port that is published on the WireGuard address. Owed by: the CTO, in T45c; the owner (G5, H6).
+- **NOT SPECIFIED:** whether 8443 on the WireGuard address stays beside that mapping. Owed by: the CTO, in T45c.
 - **NOT SPECIFIED:** that certificate and key in a release, who makes them and where they rest. Owed by: a request (O-31).
-- **The access mode is the owner's choice** (H6, open). *Recommended* (*judgment*): the private network, because in public mode nobody can enrol, link a device or recover for now (SCR-101, point 10).
+- **The access mode is the owner's choice** (H6, open). *Recommended* (*judgment*): the private network, because in public mode nobody can enrol, link a device or recover for now (SCR-101, point 10). And in public mode a test install's `vault-core` does not open the listener for the apps until T38 is built (SCR-112).
 - **NOT SPECIFIED:** which private network the members' devices use, and how it is set up. Owed by: the owner (H6), then the CTO.
 
 ## 6. Backups
@@ -130,7 +131,7 @@ The vault tells the edge "I have it" only after the disk has said so; then the e
 | # | Measure | Expect | Source |
 |---|---|---|---|
 | 1 | Kernel and Landlock, **from inside a container** | at least Linux 5.19, Landlock on | SCR-099 |
-| 2 | Subfolder mounts; a lock taken through one mount and seen through the other; rename and hard link between `data`, `auth` and `backup`; a read-only mount of the whole | all work | SCR-104; T45f (its card is still to be written) |
+| 2 | Subfolder mounts; a lock taken through one mount and seen through the other; rename and hard link between `data`, `auth` and `backup`; a read-only mount of the whole | all work | SCR-104; T45f (written in pull request 306, not released) |
 | 3 | The file system under `<vault>`, by name, and that all three parts are on one | one local file system | SCR-104 |
 | 4 | Owner numbers: a file made as 47201 in a container is 47201 on the host and in the other container | the same | SCR-064, open point 1 |
 | 5 | SQLite with a write-ahead log and `synchronous=FULL`, two processes, on that volume | opens, stays in that mode, recovers after a kill | B5.5 |

@@ -93,7 +93,7 @@ Three different things hold these rows, as the third column says. Only the first
 | `edge-smtpd` (47101) | **the resolver's address and port 53, and nothing else.** UDP and TCP. Not the rest of loopback, not the tunnel, not over IPv6 either. Answers on accepted connections to port 25 pass | firewall (T45b) | SCR-102, O4; T45b, item 8 |
 | `edge-keyd` (47104) | nothing | sandbox | SCR-075 |
 | `edge-spool` (47105) | the vault's tunnel address, port 7443. **No other user may open that port** | sandbox; the firewall rule for the other users is T44e's | SCR-055; SCR-075 |
-| `edge-out` (47102) | port 25 anywhere, and DNS | sandbox | B3.1; SCR-005, section 2 |
+| `edge-out` (47102) | port 25 anywhere, and DNS | sandbox (the sandbox limits TCP ports only from Linux 6.7 and never an address; below that, and for addresses, the host's firewall holds it) | B3.1; SCR-005, section 2 |
 | `edge-gate` (47107) | only the configured ports of the vault, through the tunnel | firewall (T28f's rule, T45b) | SCR-075; T45b |
 
 - **The first row is a condition before real mail** (SCR-102, O4). `edge-smtpd` is the program that reads what strangers send. The sandbox cannot limit where it sends UDP before Linux 7.2, and never limits an address, so only the firewall holds it (SCR-102).
@@ -109,7 +109,7 @@ Three different things hold these rows, as the third column says. Only the first
 - That connection has TLS 1.3 with certificates pinned on both sides in the signed configuration (SCR-055, SCR-083, SCR-084). The tunnel alone gives nobody access.
 - `doctor` wants a WireGuard handshake younger than 180 seconds (B5.12).
 - **NOT SPECIFIED:** WireGuard's UDP port, the addresses inside the tunnel, the packet size and the keepalive's number (SCR-055 names 25 s as recalled). Owed by: T45b and T44e.
-- **NOT SPECIFIED:** who makes, keeps and changes the WireGuard keys of both hosts. "No card owns it yet" (T13, D-12). Owed by: the CTO.
+- **NOT SPECIFIED:** who makes, keeps and changes the WireGuard keys of both hosts. "no card owns it yet" (T13, D-12). Owed by: the CTO.
 
 ## 7. How the programs are started
 
@@ -135,7 +135,7 @@ Settings of each service (T45b; B10.5):
 | Restart | always; first after 5 s, longer up to 60 s; never given up |
 
 - **NOT SPECIFIED:** the way to the certificate of port 25: how it is asked for, from whom, and where its file lies. Its key is made by `edge-keyd` and stays there. Owed by: a request of its own (T13, D-5; T48b).
-- An edge without a certificate takes no incoming mail on an install that carries real mail (the CTO's decision of 2026-12-30; SCR-111 is still proposed).
+- An edge without a certificate file. SCR-111 (proposed; its status line says the CTO answered yes to its six sentences) has it start and take mail without TLS, and has `doctor` report a port 25 without `STARTTLS` as a failure before real mail. The CTO decided on 2026-12-30 that an install that carries real mail takes no incoming mail in that state (the row of the decisions log is in pull request 316, not yet on `main`); sentence 5 of SCR-111 is to be changed to match and has not been. Until both are on `main`, treat this as **NOT SPECIFIED**. Owed by: the CTO, in SCR-111 before it is accepted.
 
 ## 8. What must never be on this host
 

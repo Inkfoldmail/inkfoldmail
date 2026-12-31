@@ -42,7 +42,7 @@ Source: SCR-086, decision 4, for every value.
 - The name is `s`, the day the key was made in UTC (year, month, day), then `e` or `r` (SCR-086, decision 4; T13, D-8). `20270115` is an example.
 - An RSA key does not fit into one string of 255 bytes, so its record has two strings (SCR-086, decision 4). Some panels cut it themselves; check the result with `dig` either way (*general practice*).
 - The private halves are made by `edge-keyd` and never leave it (B5.4; card T13d2a).
-- **Compare each value with what the edge shows on its own console.** "A record from a wrong place would let its maker sign as this domain" (SCR-086, decision 4).
+- **Compare each value with what the edge shows on its own console.** "a record from a wrong place would let its maker sign as this domain" (SCR-086, decision 4).
 - **NOT SPECIFIED:** the command that shows the public halves on the edge. Owed by: a request of its own (T13, D-9).
 
 ### Only if the owner switches the web page on
@@ -61,7 +61,7 @@ Source: SCR-079, change 4. The web name must differ from the mail server's name 
 
 - MTA-STS, TLS-RPT, TLSA and WKD: "Mail arrives without them" (SCR-086, decision 4).
 - `rua` in DMARC: nothing here reads the reports (SCR-086, decision 4; whether a household wants it is an open question there).
-- **A second MX of anybody else.** "Mail there would not be sealed" (SCR-086, decision 4).
+- **A second MX of anybody else.** "mail there would not be sealed" (SCR-086, decision 4).
 - **NOT SPECIFIED:** the address record of `mail-api.example.org`, under which native apps reach the vault through the edge (B5.11). SCR-086 lists it as an open question and recommends A and AAAA to the edge in round 1. Owed by: the CTO (SCR-086, "Open questions").
 
 ## 2. The order, and the check after each step
@@ -97,7 +97,7 @@ inkfoldmail doctor --host edge --domain example.org --edge-ipv4 192.0.2.10 --edg
 2. `doctor` ends with 0 on both hosts, on the edge once for each domain. One of its checks is that the MX already names the edge (SCR-086, decisions 1 and 3).
 3. An owner sets the domain active (SCR-003, part a). **There is no way back** in part a.
 4. Then two tests by a person (SCR-003, O1, which puts them after step 3): port 25 of the edge answers `220` from a network that is neither the edge's nor blocked for port 25; and one test mail goes to a mailbox outside the install and one comes back. The first one's `Authentication-Results` says `pass` for `spf`, `dkim` and `dmarc` (SCR-086, decision 3).
-   Both need cards that are not built: receiving needs the account's KeyBundle at the edge (SCR-004, part b), sending is SCR-003's part b.
+   Both need cards that are not built: receiving needs the account's KeyBundle at the edge (SCR-004, part b), sending is SCR-003's part b (proposed).
 5. The time to live goes up to 3,600.
 
 **Later, by the owner's hand:** `p=quarantine` after a month without trouble, not `p=reject` (SCR-086, decision 4). DKIM keys change every 6 months, with old and new names side by side (B10.5).

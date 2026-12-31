@@ -58,7 +58,7 @@ After that, an upgrade is: backup, new version, start, `doctor`; the vault first
 - [ ] **Decide what unlocks the vault's login secret after a restart** (O-33).
 - [ ] **Name the outside mailbox** for the test mail (SCR-086).
 - [ ] **Agree to the terms of a free certificate authority and name a contact,** then have the account made (SCR-079). Not before.
-- [ ] **Say whether the web page is wanted now.** *Recommended:* later. Mail works without it, and each part that is left out is one less to go wrong.
+- [ ] **Say whether the web page is wanted now.** *Recommended:* later (decisions log, 2026-12-29: "The first real install does not wait for the web page"). Mail works without it, and each part that is left out is one less to go wrong.
 - [ ] **Say whether anything else sends mail for either domain** (dns 4).
 - [ ] **Say whether a domain receives mail elsewhere today,** to the CTO and not in this repository.
 - [ ] **Look at the terms of the block lists** if `doctor` is to ask them (T44).
@@ -75,7 +75,7 @@ After that, an upgrade is: backup, new version, start, `doctor`; the vault first
 | The logins are out of the mail program's reach | SCR-102, O3; SCR-104 | T22d3b (merged, 271), T28d, T28e1, T30a, T30b, T44e3, T45c; the follow-up of T44d1 |
 | The firewall holds `edge-smtpd` to the resolver | SCR-102, O4 | T45b |
 | Receiving works at all: KeyBundles at the edge, the address parser, the replies, staging, the clock that once stood far ahead | SCR-003, "Is part a enough to receive?" | SCR-004 part b; T12d (merged, 252); SCR-107; T17d |
-| Sending works at all | SCR-003 | SCR-003 part b; T24 |
+| Sending works at all | SCR-003 | SCR-003 part b (proposed); T24 |
 | Domains and addresses are accepted for more than test installs | SCR-003, status | the CTO |
 | The rules for outgoing mail, and for mail after a restore | SCR-005 | T24e, T25d |
 | A restored vault can go on receiving for members who changed devices or keys | SCR-078, "Open" | a request of its own |
@@ -84,6 +84,9 @@ After that, an upgrade is: backup, new version, start, `doctor`; the vault first
 | Who can restart `vault-auth` is ruled | SCR-103 | – |
 | The length of the envelope that the vault learns is ruled | SCR-004, part a (O6) | the CTO |
 | One real start of both hosts, with a power cut of each | T45d | T45d |
+| The owner has answered on INV-2 for the key that stages a received message | SCR-107, status | – |
+| The owner has answered K-O2: until then nobody can enrol in the real program | SCR-004, part b | – |
+| The listener for the apps is accepted for more than test installs | SCR-112, status | T38; O-31 |
 | The review of the cryptography | B6.9; decisions log, 2026-12-30: no paid review, a second pass by Fable 5.2, and everything stays marked "not reviewed by a human cryptographer" | – |
 
 This table is what was found, not a promise that it is all.
@@ -112,14 +115,15 @@ Every gap that the three pages mark, and those that belong to no page.
 | The base image and its digest | the CTO at G3 | vault 4 |
 | A new image by hand while there is no signed update | a request on INV-15 and FR-18 (T45c) | vault 4 |
 | The vault's certificate for the apps in a release | a request (O-31) | vault 5 |
-| The mapping of port 443 to 8443 on a real host | T45c; the owner (G5) | vault 5 |
+| The mapping of 443 on a real host: the address, who makes it, and whether 8443 on the WireGuard address stays beside it | the CTO (T45c); the owner (G5, H6) | vault 5 |
+| Whether an install with real mail takes mail while port 25 has no certificate file | the CTO, in SCR-111 | edge 7 |
 | Who makes the key that signs the list of addresses | a request (SCR-003, O8) | – |
 | The members' private network | the owner (H6), then the CTO | vault 5 |
 | How to prove that the machine's `fsync` tells the truth | the CTO; no card | vault 7 |
 | The vault's keys at rest, and what unlocks the login secret | O-31, O-33 | vault 4 |
 | The size of the edge's spool | E-8; ADR-008 (proposed) | edge 2 |
 | Enrolment and recovery in public mode | a request (SCR-101, point 10) | vault 5 |
-| The way of `inkfoldmail-admin` into a running vault | SCR-093 (reserved, SCR-079); T30f | – |
+| The way of `inkfoldmail-admin` into a running vault | SCR-093 (reserved, not written; named in SCR-079 and T30); T30f | – |
 | Who tells the operator that a program stopped | the health card (T15g, OP-7) | – |
 
-**Texts that disagree, for the CTO.** B1.3 has containers on both hosts, T45's ruling has plain services on the edge for the first install (this plan follows T45). SCR-055 lets the edge open the mail connection, a table of SCR-086 says the vault does (this plan follows SCR-055). T45c still has the folders from before SCR-104 (this plan follows SCR-104).
+**Texts that disagree, for the CTO.** B1.3 has containers on both hosts, T45's ruling has plain services on the edge for the first install (this plan follows T45). SCR-055 lets the edge open the mail connection, a table of SCR-086 says the vault does (this plan follows SCR-055). T45c still has the folders from before SCR-104 (this plan follows SCR-104). T45c, item 4, has no mapping of the private network's 443, which SCR-112, decision 5, has (this plan follows SCR-112). SCR-111, sentence 5, has an edge without a certificate take mail without TLS, against the CTO's decision of 2026-12-30 ([edge-host.md](edge-host.md), section 7). B3.1 says that in tailnet mode `edge-gate` does not run and `edge-public` binds port 443; T45b gives `edge-gate` a unit and `edge-public` none, while this plan recommends the private network. SCR-086 enters the MX in round 1, this plan last ([dns.md](dns.md), section 2).

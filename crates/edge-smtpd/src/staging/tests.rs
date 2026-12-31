@@ -28,6 +28,8 @@ const CHUNK: usize = 65_536;
 const SHARE: u64 = 52_441_616;
 const SHARE_BYTES: usize = 52_441_616;
 const NO_ROOM: [u8; 6] = [0, 0, 0, 2, 0xaf, 1];
+/// Far above what a socket holds on any system, so that the session is still sending when the stand-in answers.
+const LONG: usize = 32 * CHUNK;
 
 /// A session that waits for something that does not come fails its test: then the clock runs on by itself.
 pub(crate) fn paused<T>(work: impl Future<Output = T>) -> T {
@@ -466,7 +468,7 @@ fn a_full_spool_ends_one_message() {
         let listener = UnixListener::bind(place.path()).unwrap();
         let path = place.path();
         let budgets = budgets();
-        let text = message(3 * CHUNK);
+        let text = message(LONG);
         let full = async {
             let (mut stream, _) = listener.accept().await.unwrap();
             stream.read_exact(&mut vec![0; CHUNK + 8]).await.unwrap();
@@ -550,7 +552,7 @@ async fn drain(stream: &mut UnixStream) -> usize {
 fn a_refused_answer_is_seen_while_sending() {
     paused(async {
         let budgets = budgets();
-        let text = message(10 * CHUNK);
+        let text = message(LONG);
         let began = Instant::now();
         let (after, refused) = against(&budgets, &text, |mut stream| async move {
             // Reads no more than a little, and says that there is no room.
@@ -561,13 +563,13 @@ fn a_refused_answer_is_seen_while_sending() {
         .await;
         assert_eq!(refused.err(), Some(NotStaged::NoRoom));
         assert_eq!(began.elapsed(), Duration::ZERO, "a deadline was waited out");
-        assert!(after < 2 * CHUNK, "it wrote on: {after}");
+        assert!(after < LONG / 2, "it wrote on: {after}");
     });
 }
 
 #[test]
 fn an_answer_that_is_wrong_is_a_failure() {
-    let long = message(3 * CHUNK);
+    let long = message(LONG);
     let short = message(100);
     let mut early = Vec::new();
     SpoolToStaging::Staged(Back { bytes: b"early" })
@@ -643,7 +645,7 @@ fn every_way_out_closes() {
         let path = place.path();
         let budgets = budgets();
         let mut staging = Staging::new(place.spool(&path), &budgets, PEER, DEADLINES).unwrap();
-        let text = message(10 * CHUNK);
+        let text = message(LONG);
         let dropped = timeout(Duration::from_secs(1), staging.piece(&text));
         assert!(dropped.await.is_err());
         let (mut stream, _) = listener.accept().await.unwrap();

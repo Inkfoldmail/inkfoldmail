@@ -86,9 +86,11 @@ fn a_stranger_at_the_socket_gets_nothing() {
         let result = runtime.block_on(stage(spool, &budgets, b"text"));
         assert_eq!(result.is_ok(), trusted, "{uid}");
         drop(result);
-        let came = said
-            .map(Result::unwrap)
-            .find_map(|line| line.split("came: ").nth(1).map(str::to_owned))
+        // All of it: a pipe that is closed early fails the stand-in.
+        let rest: Vec<String> = said.map(Result::unwrap).collect();
+        let came = rest
+            .iter()
+            .find_map(|line| line.split("came: ").nth(1))
             .unwrap();
         assert_eq!(came != "0", trusted, "{uid}");
         assert!(listener.wait().unwrap().success(), "{uid}");

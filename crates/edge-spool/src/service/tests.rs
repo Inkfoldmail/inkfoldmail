@@ -15,8 +15,9 @@ use std::sync::atomic::{AtomicU16, AtomicUsize};
 use std::thread;
 
 use inkfold_evp::{
-    Ack, Budget, Deliver, DeliverPiece, EdgeSig, EdgeToVault, LARGEST_FRAME, LARGEST_PIECE, PROTO,
-    Piece, Record, SessionToSpool, Stage, StagingToSpool, Uuid, VaultToEdge, Welcome,
+    Ack, Budget, Deliver, DeliverPiece, Directory, EdgeSig, EdgeToVault, LARGEST_FRAME,
+    LARGEST_PIECE, PROTO, Piece, Record, SessionToSpool, Stage, StagingToSpool, Uuid, VaultToEdge,
+    Welcome,
 };
 use inkfold_obs::Registry;
 use inkfold_spool::Name;
@@ -24,6 +25,7 @@ use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
 
 use super::*;
+use crate::routes::tests::{INSTALL, container, says, signer};
 use crate::staging::{Real, START, Start, Unnamed};
 
 const MS: Duration = Duration::from_millis(1);
@@ -367,8 +369,8 @@ fn settings(root: &Path) -> Settings {
     Settings {
         routes,
         routes_owner,
-        directory_key: [0; 32],
-        install_id: [0; 16],
+        directory_key: signer().public_half(),
+        install_id: INSTALL,
         root: root.to_owned(),
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -1841,4 +1843,85 @@ fn the_service_stores_after_a_refused_line_and_a_hang_line() {
     let mut program = place.start_into("held", PathBuf::new(), full);
     refused_and_hung(&place, &mut program);
     is_still_full(pipe);
+}
+
+/// Card T15k, tests 1 and 13: the real `run`, from the frame on the link to the file, and every line that this
+/// writes (INV-7). The log check of [`Program::log`] is that of every test here.
+#[test]
+fn a_directory_of_the_vault_is_stored_and_its_lines_hold_names_and_versions_only() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    let file = place.root.join("routes/directory");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let bytes = container(says(now));
+    let lines = |program: &Program<'_>| -> Vec<String> {
+        let all = program.log().into_iter();
+        all.filter(|line| line.contains("directory")).collect()
+    };
+    let mut say = |signed: &[u8], count: usize| {
+        let began = Instant::now();
+        edge.say(VaultToEdge::Directory(Directory { signed }));
+        until("its line", || lines(&program).len() >= count);
+        began.elapsed()
+    };
+
+    let took = say(&bytes, 1);
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    let stored = fs::metadata(&file).unwrap();
+    assert_eq!(stored.mode() & 0o7777, 0o644);
+    // The same again, which has no line: the one behind it has, and the file is as it was.
+    edge.say(VaultToEdge::Directory(Directory { signed: &bytes }));
+    let mut say = |signed: &[u8], count: usize| {
+        edge.say(VaultToEdge::Directory(Directory { signed }));
+        until("its line", || lines(&program).len() >= count);
+    };
+    say(&container(says(now - 1)), 2);
+    assert_eq!(fs::metadata(&file).unwrap().ino(), stored.ino());
+    say(b"rubbish", 3);
+    fs::create_dir(place.root.join("routes/directory.new")).unwrap();
+    say(&container(says(now + 1)), 4);
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    println!("from the frame to the line of the first: {took:?}");
+
+    assert_eq!(program.quit(), Some(0));
+    let expected = [
+        format!(r#""INFO" "a directory is taken" version="{now}""#),
+        format!(
+            r#""ERROR" "a directory is refused" refusal="Older" version="{}" left_out="0""#,
+            now - 1
+        ),
+        r#""ERROR" "a directory is refused" refusal="WrongLabel" left_out="0""#.to_owned(),
+        format!(
+            r#""ERROR" "a directory is not safely stored" refusal="WriteFailed" version="{}" left_out="0""#,
+            now + 1
+        ),
+    ];
+    assert_eq!(lines(&program), expected);
+    let log = fs::read_to_string(&program.log).unwrap().to_lowercase();
+    // `dir_key`, the row, the account and the domain of the test's Directory.
+    for marked in ["0d0d0d", "13, 13", "010101", "a0a0a0", "example.org"] {
+        assert!(!log.contains(marked), "{marked}");
+    }
+}
+
+/// Card T15k, test 8: with a folder that is not as it must be, nothing is served.
+#[test]
+fn a_folder_of_the_directory_that_is_not_as_it_must_be_ends_the_start() {
+    let place = Place::new();
+    let routes = place.root.join("routes");
+    fs::set_permissions(&routes, Permissions::from_mode(0o750)).unwrap();
+    let mut program = place.start("run");
+    assert_eq!(program.end(), Some(1));
+    let last = program.log().pop().unwrap();
+    assert_eq!(
+        last,
+        r#""ERROR" "the folder of the directory is not as it must be""#
+    );
+    assert!(!place.is_there("s"), "it has listened");
+    assert_eq!(fs::metadata(&routes).unwrap().mode() & 0o7777, 0o750);
 }

@@ -217,7 +217,7 @@ It cannot read mail, have mail sealed to a key that no device signed (INV-16), m
 4. Decision 4: each bound at its last good and its first bad second; equal version with the same signed part, with the same part under a second valid signature (nothing to do), and with another part (`Conflict`); the old one is still in use after each refusal.
 5. The normal form: a table of cases, and a proptest that applying it twice changes nothing. One table of vectors is read by the tests of the edge **and** of whatever makes a row.
 6. Binary search against a plain search, for any rows (proptest).
-7. The file: cut off at any byte, or with the process killed at each step of the write: the old or the new Directory, never a third state. Another owner or mode: refused.
+7. The file: cut off at any byte, or with the process killed at each step of the write: the old or the new Directory, never a third state. Another owner or mode: refused. **(The CTO, 2026-12-31, at the review of card T15k:** the last sentence speaks of the reader of the file, `edge-smtpd`, and is card T12c3a's. `edge-spool`, which writes the file, checks the folder and not the stored file: for it that file is the version floor only, and the signature decides whether it counts.**)**
 8. The programs: no file, no listener; expiry while running gives `451 4.7.0`, a new file gives `250` again without a restart.
 9. The vault: an address with a filter or of kind `catchall` means that nothing is issued; a killed address is gone from the next one.
 10. **A burst:** 1,000 aliases imported at once. The edge accepts every Directory that is issued, no version is above the vault's clock, and the last one has all 1,000.

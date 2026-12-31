@@ -234,7 +234,7 @@ fn require_tls_is_a_parameter_after_tls_only() {
             "501 5.5.4",
             "250 2.1.0",
             "250 2.1.5",
-            "250 2.6.0"
+            "554 5.6.0 message is empty"
         ]
     );
     assert!(world.lock().envelopes[0].require_tls);
@@ -357,7 +357,7 @@ fn commands_in_one_read_are_answered_in_their_order() {
             "550 5.1.1",
             "250 2.1.5",
             "354 Start mail input",
-            "250 2.6.0",
+            "554 5.6.0 message is empty",
             "221 2.0.0 edge.example",
         ]
     );
@@ -400,7 +400,7 @@ fn tls_begins_with_nothing_from_before_it() {
             "503 5.5.1",
             "250 2.1.0",
             "250 2.1.5",
-            "250 2.6.0",
+            "554 5.6.0 message is empty",
         ]
     );
 }

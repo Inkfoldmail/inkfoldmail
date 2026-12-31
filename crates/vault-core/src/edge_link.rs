@@ -402,6 +402,18 @@ mod tests {
     }
 
     #[test]
+    fn a_link_with_nothing_to_say_says_nothing_and_stays() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        assert!(runtime.block_on(Quiet.ask()).is_none());
+        assert!(Quiet.heard(OutSaid::Store {
+            store: [0; 16],
+            accepted: 0
+        }));
+    }
+
+    #[test]
     fn what_the_vault_does_not_use_yet_is_counted() {
         let dropped = Dropped::default();
         dropped.submission_key(b"key");

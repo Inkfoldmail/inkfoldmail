@@ -26,8 +26,7 @@ const DATA: BitFlags<AccessFs> = make_bitflags!(AccessFs::{
     ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Truncate
 });
 /// Below `data/accounts`, on top of that: folders, and the move between them. No other path has `Refer`.
-pub const ACCOUNTS: BitFlags<AccessFs> =
-    make_bitflags!(AccessFs::{MakeDir | RemoveDir | Refer});
+pub const ACCOUNTS: BitFlags<AccessFs> = make_bitflags!(AccessFs::{MakeDir | RemoveDir | Refer});
 /// Below `data/snapshots`, on top of that: folders. A set is renamed in the one directory, so it needs no move.
 const SNAPSHOTS: BitFlags<AccessFs> = make_bitflags!(AccessFs::{MakeDir | RemoveDir});
 /// The lock on the directory, a dead socket that goes, and the new one.
@@ -240,6 +239,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
+    // `SQLite` waits with it while a database is busy.
+    (libc::SYS_nanosleep, ANY),
     #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),
     // The databases, the blob store and the copies. It makes no file, or one without a special bit.

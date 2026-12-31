@@ -166,13 +166,25 @@ pub fn step(name: &str) {
     // Step 4, where `main` confines the program: the child of a test is confined as it is, so that every test of the
     // start runs in the sandbox (card T28e1).
     #[cfg(target_os = "linux")]
-    if name == "sandbox" && env::var_os(CHILD).is_some() {
-        let dir = PathBuf::from(env::var_os(CHILD).unwrap());
-        crate::sandbox_tests::confine(&crate::sandbox::View {
-            data: &dir.join("data"),
-            health: &dir.join("run"),
-            link_port: link().vault.port(),
-        });
+    if name == "sandbox"
+        && let Some(dir) = env::var_os(CHILD).map(PathBuf::from)
+    {
+        let (data, health) = (dir.join("data"), dir.join("run"));
+        // A test that takes one of them away, or puts a file there, is about the refusal of a later step. The program
+        // itself would refuse here already.
+        let folders = [
+            &data,
+            &data.join("accounts"),
+            &data.join("snapshots"),
+            &health,
+        ];
+        if folders.into_iter().all(|folder| folder.is_dir()) {
+            crate::sandbox_tests::confine(&crate::sandbox::View {
+                data: &data,
+                health: &health,
+                link_port: link().vault.port(),
+            });
+        }
     }
 }
 

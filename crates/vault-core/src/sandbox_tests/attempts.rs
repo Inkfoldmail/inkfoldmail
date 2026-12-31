@@ -6,11 +6,12 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::sync::mpsc;
 
-use inkfold_store::{AccountUuid, Databases, database_path};
-use inkfold_tenancy::create_database;
+use std::time::Duration;
+
+use inkfold_store::{AccountUuid, database_path};
+use inkfold_tenancy::{AccountDbPool, create_database};
 
 use super::*;
-use crate::databases::PoolDatabases;
 use crate::health::{self, SOCKET};
 
 /// The port that the view has, and another one.
@@ -178,9 +179,14 @@ pub fn every_account(root: &Path) {
         drop(create_database(&path).unwrap());
     }
     confine(&view(&data, &health));
-    let databases = PoolDatabases::open(8192, &data, || std::time::Duration::ZERO).unwrap();
-    for &id in &ids {
-        let writer = databases.writer(id).unwrap();
+    let path = {
+        let data = data.clone();
+        move |a: &AccountUuid| database_path(&data, *a)
+    };
+    // The pool of the program, at its own limit.
+    let pool = AccountDbPool::new(8192, path, || Duration::ZERO).unwrap();
+    for id in &ids {
+        let writer = pool.writer(id, Duration::from_secs(5)).unwrap();
         writer
             .execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES (randomblob(9000));")
             .unwrap();
@@ -321,7 +327,11 @@ fn only_the_port_of_the_link_is_bound() {
     assert_eq!(outcome("bind another port", &[]), expected);
     assert_eq!(outcome("bind another port", &[FREE]), "done");
     if abi >= 4 {
-        assert_eq!(outcome("connect over tcp", &[TRACE]), EACCES, "Landlock alone");
+        assert_eq!(
+            outcome("connect over tcp", &[TRACE]),
+            EACCES,
+            "Landlock alone"
+        );
     }
 }
 
@@ -336,21 +346,21 @@ fn every_account_of_a_full_install_is_opened_written_and_checkpointed() {
     command
         .arg(inner.get_program())
         .args(inner.get_args())
-        .envs(inner.get_envs().filter_map(|(key, value)| Some((key, value?))))
+        .envs(
+            inner
+                .get_envs()
+                .filter_map(|(key, value)| Some((key, value?))),
+        )
         .current_dir(place.root());
     assert_eq!(result(&command.output().unwrap()), "done");
 }
 
-/// Card T28e1, test 6 (SCR-102, test 5).
+/// Card T28e1, test 6 (SCR-102, test 5). That a missing folder is no start is in `a_missing_folder_is_no_start`.
 #[test]
-fn the_health_socket_is_made_where_a_dead_one_lies_and_a_missing_folder_is_no_start() {
+fn the_health_socket_is_made_where_a_dead_one_lies() {
     let place = Place::new();
     let output = place.program("the health socket").output().unwrap();
     assert_eq!(result(&output), "done");
-    fs::remove_dir_all(place.root().join("run")).unwrap();
-    let output = place.program("the health socket").output().unwrap();
-    // The dead socket cannot be made, so this case ends before `confine`.
-    assert!(!output.status.success());
 }
 
 /// Every path of the view has to be there.
@@ -359,7 +369,11 @@ fn a_missing_folder_is_no_start() {
     for missing in ["data", "data/accounts", "data/snapshots", "run"] {
         let place = Place::new();
         fs::remove_dir_all(place.root().join(missing)).unwrap();
-        let output = place.program("a start behind a wall").output().unwrap();
-        assert_eq!(result(&output), "a path of the sandbox is missing", "{missing}");
+        let output = place.program("a start that is refused").output().unwrap();
+        assert_eq!(
+            result(&output),
+            "a path of the sandbox is missing",
+            "{missing}"
+        );
     }
 }

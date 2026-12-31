@@ -12,10 +12,9 @@ use crate::sandbox::Refused;
 /// The call that the wall refuses.
 const WALL: &str = "T28E_WALL";
 
-/// The program's side: another filter stands around it, and refuses one call. Without one it shows what the view asks
-/// for.
+/// The program's side: another filter stands around it, and refuses one call.
 pub fn behind_a_wall(root: &Path) {
-    let wall: libc::c_long = env::var(WALL).map_or(-1, |wall| wall.parse().unwrap());
+    let wall: libc::c_long = env::var(WALL).unwrap().parse().unwrap();
     let filter = SeccompFilter::new(
         BTreeMap::from([(wall, Vec::new())]),
         SeccompAction::Allow,
@@ -24,14 +23,18 @@ pub fn behind_a_wall(root: &Path) {
     );
     let filter: BpfProgram = filter.unwrap().try_into().unwrap();
     apply_filter(&filter).unwrap();
+    refusal(root);
+}
+
+/// The program's side: it shows the line with which the view is refused.
+pub fn refusal(root: &Path) {
     let (data, health) = (root.join("data"), root.join("run"));
     let view = View {
         data: &data,
         health: &health,
         link_port: 0,
     };
-    let refused =
-        linux::confine(&view, linux::ACCOUNTS, SeccompAction::KillProcess).unwrap_err();
+    let refused = linux::confine(&view, linux::ACCOUNTS, SeccompAction::KillProcess).unwrap_err();
     println!("\nresult: {}", refused.line());
 }
 
@@ -249,7 +252,10 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         (libc::SYS_open, opened(1)),
     ]);
     #[cfg(target_arch = "aarch64")]
-    expected.extend([(libc::SYS_fchmodat, plain(2)), (libc::SYS_mkdirat, plain(2))]);
+    expected.extend([
+        (libc::SYS_fchmodat, plain(2)),
+        (libc::SYS_mkdirat, plain(2)),
+    ]);
     assert_eq!(held, expected);
 }
 

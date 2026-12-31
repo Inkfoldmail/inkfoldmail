@@ -98,7 +98,11 @@ pub fn confine(view: &View<'_>) -> Result<Abi, Refused> {
         return Err(Refused::LoginFolder);
     }
     std::panic::set_hook(Box::new(write_panic));
-    linux::confine(view, linux::ACCOUNTS, seccompiler::SeccompAction::KillProcess)
+    linux::confine(
+        view,
+        linux::ACCOUNTS,
+        seccompiler::SeccompAction::KillProcess,
+    )
 }
 
 #[cfg(not(target_os = "linux"))]

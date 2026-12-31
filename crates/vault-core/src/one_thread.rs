@@ -4,9 +4,9 @@
 //! thread, as `vault-core` does.
 
 use std::error::Error;
+use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::ExitStatusExt;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::{env, fs, thread};
@@ -57,8 +57,8 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
         health: &place.join("run"),
         link_port: 0,
     };
-    let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;
-    abi.log();
+    sandbox::confine(&view).map_err(sandbox::Refused::line)?;
+    sandbox::log_in_force();
     if does == "make a unix datagram socket" {
         UnixDatagram::unbound()?;
     }
@@ -143,7 +143,10 @@ fn login_folder() -> Result<(), Box<dyn Error>> {
         let output = command.env(DOES, "nothing").env(PLACE, &place.0).output()?;
         let said = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{what}: {said}");
-        assert!(said.contains(sandbox::Refused::LoginFolder.line()), "{what}: {said}");
+        assert!(
+            said.contains(sandbox::Refused::LoginFolder.line()),
+            "{what}: {said}"
+        );
         println!("{what} at data/auth: no start");
     }
     Ok(())

@@ -42,12 +42,25 @@ pub fn try_the_login_folder(root: &Path) {
     let mut tries: Vec<(&str, io::Result<()>)> = vec![
         ("list", fs::read_dir(&auth).map(drop)),
         ("read", File::open(&database).map(drop)),
-        ("write", File::options().write(true).open(&database).map(drop)),
-        ("truncate", File::options().write(true).truncate(true).open(auth.join("victim")).map(drop)),
+        (
+            "write",
+            File::options().write(true).open(&database).map(drop),
+        ),
+        (
+            "truncate",
+            File::options()
+                .write(true)
+                .truncate(true)
+                .open(auth.join("victim"))
+                .map(drop),
+        ),
         ("make", File::create_new(auth.join("made")).map(drop)),
         ("remove", fs::remove_file(auth.join("victim"))),
         ("link in data", File::open(data.join("link")).map(drop)),
-        ("through the data", File::open(data.join("../auth/auth.db")).map(drop)),
+        (
+            "through the data",
+            File::open(data.join("../auth/auth.db")).map(drop),
+        ),
     ];
     if entered.is_some() {
         tries.push(("entered before", File::open("auth.db").map(drop)));
@@ -56,7 +69,10 @@ pub fn try_the_login_folder(root: &Path) {
         let found = openat(folder, "auth.db", OFlags::RDONLY, Mode::empty());
         tries.push(("opened before", found.map(drop).map_err(io::Error::from)));
     }
-    tries.push(("rename into data", fs::rename(&database, data.join("moved"))));
+    tries.push((
+        "rename into data",
+        fs::rename(&database, data.join("moved")),
+    ));
     for (name, found) in tries {
         println!("\ntried {name}: {}", answer(found));
     }
@@ -103,7 +119,11 @@ fn vault(second: bool) -> Place {
     }
     chown(root.join("run"), Some(CORE), Some(OPERATOR)).unwrap();
     mode(&root.join("run"), 0o710);
-    assert_eq!(fs::metadata(&data).unwrap().uid(), CORE, "this test needs root");
+    assert_eq!(
+        fs::metadata(&data).unwrap().uid(),
+        CORE,
+        "this test needs root"
+    );
     place
 }
 
@@ -139,27 +159,47 @@ fn the_login_folder_cannot_be_opened() {
     let abi = abi();
     println!("Landlock ABI {abi}");
     for second in [false, true] {
-        if !second {
+        if second {
+            let free = tried(&as_core(&vault(true), "the login folder", true, true));
+            for (name, found) in &free {
+                assert!(
+                    found == EACCES || found == EXDEV,
+                    "owner and mode: {name}: {found}"
+                );
+            }
+        } else {
             // The same calls succeed without the sandbox, so that owner and mode do not answer for it.
             let free = tried(&as_core(&vault(false), "the login folder", false, true));
             assert!(free.iter().all(|(_, found)| found == "done"), "{free:?}");
             assert_eq!(free.len(), 11, "{free:?}");
-        } else {
-            let free = tried(&as_core(&vault(true), "the login folder", true, true));
-            for (name, found) in &free {
-                assert!(found == EACCES || found == EXDEV, "owner and mode: {name}: {found}");
-            }
         }
         let confined = tried(&as_core(&vault(second), "the login folder", second, false));
         assert_eq!(confined.len(), if second { 9 } else { 11 }, "{confined:?}");
         for (name, found) in &confined {
             let refused = found == EACCES || (name == "rename into data" && found == EXDEV);
-            assert!(refused, "round {}: {name}: {found}", 1 + usize::from(second));
+            assert!(
+                refused,
+                "round {}: {name}: {found}",
+                1 + usize::from(second)
+            );
         }
     }
     let place = vault(false);
-    assert_eq!(result(&as_core(&place, "a hard link of the login database", false, true)), "done");
-    let output = as_core(&vault(false), "a hard link of the login database", false, false);
+    assert_eq!(
+        result(&as_core(
+            &place,
+            "a hard link of the login database",
+            false,
+            true
+        )),
+        "done"
+    );
+    let output = as_core(
+        &vault(false),
+        "a hard link of the login database",
+        false,
+        false,
+    );
     assert!(was_ended_by_the_filter(output.status), "{output:?}");
 }
 
@@ -171,7 +211,10 @@ fn a_login_database_inside_the_data_folder_would_be_opened() {
     let data = place.root().join("data");
     fs::create_dir(data.join("auth")).unwrap();
     fs::write(data.join("auth/auth.db"), "a login").unwrap();
-    let output = place.program("read the login database in the data").output().unwrap();
+    let output = place
+        .program("read the login database in the data")
+        .output()
+        .unwrap();
     assert_eq!(result(&output), "done");
 }
 
@@ -179,7 +222,14 @@ fn a_login_database_inside_the_data_folder_would_be_opened() {
 #[test]
 fn only_a_missing_login_folder_lets_the_start_go_on() {
     assert!(login_folder_absent(Some(libc::ENOENT)));
-    for error in [None, Some(libc::EACCES), Some(libc::ENOTDIR), Some(libc::ELOOP), Some(libc::EIO), Some(0)] {
+    for error in [
+        None,
+        Some(libc::EACCES),
+        Some(libc::ENOTDIR),
+        Some(libc::ELOOP),
+        Some(libc::EIO),
+        Some(0),
+    ] {
         assert!(!login_folder_absent(error), "{error:?}");
     }
 }

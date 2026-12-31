@@ -44,6 +44,7 @@ fn the_program() {
         "the version" => println!("\nresult: {}", kernel()),
         "the lines of the versions" => starts::log_each_version(),
         "a start behind a wall" => starts::behind_a_wall(&root),
+        "a start that is refused" => starts::refusal(&root),
         "the login folder" => login::try_the_login_folder(&root),
         "a hard link of the login database" => login::hard_link(&root),
         "the accounts of the pool" => attempts::every_account(&root),

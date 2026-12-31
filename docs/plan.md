@@ -95,7 +95,7 @@ card's own branch and arrives here when that card merges.
 | [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | `341-t13b2b` | 239 | merged (239); it starts in a test install only |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key | none | none | split into T13c1, T13c2, T13c3 and T13g; nothing is left in it |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | `277-t13c1` | 206 | merged (206) |
-| [T13c2](../plan/tasks/T13.md) | the seal key's way in, in a test install | none | none | card written, not released; its sentences for SCR-074 are ruled and not in that request yet |
+| [T13c2](../plan/tasks/T13.md) | the seal key's way in, in a test install | `498-t13c2` | 358 | in review (pull request 358) |
 | [T13c3](../plan/tasks/T13.md) | `edge-smtpd` asks `edge-keyd` for a seal | `444-t13c3-ask-for-a-seal` | 314 | merged (314, in train 6) |
 | [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | `322-t13d1` | 229 | merged (229); a configuration with `edge.seal_keys` cannot start before T13c2 |
 | [T13d2a](../plan/tasks/T13.md) | `edge-keyd` makes the DKIM keys, and the link's key with its certificate | `489-t13d2a` | 356 | released by the CTO on 2026-12-31; in review (pull request 356), branch `489-t13d2a`; T15b1, which its test in `inkfold-evp` waited for, is merged (129) |

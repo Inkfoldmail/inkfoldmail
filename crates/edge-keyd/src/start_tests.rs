@@ -7,7 +7,11 @@
 
 use std::env;
 use std::fs;
+#[cfg(not(feature = "test-install"))]
+use std::fs::File;
 use std::io::{PipeReader, PipeWriter, Read, Write, pipe};
+#[cfg(not(feature = "test-install"))]
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::chown;
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
@@ -15,12 +19,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use inkfold_config::TEST_MARKER;
+#[cfg(not(feature = "test-install"))]
+use inkfold_config::load;
+#[cfg(not(feature = "test-install"))]
+use inkfold_signed::ed25519::SigningKey;
 
 use crate::dkim::tests::DOMAIN;
 use crate::memory::NEEDED;
 use crate::socket::tests::{Edge, Running, State, in_shell, set_mode, state};
 use crate::socket::{EDGE_KEYD, PLACES, RUN};
 use crate::unlock::tests::{LINK_SEED, certificate, hex, input, keys, owner, signed};
+#[cfg(not(feature = "test-install"))]
+use crate::unlock::{self, Locked};
 
 #[cfg(target_os = "linux")]
 mod core_file;
@@ -33,6 +43,8 @@ const ETC: &str = "/etc/inkfoldmail";
 const VAR: &str = "/var/lib/inkfoldmail";
 /// As many as a configuration may have.
 const DOMAINS: u8 = 7;
+/// As many as fit on standard input beside a seed: 2 keys, the seed and 12 are 15 items of the 16.
+const SEALED_DOMAINS: u8 = 6;
 /// Whose ids this build takes (SCR-074, rule 5).
 const TEST_INSTALL: bool = TEST_MARKER.is_some();
 
@@ -279,6 +291,32 @@ fn a_missing_directory_ends_the_start_at_the_sandbox() {
     assert_eq!(started.daemon.end(), Some(1));
     let line = "edge-keyd: refusing to start: a path of the sandbox is missing\n";
     assert_eq!(started.daemon.log(), line);
+}
+
+/// SCR-074, part 2, rule 1, for an install with a seal key: without the feature nothing reads its seed either.
+#[cfg(not(feature = "test-install"))]
+#[test]
+fn inv_2_without_the_feature_a_seed_is_not_read() {
+    let public = hex(&SigningKey::from_seed(&[5; 32]).public_half());
+    let seal_keys = format!("[[edge.seal_keys]]\nepoch = 1\nkey = \"{public}\"\n");
+    let install = install_id(TEST_INSTALL);
+    let file = config(install, SEALED_DOMAINS, &seal_keys);
+    let mark = [&6_u64.to_be_bytes()[..], &[0xee; 32]].concat();
+    let verified = load(&file, &owner().public_half(), &install, &mark);
+    let taken = crate::take(&verified.ok().unwrap()).ok().unwrap();
+    let mut items = keys(SEALED_DOMAINS);
+    items.insert(2, vec![5; 32]);
+    let bytes = input(&items);
+    let (mut reader, mut writer) = pipe().unwrap();
+    assert!(bytes.len() < 32_768);
+    writer.write_all(&bytes).unwrap();
+    drop(writer);
+    let stdin = File::from(OwnedFd::from(reader.try_clone().unwrap()));
+    let refused = unlock::unlock(stdin, &taken.dkim, &taken.link, &taken.seal_keys).err();
+    assert_eq!(refused, Some(Locked::NoWay));
+    let mut left = Vec::new();
+    reader.read_to_end(&mut left).unwrap();
+    assert!(left == bytes, "the input was read");
 }
 
 /// SCR-074, part 2, rules 1 and 8: what a release does with valid keys.

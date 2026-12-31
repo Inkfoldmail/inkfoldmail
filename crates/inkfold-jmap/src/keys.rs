@@ -74,6 +74,11 @@ mod tests {
         let fault = Some(MethodErrorType::ServerFail);
         assert_eq!(number(-1).err(), fault);
         assert_eq!(number(1 << 53).err(), fault);
+        // The largest the wire has, and the limit of the example of SCR-061, which is above 2^32.
+        for stored in [5_368_709_120, (1 << 53) - 1] {
+            let written = number(stored).map(UnsignedInt::get);
+            assert_eq!(written, Ok(stored.cast_unsigned()));
+        }
         let usage = Usage {
             used: 0,
             limit: 1 << 53,

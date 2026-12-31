@@ -54,6 +54,11 @@ fn an_id_other_than_singleton_is_not_found() {
             r#""a","b""#,
         ),
         ("[]", "", ""),
+        (
+            r#"["singletons","Singleton"]"#,
+            "",
+            r#""Singleton","singletons""#,
+        ),
     ] {
         let more = format!(r#","ids":{ids}"#);
         assert_eq!(get(&vault, &more), answer(1, list, not_found), "{ids}");

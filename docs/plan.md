@@ -103,7 +103,7 @@ card's own branch and arrives here when that card merges.
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | `404-t13f-sign-link` | 281 | merged (281, squashed into train 5) |
 | [T13g](../plan/tasks/T13.md) | the submission key | none | none | what is certain is written, not released: waits for the request on opening a submission (O-23) |
-| [T13h](../plan/tasks/T13.md) | the test daemons of `edge-keyd`: a directory for each test; no limit window and no client wait of 10 s | `456-t13h` | 324 | released by the CTO on 2026-12-30; in review (pull request 324) |
+| [T13h](../plan/tasks/T13.md) | the test daemons of `edge-keyd`: a directory for each test; no limit window and no client wait of 10 s | `456-t13h` | 325 | released by the CTO on 2026-12-30; in review (pull request 325) |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |
 | [T14b](../plan/tasks/T14.md) | the format of a spool file | `70-t14b-spool-format` | 41 | merged (41) |
 | [T14c1](../plan/tasks/T14.md) | one commit for all recipients of a message | `86-t14c1-message-commit` | 67 | merged (67) |

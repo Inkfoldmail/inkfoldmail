@@ -1,6 +1,6 @@
 # SCR-115: What happens to the invites of an account that is offboarded or suspended
 
-- Status: **proposed**, 2026-12-30. Nothing here is in force
+- Status: **proposed**, 2026-12-30. Nothing here is in force. It stays proposed and waits for the CEO's answer on one question: whether an invited person may learn, from an invite that no longer works, that the administrator who invited them is suspended. Nothing is built on that point
 - Author: drafted by an agent for the CTO
 - Spec sections changed: B5.7 and B5.10 through SCR-070 (decisions 5, 6, 7 and 10, and its test 6). No byte of a form changes
 - Protected parts touched (B0.9): "JSON strictness and the error model (B5.6)": two answers that exist are given in one more case. INV-4's words do not change; what an invite opens is only narrowed

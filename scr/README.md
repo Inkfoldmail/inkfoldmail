@@ -23,7 +23,7 @@ The step-0 review and the CEO's architecture decision of 2026-12-28 change many 
 once. They are grouped by spec section, so that each section has one request and one author, and no two
 requests rewrite the same paragraph.
 
-Only a first part of 003, of 004, of 005 and of 007 is written. The other six are not, so their links lead nowhere for now. They wait for the three
+Only a first part of 003, of 004, of 005, of 006 and of 007 is written. The other five are not, so their links lead nowhere for now. They wait for the three
 redesigns named in `spec/review/second-review/resolutions.md`: the edge rebuild, how owner-signed
 material reaches the edge and comes into force, and the restricted vault.
 
@@ -150,7 +150,7 @@ Anything the author could not settle, each with a recommendation.
 
 [SCR-110](110-the-source-of-random-bytes.md) (no spec section; the source of the random bytes of `vault-core`: the kernel's `getrandom` through the feature `rand` of `rustix`, for blob names and the reserve file, all the bytes or none, and no source for keys) is **accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer**, effective when the pull request that carries it merges. It answers OP-28 of card T20.
 
-[SCR-111](111-the-certificate-file-of-port-25.md) (B5.1; adds to SCR-033 and amends SCR-029, row 3: where the certificate chain of port 25 lies, its form, owner and mode, when it is read, and that a missing or bad file starts `edge-smtpd` without `STARTTLS`) is **proposed**, 2026-12-30. Card T12c2b waits for it.
+[SCR-111](111-the-certificate-file-of-port-25.md) (B5.1; adds to SCR-033 and amends SCR-029, row 3: where the certificate chain of port 25 lies, its form, owner and mode, when it is read, and that without a good file `edge-smtpd` does not start) is **proposed**, 2026-12-30. Card T12c2b waits for it.
 
 [SCR-112](112-the-key-of-the-client-listener.md) (B3.1, B5.11; changes SCR-033, SCR-074 and SCR-088: the key of the listener of `vault-core` for clients in a test install, a second item on standard input with its certificate in the signed configuration, TLS 1.3 only, and the port) is **accepted by the CTO under the CEO's delegation, 2026-12-30, for test installs only; not reviewed by a human cryptographer**. For disposable test keys only. One thing is left open, to be settled when ADR-020 is accepted: once the fixed test key is on ADR-020's list of keys that clients refuse to pin, the pin test of this request cannot pass as written.
 
@@ -161,11 +161,15 @@ The requests that came with the combined card text of 2026-12-30:
 | [087](087-the-edge-remembers-the-vaults-head.md) | B5.3, B5.9, B3.1, B5.5 | The edge remembers how far the vault had come | Proposed; not accepted, not reviewed by a human cryptographer |
 | 093 | — | The admin socket of `vault-core` (reserved by the CTO, 2026-12-29) | Not written |
 | [113](113-spool-shares.md) | B5.1 | The share of a sender network in the spool: its size, its unit and when the count begins | Proposed; the count after a restart is open with the CEO |
-| [114](114-classifier-v1.md) | B11.6, B5.1, B2.3 | The classifier in V1: the precision line on the project's own messages, and plain tokens | Proposed |
+| [114](114-classifier-v1.md) | B11.6, B5.1, B2.3 | The classifier in V1: the precision line on the project's own messages, and plain tokens | Proposed (working reading of the CTO, 2026-12-30) |
 | [115](115-invites-of-a-maker-who-may-no-longer-invite.md) | B5.7, B5.10 (through SCR-070) | What happens to the invites of an account that is offboarded or suspended | Proposed |
 | [116](116-doctor-and-the-caa-set-above-the-web-name.md) | B5.12 (through SCR-079 and SCR-086) | `doctor` and the CAA set that governs a wildcard above the web name | Proposed |
 | [118](118-smtp-replies-for-the-directory.md) | B5.1 | Amends SCR-029 (rows 42 to 45) and one parenthesis of SCR-088: `451 4.7.0` for an expired Directory, an unreadable clock, a lookup past its deadline and `postmaster@` our domain when nothing has a row | Proposed (working reading of the CTO, 2026-12-30) |
 | [122](122-directory-signer-and-seal-key-in.md) | B5.5 | `system.db` version 5 gains `signer`; how the Directory key and the seal key of `edge-keyd` come in, in a test install | Proposed (working reading of the CTO, 2026-12-30) |
 | [126](126-a-send-names-its-submit.md) | B5.3 | Amends SCR-005 and SCR-096: `Submit` carries a number, `ask`, which `Send` echoes, and the edge answers in the order in which it read, so that a member is not told `refused` while the message goes out. A protected part: read whole by the CTO; its Fable 5.2 check is back. Nothing in it is cryptographic | Accepted by the CTO under the CEO's delegation, 2026-12-30, to take effect when its file is on `main` |
 | [127](127-a-5yz-at-rcpt-waits-for-a-better-host.md) | none | Amends SCR-098, decision 2: a 5yz at `RCPT` counts as for good only if no better host failed for now in the attempt. Not a protected part; nothing in it is cryptographic | Accepted by the CTO under the CEO's delegation, 2026-12-30, to take effect when its file is on `main` |
-| [130](130-doctor-asks-the-landlock-abi.md) | B4 | `doctor` asks the kernel for its Landlock ABI | Proposed |
+| [130](130-doctor-asks-the-landlock-abi.md) | B4 | `doctor` asks the kernel for its Landlock ABI | Proposed (working reading of the CTO, 2026-12-30) |
+| [138](138-padding-rule.md) | B5.2, B4, B11.6 | How a message is padded to its size bucket | Accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a cryptographer |
+| [139](139-a-planned-stop-of-edge-smtpd.md) | B5.1 | A planned stop of `edge-smtpd`: a test install treats a stop as a crash; for real mail, options for how it hears a signal, what a sender gets (one new row of SCR-029, 46) and how long it waits | Proposed |
+
+Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

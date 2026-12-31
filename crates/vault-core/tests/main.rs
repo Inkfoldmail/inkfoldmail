@@ -68,10 +68,14 @@ mod as_root {
     const LOG: &str = "/tmp/t20d-log";
 
     /// The key that signed the two configurations below. Disposable.
-    const OWNER: &str = "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1";
+    const OWNER: &str = "4b8ac9c53d9a48521688e34dc1e5d4de0850c7edf9510fc5475917ff80c6ea97";
+    /// The public half of the key of the link, as `certificate` has it, and that of an edge. The vault refuses its own key
+    /// as the pin of an edge.
+    const OWN_PUBLIC: &str = "a186b06137782fa3d7561e192859cb3a09f6331d2bff92c24d158651a8a9cc81";
+    const EDGE_PUBLIC: &str = "48a3e244c7c9eee6a2960aed75280d370b4f0bdaa9719a09e1d295e1d3c4b000";
     /// Of the configuration of a test install, and of any other.
-    const SIGNATURE_TEST: &str = "2bfeb43e03e5eb68387fe78847e195ab4083a4d7831356d108fbcc48c1bbd9a18edcdebab39c99a87407064399fc5dfc586001ae1ce82b867c0e9ed4a5ecb109";
-    const SIGNATURE_REAL: &str = "9277ea3a21d1c41d41d7081efa480c8518379fcb8e458037a1edd2847b5dbddd82646cdc36ddc5eecba243d022ef91e5f73f3f51b01264c9e703f57629604909";
+    const SIGNATURE_TEST: &str = "21af270ce9c8cd2d04296f55555b9dd8a25bc51c2b197a756df8e2402b61e2751bd07d1a424b25e67f0c224c2e04960d675acb41693f21c4c3b303b818d9de0a";
+    const SIGNATURE_REAL: &str = "09fa44a5a393015581979efc48a229ae4a992735868389170635b7442ca50e80175ae429073d78204dfb8dff608b68c6d7be0834fe9474c5c0c49cd959fff701";
 
     /// The id of an install of the kind that this build takes, and another one of the same kind.
     fn install_ids() -> [[u8; 16]; 2] {
@@ -98,9 +102,11 @@ mod as_root {
             SIGNATURE_REAL
         };
         let certificate = certificate();
+        let edge = certificate.replace(OWN_PUBLIC, EDGE_PUBLIC);
+        assert_ne!(edge, certificate);
         let toml = format!(
             "version = 7\ninstall_id = \"{id}\"\n[link]\nvault = \"127.0.0.1:7443\"\n\
-             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{certificate}\"]\n"
+             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n"
         );
         [unhex(signature), toml.into_bytes()].concat()
     }

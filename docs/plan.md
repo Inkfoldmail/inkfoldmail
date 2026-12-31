@@ -264,7 +264,7 @@ card's own branch and arrives here when that card merges.
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1: the harness, with stand-ins | `316-t31a1`, `360-t31a1-race` | 227, 246 | merged (227), and a program that ended alone is always noticed (246); no real daemon started: `edge-smtpd` (T12c5a, merged) is owed next |
 | [T31a1, follow-up](../plan/tasks/T31.md) (T31a1c) | the harness of a test install makes `/auth` and not `/data/auth` (SCR-104), and the folder `keys` (SCR-004, part b, K5) | `459-t31a1c` | 322 | merged (322, in train 8) |
 | [T31a1b](../plan/tasks/T31.md) | the harness of a test install starts `edge-keyd` and `edge-smtpd`; the way down when daemons depend on each other | `405-t31a1b` | 283 | merged (283) |
-| [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | `515-t31a2` | none | in review |
+| [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | `515-t31a2` | 385 | in review (pull request 385) |
 | [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T13c2, T12c2b (SCR-111, proposed), T12c3a, T33c, T12c4b to T12c4e and T12c5b1; T15g4 (merged (329, in train 11)), T13c3 (merged (314, in train 6)), T12c2a (merged (287, in train 5)) and T31a1c (merged (322, in train 8)) are done |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | `175-t32b1-migrate-account` | 147 | merged (147) |

@@ -18,7 +18,7 @@ fn done(states: (i64, i64), members: &[(&str, &str)]) -> String {
     ] {
         let value = members.iter().find(|member| member.0 == name);
         let value = value.map_or(empty, |member| member.1);
-        answer.push_str(&format!(r#","{name}":{value}"#));
+        answer.extend([r#",""#, name, r#"":"#, value]);
     }
     answer.push('}');
     answer
@@ -398,5 +398,5 @@ fn inv_7_a_failure_of_a_set_shows_nothing() {
     ] {
         assert_eq!(vault.call(1, method, more), error(kind), "{method} {more}");
     }
-    assert!(ids(&vault, "{}") == r#"["e1"]"#);
+    assert_eq!(ids(&vault, "{}"), r#"["e1"]"#);
 }

@@ -18,7 +18,7 @@ fn done(states: (i64, i64), members: &[(&str, &str)]) -> String {
     ] {
         let value = members.iter().find(|member| member.0 == name);
         let value = value.map_or(empty, |member| member.1);
-        answer.push_str(&format!(r#","{name}":{value}"#));
+        answer.extend([r#",""#, name, r#"":"#, value]);
     }
     answer.push('}');
     answer

@@ -231,9 +231,9 @@ impl AccountStore {
         self.settled().contains(&a)
     }
 
-    /// After a commit or a rollback that failed, and after a destroy. Called without the writer too: that is safe,
-    /// because the only insert into `settled` is in [`settle`](Self::settle), under the writer and after its
-    /// checkpoint.
+    /// After a commit or a rollback that failed, after a destroy, and before a database file that is gone is made
+    /// again. Called without the writer too: that is safe, because the only insert into `settled` is in
+    /// [`settle`](Self::settle), under the writer and after its checkpoint.
     fn unsettle(&self, a: AccountUuid) {
         self.settled().remove(&a);
     }

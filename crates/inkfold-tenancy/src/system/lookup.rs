@@ -1,10 +1,11 @@
-//! Two reads that `vault-core` alone needs: every account's id, and the login of one (card T32e).
+//! Reads by account id, for code that acts for no device: every id and one login (card T32e), and one state
+//! (card T25c0b).
 
 use rusqlite::OptionalExtension;
 use rusqlite::types::ValueRef;
 
 use super::budget::Budget;
-use super::{AccountId, SystemDb, SystemError, account, audit, lock};
+use super::{AccountId, AccountState, SystemDb, SystemError, account, audit, lock, state};
 
 /// `account.login`. It has no `Debug` and no `Display`, so that no log line shows one (INV-7).
 ///
@@ -72,6 +73,28 @@ impl SystemDb {
                 "SELECT login FROM main.account WHERE uuid=?1",
                 [id],
                 |row| Ok(checked(row.get_ref(0)?)),
+            )
+            .optional()?
+            .transpose()
+    }
+
+    /// The state of the account, or `None` if there is no such account.
+    ///
+    /// It blocks, for up to 5 s behind another process.
+    ///
+    /// # Errors
+    ///
+    /// [`SystemError::DamagedRow`] for an unknown state, or a failure of `SQLite`. Neither is `Active`.
+    pub fn account_state(
+        &self,
+        AccountId(id): AccountId,
+    ) -> Result<Option<AccountState>, SystemError> {
+        let reader = lock(&self.reader);
+        reader
+            .query_row(
+                "SELECT state FROM main.account WHERE uuid=?1",
+                [id],
+                |row| Ok(state(row.get_ref(0)?)),
             )
             .optional()?
             .transpose()

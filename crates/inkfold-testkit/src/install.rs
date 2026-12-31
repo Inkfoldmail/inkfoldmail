@@ -1,6 +1,6 @@
 //! A fresh test install with keys of its own, on the real paths, and the real programs in it (card T31a1).
 //!
-//! It makes and removes `/etc/inkfoldmail`, `/data` and three more ([`PLACES`]). So it runs only as root on Linux, with
+//! It makes and removes `/etc/inkfoldmail`, `/data` and four more ([`PLACES`]). So it runs only as root on Linux, with
 //! [`THROWAWAY`] in the environment of the test, and only where none of them exists. **Never on a machine that is kept.**
 //!
 //! Every key is new in each run and disposable. **Not reviewed by a cryptographer.**
@@ -33,9 +33,11 @@ pub const MARKS: &str = "/var/lib/inkfoldmail";
 pub const RUN: &str = "/run/inkfoldmail";
 pub const SPOOL: &str = "/var/spool/inkfoldmail";
 pub const DATA: &str = "/data";
+/// The login records (SCR-104): a folder of `vault-auth`, beside [`DATA`] and not in it.
+pub const LOGINS: &str = "/auth";
 
 /// What an install makes and removes.
-pub const PLACES: [&str; 5] = [ETC, MARKS, RUN, SPOOL, DATA];
+pub const PLACES: [&str; 6] = [ETC, MARKS, RUN, SPOOL, DATA, LOGINS];
 
 const SMTPD: u32 = 47_101;
 const OUT: u32 = 47_102;
@@ -58,10 +60,12 @@ pub const PROGRAMS: [(&str, u32); 9] = [
     ("inkfoldmail-admin", 47_203),
 ];
 
-/// Below [`PLACES`]: owner, group and mode (SCR-059, S1 and S2; SCR-064; SCR-102, decision 4).
+/// Below [`PLACES`]: owner, group and mode (SCR-059, S1 and S2; SCR-064; SCR-102, decision 4; SCR-004, part b, K5).
 const FOLDERS: [(&str, u32, u32, u32); 10] = [
     // The Directory: `edge-spool` writes it, `edge-smtpd` reads it (SCR-088, decision 7).
     ("/var/lib/inkfoldmail/routes", SPOOLER, SMTPD, 0o710),
+    // The keys that `edge-spool` seals to (SCR-004, part b, K5).
+    ("/var/lib/inkfoldmail/keys", SPOOLER, SMTPD, 0o710),
     ("/run/inkfoldmail/spool-smtpd", SPOOLER, SMTPD, 0o710),
     ("/run/inkfoldmail/keyd-smtpd", KEYD, SMTPD, 0o710),
     ("/run/inkfoldmail/keyd-out", KEYD, OUT, 0o710),
@@ -69,7 +73,6 @@ const FOLDERS: [(&str, u32, u32, u32); 10] = [
     ("/run/inkfoldmail/auth-core", AUTH, CORE, 0o710),
     // Its group is the operator's, and has no number yet.
     ("/run/inkfoldmail/vault-health", CORE, CORE, 0o710),
-    ("/data/auth", AUTH, AUTH, 0o700),
     ("/data/accounts", CORE, CORE, 0o700),
     ("/data/snapshots", CORE, CORE, 0o700),
 ];
@@ -251,8 +254,9 @@ impl Install {
             (MARKS, 0, 0o755),
             (RUN, 0, 0o755),
             (SPOOL, SPOOLER, 0o700),
-            // `vault-auth` goes through it to its own folder.
-            (DATA, CORE, 0o711),
+            (DATA, CORE, 0o755),
+            // SCR-104, change 4.
+            (LOGINS, AUTH, 0o700),
         ] {
             install.made.folder(Path::new(place), owner, owner, mode)?;
         }
@@ -1089,6 +1093,13 @@ mod tests {
         let order: Vec<_> = killed.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(order, ["vault-core", "edge-smtpd", "edge-keyd"]);
         fs::remove_dir(own).unwrap();
+    }
+
+    /// Written from SCR-104, changes 1 and 4.
+    #[test]
+    fn the_login_folder_is_a_place_of_its_own() {
+        assert!(PLACES.contains(&"/auth"), "{PLACES:?}");
+        assert!(FOLDERS.iter().all(|(path, ..)| *path != "/data/auth"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg(unix)]
 //! The test install (card T31a1). What is ignored runs in the `musl` job of CI only, each test by its name in a run of its
-//! own, as root on a machine that is thrown away: it makes and removes `/etc/inkfoldmail`, `/data` and three more.
+//! own, as root on a machine that is thrown away: it makes and removes `/etc/inkfoldmail`, `/data` and four more.
 //! **Never run the ignored tests on a machine that is kept.** Without the variable of the step they refuse.
 //!
 //! No daemon on `main` reads a configuration yet. So **stand-ins** take their places: this same program, started again by
@@ -29,7 +29,7 @@ mod tests {
     use inkfold_config::{Error, Program, TEST_MARKER, Verified, installed, load};
     use inkfold_tenancy::system::SystemDb;
     use inkfold_testkit::install::{
-        DATA, DisposableKeys, Install, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY, contains,
+        DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY, contains,
         in_an_install, items, mark, mark_of, pkcs8, signed,
     };
 
@@ -190,7 +190,7 @@ mod tests {
         nothing_is_left();
     }
 
-    /// Written from SCR-059 (S1 and S2), SCR-064, SCR-102 and the rulings in `plan/status/T31a1.md`, and not from the code.
+    /// Written from SCR-059 (S1 and S2), SCR-064, SCR-102, SCR-104, SCR-004 (K5) and the rulings in `plan/status/T31a1.md`, and not from the code.
     #[test]
     #[ignore = "root, on a machine that is thrown away"]
     fn each_folder_has_the_owner_the_group_and_the_mode_of_the_texts() {
@@ -200,6 +200,7 @@ mod tests {
                 ("/var/lib/inkfoldmail", 0, 0, 0o755),
                 ("/run/inkfoldmail", 0, 0, 0o755),
                 ("/var/lib/inkfoldmail/routes", 47_105, 47_101, 0o710),
+                ("/var/lib/inkfoldmail/keys", 47_105, 47_101, 0o710),
                 ("/run/inkfoldmail/spool-smtpd", 47_105, 47_101, 0o710),
                 ("/run/inkfoldmail/keyd-smtpd", 47_104, 47_101, 0o710),
                 ("/run/inkfoldmail/keyd-out", 47_104, 47_102, 0o710),
@@ -207,8 +208,8 @@ mod tests {
                 ("/run/inkfoldmail/auth-core", 47_202, 47_201, 0o710),
                 ("/run/inkfoldmail/vault-health", 47_201, 47_201, 0o710),
                 ("/var/spool/inkfoldmail", 47_105, 47_105, 0o700),
-                ("/data", 47_201, 47_201, 0o711),
-                ("/data/auth", 47_202, 47_202, 0o700),
+                ("/data", 47_201, 47_201, 0o755),
+                ("/auth", 47_202, 47_202, 0o700),
                 ("/data/accounts", 47_201, 47_201, 0o700),
                 ("/data/snapshots", 47_201, 47_201, 0o700),
             ] {
@@ -217,6 +218,9 @@ mod tests {
                 let seen = (found.uid(), found.gid(), found.mode() & 0o7777);
                 assert_eq!(seen, (owner, group, mode), "{path}");
             }
+
+            let old = fs::symlink_metadata("/data/auth").unwrap_err();
+            assert_eq!(old.kind(), ErrorKind::NotFound);
 
             // A link where a mark lies, in a folder that is the program's: it is replaced, and not written through.
             let target = Path::new("/etc/inkfoldmail/target");
@@ -448,8 +452,11 @@ mod tests {
                     install.log(name)?
                 );
             }
-            for (file, user) in [("system.db", 47_201), ("auth/auth.db", 47_202)] {
-                assert_eq!(fs::metadata(Path::new(DATA).join(file))?.uid(), user);
+            for (file, user) in [
+                (Path::new(DATA).join("system.db"), 47_201),
+                (Path::new(LOGINS).join("auth.db"), 47_202),
+            ] {
+                assert_eq!(fs::metadata(file)?.uid(), user);
             }
             Ok(())
         })
@@ -975,7 +982,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let [system, auth] = ["system.db", "auth/auth.db"].map(|file| Path::new(DATA).join(file));
+        let system = Path::new(DATA).join("system.db");
+        let auth = Path::new(LOGINS).join("auth.db");
         if name == "vault-auth" {
             AuthDb::create(&auth, now).unwrap();
             let rules = Rules {
@@ -1125,7 +1133,7 @@ mod tests {
         seen
     }
 
-    /// None of the five places, and neither logs nor stand-ins among the temporary files.
+    /// None of the six places, and neither logs nor stand-ins among the temporary files.
     fn nothing_is_left() {
         assert_eq!(touched(), BTreeMap::new());
         for entry in fs::read_dir(env::temp_dir()).unwrap() {

@@ -143,6 +143,7 @@ impl Place {
             "spool",
             "spool/tmp",
             "spool/ready",
+            "spool/staging",
             "routes",
             "d",
             "keyd",

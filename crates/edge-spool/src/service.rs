@@ -8,7 +8,7 @@ use std::future::pending;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io;
 use std::os::unix::net::UnixListener as Socket;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -25,6 +25,7 @@ use crate::attempts::{self, Connect, keep_up};
 use crate::link::{self, Link, Times};
 use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
+use crate::staging::{self, Disk, START, Space, Stages, Staging, Start, Unnamed};
 use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
 
@@ -37,6 +38,7 @@ const PACE: Pace = Pace {
         ping_every: PING_EVERY,
         silent: SILENT,
     },
+    start: START,
 };
 
 #[derive(Clone, Copy)]
@@ -46,11 +48,13 @@ struct Pace {
     /// For [`keep_up`].
     handshake: Duration,
     link: Times,
+    /// No time: how the start sees the disk, which the tests choose too.
+    start: Start,
 }
 
 /// Everything that the caller chooses. There is no default for any of it.
 pub struct Settings {
-    /// The directory of the spool, with `tmp` and `ready` in it. Nobody here makes them.
+    /// The directory of the spool, with `tmp`, `ready` and `staging` in it. Nobody here makes them.
     pub root: PathBuf,
     pub limit_bytes: u64,
     pub listener: receive::Settings,
@@ -101,7 +105,7 @@ fn run_with<S: Store>(
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
-    let Some(spool) = open(&settings) else {
+    let Some(spool) = open(&settings, pace.start) else {
         return End::NotStarted;
     };
     let stop = Stop::new();
@@ -119,9 +123,10 @@ fn run_with<S: Store>(
     let mut link = Link::new(OFFERED, seed(), pace.link);
     let link =
         async move { keep_up(&mut link, &connect, &*port, pace.handshake, &log_attempts).await };
+    let staging = staging_in(&settings, (pace.start.disk)(), Arc::clone(&store.calls));
     end(serve(
         settings,
-        store,
+        (store, staging),
         pace.look,
         &stop,
         (link, work),
@@ -206,7 +211,7 @@ fn log_port(notice: port::Notice) {
 }
 
 /// The only place in the program that opens the spool.
-fn open(settings: &Settings) -> Option<&'static Spool> {
+fn open(settings: &Settings, start: Start) -> Option<&'static Spool> {
     static CALLED: AtomicBool = AtomicBool::new(false);
     static SPOOL: OnceLock<Spool> = OnceLock::new();
     if CALLED.swap(true, SeqCst) {
@@ -222,6 +227,11 @@ fn open(settings: &Settings) -> Option<&'static Spool> {
             return None;
         }
     };
+    // Behind the lock of the spool, and before anything is served.
+    let Some(staged) = staging::sweep(&settings.root, start) else {
+        log_failure(&Error::BadDirectory);
+        return None;
+    };
     macro_rules! log_found {
         ($level:ident) => {
             $level!(
@@ -229,11 +239,13 @@ fn open(settings: &Settings) -> Option<&'static Spool> {
                 removed = found.removed,
                 foreign = found.foreign,
                 taken_back = found.taken_back,
-                broken_lists = found.broken_lists
+                broken_lists = found.broken_lists,
+                staging_removed = staged.removed,
+                staging_left = staged.left
             )
         };
     }
-    if found.foreign > 0 || found.broken_lists > 0 {
+    if found.foreign > 0 || found.broken_lists > 0 || staged.left > 0 {
         log_found!(warn);
     } else {
         log_found!(info);
@@ -266,7 +278,7 @@ fn os_error(error: &io::Error) -> i32 {
 /// `link` is [`keep_up`] and [`SpoolPort::work`]. They start once the listener stands.
 fn serve<S: Store, F: Fn() + Send + Sync + 'static>(
     settings: Settings,
-    store: Timed<S, F>,
+    (store, staging): (Timed<S, F>, Staging),
     look: Duration,
     stop: &Stop,
     link: (
@@ -282,6 +294,7 @@ fn serve<S: Store, F: Fn() + Send + Sync + 'static>(
     // One thread: it only moves frames, since every message has its own, and so has every call of the link.
     let runtime = Builder::new_current_thread().enable_all().build()?;
     let calls = Arc::clone(&store.calls);
+    let store = Served(store, staging);
     let ended = runtime.block_on(async {
         let listener = UnixListener::from_std(socket)?;
         select! {
@@ -295,6 +308,16 @@ fn serve<S: Store, F: Fn() + Send + Sync + 'static>(
     // Not dropped: that would wait for calls that may hang on the disk.
     runtime.shutdown_background();
     ended
+}
+
+/// What staging needs, with its calls timed beside those into the spool.
+fn staging_in(settings: &Settings, disk: Arc<dyn Disk>, calls: Arc<Calls>) -> Staging {
+    let disk = TimedDisk { disk, calls };
+    Staging {
+        disk: Arc::new(disk),
+        directory: settings.root.join("staging"),
+        space: Arc::new(Space::new(staging::space_limit(settings.limit_bytes))),
+    }
 }
 
 /// Runs a part of the link. However it ends, that is a stop: the spool has stopped, or the part has a fault.
@@ -401,6 +424,77 @@ impl<S: Store, F: Fn() + Send + Sync + 'static> Store for Timed<S, F> {
 
     fn has_stopped(&self) -> bool {
         self.store.has_stopped()
+    }
+}
+
+/// The store of the listener, and beside it what staging needs.
+struct Served<S>(S, Staging);
+
+impl<S> Stages for Served<S> {
+    fn staging(&self) -> Staging {
+        self.1.clone()
+    }
+}
+
+impl<S: Store> Store for Served<S> {
+    type Message = S::Message;
+    type Writer = S::Writer;
+
+    fn message(&self) -> Self::Message {
+        self.0.message()
+    }
+
+    fn create(&self, message: Self::Message, header: &VspHeader) -> Result<Self::Writer, Error> {
+        self.0.create(message, header)
+    }
+
+    fn write(&self, writer: Self::Writer, bytes: &[u8]) -> Result<Self::Writer, Error> {
+        self.0.write(writer, bytes)
+    }
+
+    fn finish(&self, writer: Self::Writer, edge_sig: &[u8; 64]) -> Result<Self::Message, Error> {
+        self.0.finish(writer, edge_sig)
+    }
+
+    fn commit(&self, message: Self::Message) -> Result<(), Error> {
+        self.0.commit(message)
+    }
+
+    fn has_stopped(&self) -> bool {
+        self.0.has_stopped()
+    }
+}
+
+/// A disk whose calls are timed beside those into the spool.
+struct TimedDisk {
+    disk: Arc<dyn Disk>,
+    calls: Arc<Calls>,
+}
+
+impl Disk for TimedDisk {
+    fn name(&self) -> String {
+        // No call on the disk.
+        self.disk.name()
+    }
+
+    fn create(&self, path: &Path) -> io::Result<Box<dyn Unnamed>> {
+        self.calls.time(|| self.disk.create(path))
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        self.calls.time(|| self.disk.remove(path))
+    }
+
+    fn write(&self, file: &mut dyn Unnamed, bytes: &[u8]) -> io::Result<()> {
+        self.calls.time(|| self.disk.write(file, bytes))
+    }
+
+    fn rewind(&self, file: &mut dyn Unnamed) -> io::Result<()> {
+        self.calls.time(|| self.disk.rewind(file))
+    }
+
+    fn read(&self, file: &mut dyn Unnamed, into: &mut [u8]) -> io::Result<usize> {
+        self.calls.time(|| self.disk.read(file, into))
     }
 }
 

@@ -47,6 +47,7 @@ fn the_program() {
         open_seconds: OPEN_SECONDS,
         listener: Settings {
             connections: CONNECTIONS,
+            uid: made.uid(),
             ..place.settings()
         },
     };
@@ -331,5 +332,6 @@ fn a_full_disk_is_a_failed_login_and_not_an_end() {
     assert_eq!(core.ask(&finish), FAILED);
     daemon.runs();
     fs::remove_file(disk.join("filler")).unwrap();
-    core.log_in(PHONE, NOW);
+    // The failed one counts as a guess of its device, so the other device of the account logs in.
+    core.log_in(LAPTOP, NOW);
 }

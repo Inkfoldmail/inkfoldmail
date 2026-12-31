@@ -382,6 +382,49 @@ fn inv_4_the_nonce_is_the_one_of_the_deciding_step() {
     });
 }
 
+/// A logout and each half of a password change go out with the nonce of their own call.
+#[test]
+fn inv_4_the_nonce_of_a_call_of_the_login_is_the_one_sent() {
+    run(async {
+        for route in [LOGOUT, START, FINISH] {
+            let vault = Vault::new().await;
+            vault.marked.store(true, Ordering::SeqCst);
+            let reply = vault.request(ANNAS, route).await;
+            assert_eq!(reply.nonce(), Some(OF_THE_CALL), "{}", route.path);
+        }
+    });
+}
+
+/// A request that waits for its share is asked once more, and its answer has the nonce of that question.
+#[test]
+#[expect(
+    clippy::await_holding_lock,
+    reason = "the lock is what keeps the first request's work from its end"
+)]
+fn inv_4_the_nonce_after_a_wait_is_the_one_of_the_last_look() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce(ANNAS).await;
+        let request = vault.signed(ANNAS, 1, API, Some(&nonce));
+        let next = vault.signed(ANNAS, 1, API, Some(&nonce));
+        let ran = Arc::clone(&vault.ran.0);
+        // The first one's work cannot end, so it keeps the account's turn.
+        let held = ran.lock().unwrap();
+        let mut first = vault.connect().await;
+        first.send(&request).await;
+        sleep(Duration::from_millis(300)).await;
+        let mut second = vault.connect().await;
+        second.send(&next).await;
+        sleep(Duration::from_millis(300)).await;
+        vault.advance(301);
+        drop(held);
+        assert!(first.reply().await.is_some());
+        let reply = second.reply().await.unwrap();
+        assert_eq!(reply.said(), "200 - nonce");
+        assert_ne!(reply.nonce(), Some(nonce.as_str()));
+    });
+}
+
 /// Test 4: before a byte of the body.
 #[test]
 fn a_token_from_a_refresh_changes_no_password() {
@@ -428,7 +471,10 @@ fn a_logout_ends_the_token_and_a_lost_one_is_our_fault() {
                 let nonce = vault.nonce(ANNAS).await;
                 vault.wrong(6, how);
                 let request = vault.signed(ANNAS, 1, route, Some(&nonce));
+                let started = std::time::Instant::now();
                 let reply = vault.send(&request).await;
+                // The server's deadline, before the seven seconds of the client of `vault-auth`.
+                assert!(started.elapsed() < Duration::from_secs(5), "{}", route.path);
                 assert_eq!(reply.said(), "500 serverFail nonce", "{}", route.path);
             }
         }
@@ -545,14 +591,22 @@ fn an_upload_ends_with_its_token() {
 #[test]
 fn inv_11_the_key_of_vault_auth_is_the_one_in_the_members_database() {
     run(async {
+        let pairs = [
+            (ANNAS, OWNERS, "member"),
+            (ANNAS, OWNERS, "admin"),
+            (OWNERS, ANNAS, "owner"),
+        ];
         for enrolled in [true, false] {
-            for (who, other) in [(ANNAS, OWNERS), (OWNERS, ANNAS)] {
+            for (who, other, role) in pairs {
                 for route in ROUTES {
                     let vault = Vault::with(Options {
                         enrolled,
                         ..Options::default()
                     })
                     .await;
+                    if role == "admin" {
+                        vault.sql("UPDATE account SET role='admin' WHERE login='a'");
+                    }
                     let seed = if enrolled {
                         let key = public(other.seed);
                         let mut state = vault.state();

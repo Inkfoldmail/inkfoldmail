@@ -284,8 +284,26 @@ impl Methods for Ran {
 
 pub type Clock = Box<dyn Fn() -> u64 + Send + Sync>;
 
-/// The same [`Callers`] behind the listener and in the hands of the test.
-struct Shared(Arc<Callers<Clock>>);
+/// The same [`Callers`] behind the listener and in the hands of the test. With the flag set, the answer of a logout or of
+/// half of a password change brings a nonce that no earlier step can have brought.
+struct Shared(Arc<Callers<Clock>>, Arc<AtomicBool>);
+
+pub const OF_THE_CALL: &str = "of-the-call";
+
+impl Shared {
+    async fn marked(marked: Arc<AtomicBool>, told: impl Future<Output = Told> + Send) -> Told {
+        let (answer, nonce) = told.await;
+        let own = Nonce::new(OF_THE_CALL);
+        (
+            answer,
+            if marked.load(Ordering::SeqCst) {
+                own
+            } else {
+                nonce
+            },
+        )
+    }
+}
 
 impl Checks for Shared {
     type Token = gate::Token;
@@ -327,7 +345,7 @@ impl Checks for Shared {
     }
 
     fn log_out(&self, caller: gate::Caller) -> impl Future<Output = Told> + Send {
-        self.0.log_out(caller)
+        Self::marked(Arc::clone(&self.1), self.0.log_out(caller))
     }
 
     fn password_start(
@@ -335,7 +353,7 @@ impl Checks for Shared {
         caller: gate::Caller,
         body: Vec<u8>,
     ) -> impl Future<Output = Told> + Send {
-        self.0.password_start(caller, body)
+        Self::marked(Arc::clone(&self.1), self.0.password_start(caller, body))
     }
 
     fn password_finish(
@@ -343,7 +361,7 @@ impl Checks for Shared {
         caller: gate::Caller,
         body: Zeroizing<Vec<u8>>,
     ) -> impl Future<Output = Told> + Send {
-        self.0.password_finish(caller, body)
+        Self::marked(Arc::clone(&self.1), self.0.password_finish(caller, body))
     }
 }
 
@@ -488,6 +506,7 @@ pub struct Vault {
     pub serving: Arc<AtomicBool>,
     pub opened: Arc<AtomicUsize>,
     pub busy: Arc<AtomicBool>,
+    pub marked: Arc<AtomicBool>,
     pub ran: Ran,
     pub registry: Arc<Registry>,
     _fake: Fake,
@@ -661,7 +680,8 @@ impl Vault {
         let random = move || Some([next.fetch_add(1, Ordering::Relaxed); 16]);
         let day = Duration::from_hours(24);
         let uploads = UploadStore::new(Arc::clone(&store), random, day);
-        let shared = Shared(Arc::clone(&callers));
+        let marked = Arc::default();
+        let shared = Shared(Arc::clone(&callers), Arc::clone(&marked));
         tokio::spawn(listen(bound, server, shared, api, uploads));
 
         Self {
@@ -673,6 +693,7 @@ impl Vault {
             serving,
             opened,
             busy,
+            marked,
             ran,
             registry,
             _fake: fake,

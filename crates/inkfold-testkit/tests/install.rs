@@ -16,14 +16,14 @@ mod tests {
     use std::ops::Deref;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
-    use std::os::unix::process::ExitStatusExt;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Output};
+    use std::process::{Command, Output, Stdio};
     use std::sync::mpsc;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use std::{env, fs, net, process, thread};
 
-    use ed25519_dalek::SigningKey;
+    use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
     use inkfold_authsvc::database::AuthDb;
     use inkfold_authsvc::tokens::Rules;
     use inkfold_config::{Error, Program, TEST_MARKER, Verified, installed, load};
@@ -38,6 +38,16 @@ mod tests {
     const LIMIT: Duration = Duration::from_secs(20);
     /// How the folders of the stand-ins begin, in the system's folder for temporary files.
     const STAND_INS: &str = "inkfold-stand-ins-";
+    /// The socket of `edge-keyd` for `edge-smtpd`.
+    const KEYD_SOCKET: &str = "/run/inkfoldmail/keyd-smtpd/socket";
+    /// The user and group of `edge-smtpd`.
+    const SMTPD: u32 = 47_101;
+    /// The hash that is asked to be signed.
+    const HASH: [u8; 32] = [0x5a; 32];
+    /// The three keys of `edge-keyd` that the configuration has no certificate of.
+    const PORT_25: &str = "the key of port 25";
+    const DKIM_ED25519: &str = "the Ed25519 key of DKIM";
+    const DKIM_RSA: &str = "the RSA key of DKIM";
 
     // ---- Without an install: these run everywhere.
 
@@ -184,11 +194,12 @@ mod tests {
     #[test]
     #[ignore = "root, on a machine that is thrown away"]
     fn each_folder_has_the_owner_the_group_and_the_mode_of_the_texts() {
-        in_an_install(|_| {
+        in_an_install(|install| {
             for (path, owner, group, mode) in [
                 ("/etc/inkfoldmail", 0, 0, 0o755),
                 ("/var/lib/inkfoldmail", 0, 0, 0o755),
                 ("/run/inkfoldmail", 0, 0, 0o755),
+                ("/var/lib/inkfoldmail/routes", 47_105, 47_101, 0o710),
                 ("/run/inkfoldmail/spool-smtpd", 47_105, 47_101, 0o710),
                 ("/run/inkfoldmail/keyd-smtpd", 47_104, 47_101, 0o710),
                 ("/run/inkfoldmail/keyd-out", 47_104, 47_102, 0o710),
@@ -206,6 +217,22 @@ mod tests {
                 let seen = (found.uid(), found.gid(), found.mode() & 0o7777);
                 assert_eq!(seen, (owner, group, mode), "{path}");
             }
+
+            // A link where a mark lies, in a folder that is the program's: it is replaced, and not written through.
+            let target = Path::new("/etc/inkfoldmail/target");
+            fs::write(target, "kept")?;
+            fs::set_permissions(target, fs::Permissions::from_mode(0o644))?;
+            let path = mark_of("edge-keyd");
+            fs::remove_file(&path)?;
+            std::os::unix::fs::symlink(target, &path)?;
+            install.set_mark("edge-keyd", b"new")?;
+            assert_eq!(fs::read(target)?, b"kept");
+            let left = fs::metadata(target)?;
+            assert_eq!((left.uid(), left.mode() & 0o7777), (0, 0o644));
+            let found = fs::symlink_metadata(&path)?;
+            assert!(found.is_file());
+            assert_eq!((found.uid(), found.mode() & 0o7777), (47_104, 0o600));
+            assert_eq!(fs::read(&path)?, b"new");
             Ok(())
         })
         .unwrap();
@@ -451,6 +478,328 @@ mod tests {
         nothing_is_left();
     }
 
+    // ---- The first two real daemons (card T31a1b), from the folder of the step.
+
+    /// Stage 1 with the real `edge-keyd`. In the right case it runs and signs.
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn inv_8_edge_keyd_takes_the_right_files_and_refuses_the_five_others() {
+        let folder = built();
+        in_an_install(|install| {
+            let keys = keyd_keys(install)?;
+            let [first, right] = [1, 2].map(|v| install.keys.configuration(v, install.id));
+            refuses_the_others(install, &folder, "edge-keyd")?;
+
+            install.start(&folder, "edge-keyd", &keys.input)?;
+            install.ready("edge-keyd", || signs(&keys.port_25), LIMIT)?;
+            assert_eq!(fs::read(mark_of("edge-keyd"))?, mark(2, &right));
+            install.kill("edge-keyd")?;
+
+            refuses_alone(install, &folder, "edge-keyd", &first, Error::Older)
+        })
+        .unwrap();
+        nothing_is_left();
+    }
+
+    /// Stage 1 with the real `edge-smtpd`. In the right case it ends at the Directory, which it cannot read yet.
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn inv_8_edge_smtpd_takes_the_right_files_and_refuses_the_five_others() {
+        let folder = built();
+        in_an_install(|install| {
+            let [first, right] = [1, 2].map(|v| install.keys.configuration(v, install.id));
+            refuses_the_others(install, &folder, "edge-smtpd")?;
+
+            let before = install.log("edge-smtpd")?.len();
+            install.start(&folder, "edge-smtpd", &[])?;
+            let status = install.ended("edge-smtpd", LIMIT)?;
+            let log = install.log("edge-smtpd")?.split_off(before);
+            println!("{log}");
+            assert_eq!(status.code(), Some(1), "{log}");
+            for part in [
+                TEST_MARKER.expect("built with inkfold-config/test-install"),
+                " message=\"landlock ",
+                " message=\"no Directory, not listening\"",
+            ] {
+                assert!(log.contains(part), "{part}: {log}");
+            }
+            assert_eq!(fs::read(mark_of("edge-smtpd"))?, mark(2, &right));
+            // The port of the configuration is free.
+            drop(net::TcpListener::bind("127.0.0.1:2525")?);
+
+            refuses_alone(install, &folder, "edge-smtpd", &first, Error::Older)
+        })
+        .unwrap();
+        nothing_is_left();
+    }
+
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn edge_keyd_signs_in_the_install() {
+        let folder = built();
+        in_an_install(|install| {
+            let keys = keyd_keys(install)?;
+            let link = install.keys.edge_link.verifying_key();
+            let list = [("edge-keyd", keys.input)];
+            // The second time over the dead sockets of the first.
+            for _ in 0..2 {
+                install.start_all(&folder, &list, |_| signs(&keys.port_25), LIMIT)?;
+                let answer = ask_keyd().expect("an answer");
+                assert!(good(&keys.port_25, &answer));
+                assert!(!good(&link, &answer));
+                assert_eq!(install.kill("edge-keyd")?.signal(), Some(9));
+            }
+            Ok(())
+        })
+        .unwrap();
+        nothing_is_left();
+    }
+
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn edge_keyd_refuses_keys_that_are_not_the_installs() {
+        let folder = built();
+        in_an_install(|install| {
+            let keys = keyd_keys(install)?;
+            let mut other_link = keys.input.clone();
+            let other = DisposableKeys::random()?.edge_link;
+            // It is refused, and may be in no log either.
+            install.plant("another key of the link", other.as_bytes())?;
+            install.plant("another key of the link", hex(other.as_bytes()).as_bytes())?;
+            other_link[1] = pkcs8(&other);
+            let three = keys.input[..3].to_vec();
+            for (input, line) in [
+                (
+                    other_link,
+                    "the key of the link is not that of the configured certificate",
+                ),
+                (
+                    three,
+                    "not as many keys on standard input as the configuration needs",
+                ),
+            ] {
+                let before = install.log("edge-keyd").unwrap_or_default().len();
+                install.start(&folder, "edge-keyd", &input)?;
+                let ended = install
+                    .ready("edge-keyd", || signs(&keys.port_25), LIMIT)
+                    .unwrap_err();
+                assert!(
+                    ended.to_string().contains("ended and was not ready"),
+                    "{ended}"
+                );
+                let status = install.ended("edge-keyd", LIMIT)?;
+                let log = install.log("edge-keyd")?.split_off(before);
+                assert_eq!(status.code(), Some(1), "{log}");
+                let line = format!(" message=\"refusing to start: {line}\"");
+                assert!(log.contains(&line), "{log}");
+                for directory in ["keyd-smtpd", "keyd-out", "keyd-spool"] {
+                    let socket = Path::new(RUN).join(directory).join("socket");
+                    assert!(!socket.exists(), "{directory}");
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        nothing_is_left();
+    }
+
+    /// Two stand-ins: the one that answers is first in B3.2's order, and the other ends with 0 when it is gone.
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn a_program_that_ends_when_its_peer_is_gone_does_not_fail_the_way_down() {
+        let folder = StandIns::new("peer");
+        for _ in 0..20 {
+            in_an_install(|install| {
+                install.start(&folder, "edge-keyd", &[])?;
+                let open = || {
+                    let found = fs::metadata(KEYD_SOCKET);
+                    found.is_ok_and(|socket| socket.mode() & 0o777 == 0o666)
+                };
+                install.ready("edge-keyd", open, LIMIT)?;
+                install.start(&folder, "edge-smtpd", &[])?;
+                install.ready("edge-smtpd", || answers("edge-smtpd"), LIMIT)
+            })
+            .unwrap();
+        }
+        drop(folder);
+        nothing_is_left();
+    }
+
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn inv_7_no_key_of_edge_keyd_is_in_a_log() {
+        // Where the key is on standard input.
+        for (item, what) in [(0, PORT_25), (2, DKIM_ED25519), (3, DKIM_RSA)] {
+            for form in ["raw", "hex"] {
+                let folder = StandIns::new(&format!("key-{item}-{form}"));
+                let leaked = in_an_install(|install| {
+                    let keys = keyd_keys(install)?;
+                    install.start(&folder, "edge-keyd", &keys.input)?;
+                    assert!(install.ended("edge-keyd", LIMIT)?.success());
+                    Ok(())
+                });
+                let why = leaked.unwrap_err().to_string();
+                assert_eq!(why, format!("INV-7: {what} is in the log of edge-keyd"));
+            }
+        }
+        nothing_is_left();
+    }
+
+    /// Run by the harness's test program itself, so that the caller has the user that the socket is for.
+    #[test]
+    #[ignore = "started by the tests of edge-keyd, under the user of edge-smtpd"]
+    fn asks_edge_keyd() {
+        if let Ok(answer) = sign_tls() {
+            println!("answer {}", hex(&answer));
+        }
+    }
+
+    // ---- What the tests of the real daemons share.
+
+    fn built() -> PathBuf {
+        PathBuf::from(env::var_os(BUILT).expect("the step sets it"))
+    }
+
+    /// The first five cases but the last: unsigned, another install's, older than the mark and no mark, each with one
+    /// line. Leaves the right file in place with the mark of the version before it.
+    fn refuses_the_others(install: &mut Install, folder: &Path, name: &str) -> io::Result<()> {
+        let id = install.id;
+        let [first, right, newer] = [1, 2, 3].map(|v| install.keys.configuration(v, id));
+        let mut unsigned = right.clone();
+        unsigned[0] ^= 1;
+        let mut other = id;
+        other[15] ^= 1;
+        let others = install.keys.configuration(2, other);
+
+        refuses_alone(install, folder, name, &unsigned, Error::Signature)?;
+        refuses_alone(install, folder, name, &others, Error::Install)?;
+        install.set_mark(name, &mark(3, &newer))?;
+        refuses_alone(install, folder, name, &right, Error::Older)?;
+        fs::remove_file(mark_of(name))?;
+        refuses_alone(install, folder, name, &right, Error::Files)?;
+
+        install.set_mark(name, &mark(1, &first))?;
+        install.place(&right)
+    }
+
+    /// [`refuses`], and the program wrote nothing but that line.
+    fn refuses_alone(
+        install: &mut Install,
+        folder: &Path,
+        name: &str,
+        file: &[u8],
+        error: Error,
+    ) -> io::Result<()> {
+        let before = install.log(name).unwrap_or_default().len();
+        refuses(install, folder, name, file, error)?;
+        let line = format!("{name}: refusing to start: {}\n", error.line());
+        assert_eq!(install.log(name)?.split_off(before), line, "{error:?}");
+        Ok(())
+    }
+
+    struct KeydKeys {
+        port_25: VerifyingKey,
+        /// The four items of standard input, in the order of SCR-074.
+        input: Vec<Vec<u8>>,
+    }
+
+    /// New keys for `edge-keyd`, planted for the search of the logs. The link's is the install's.
+    fn keyd_keys(install: &mut Install) -> io::Result<KeydKeys> {
+        // Two more new Ed25519 keys. What the fields are called means nothing here.
+        let more = DisposableKeys::random()?;
+        let rsa = rsa_key()?;
+        for (what, secret) in [
+            (PORT_25, &more.owner.as_bytes()[..]),
+            (DKIM_ED25519, &more.directory.as_bytes()[..]),
+            (DKIM_RSA, &rsa[..]),
+        ] {
+            install.plant(what, secret)?;
+            install.plant(what, hex(secret).as_bytes())?;
+        }
+        Ok(KeydKeys {
+            port_25: more.owner.verifying_key(),
+            input: vec![
+                pkcs8(&more.owner),
+                pkcs8(&install.keys.edge_link),
+                pkcs8(&more.directory),
+                rsa,
+            ],
+        })
+    }
+
+    /// From the runner's `openssl`: no crate that the testkit may use makes an RSA key (card T31a1b, H-1). The second
+    /// call makes it PKCS #8 in DER whatever form the first one writes.
+    fn rsa_key() -> io::Result<Vec<u8>> {
+        let size = "rsa_keygen_bits:2048";
+        let made = openssl(&["genpkey", "-algorithm", "RSA", "-pkeyopt", size], &[])?;
+        openssl(&["pkcs8", "-topk8", "-nocrypt", "-outform", "DER"], &made)
+    }
+
+    /// What `openssl` writes. `input` is one key, which a pipe has room for.
+    fn openssl(arguments: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
+        let mut child = Command::new("openssl")
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(input)?;
+        }
+        let done = child.wait_with_output()?;
+        if !done.status.success() || done.stdout.is_empty() {
+            return Err(io::Error::other(format!("openssl: {}", done.status)));
+        }
+        Ok(done.stdout)
+    }
+
+    /// One `SignTls` to `edge-keyd` (SCR-051), and its 70 bytes.
+    fn sign_tls() -> io::Result<[u8; 70]> {
+        let mut socket = UnixStream::connect(KEYD_SOCKET)?;
+        let limit = Some(Duration::from_secs(1));
+        socket.set_read_timeout(limit)?;
+        socket.set_write_timeout(limit)?;
+        // The length, the kind, the scheme 0x0807 and the hash with its length.
+        let head = b"\x00\x00\x00\x24\x11\x87\x10\x20";
+        socket.write_all(&[&head[..], &HASH].concat())?;
+        let mut answer = [0; 70];
+        socket.read_exact(&mut answer)?;
+        Ok(answer)
+    }
+
+    /// Asks from a run of this program under the user of `edge-smtpd`: a connection of root is closed without a byte.
+    fn ask_keyd() -> Option<Vec<u8>> {
+        let run = again("asks_edge_keyd")
+            .uid(SMTPD)
+            .gid(SMTPD)
+            .output()
+            .ok()?;
+        let said = said(&run);
+        let digits = said.split_once("answer ")?.1.split_whitespace().next()?;
+        let pairs = digits.as_bytes().chunks(2);
+        pairs
+            .map(|two| u8::from_str_radix(str::from_utf8(two).ok()?, 16).ok())
+            .collect()
+    }
+
+    /// Whether `answer` is a signature of TLS 1.3 over [`HASH`] with the private half of `key`.
+    fn good(key: &VerifyingKey, answer: &[u8]) -> bool {
+        let signed = [
+            &[0x20; 64][..],
+            b"TLS 1.3, server CertificateVerify\x00",
+            &HASH,
+        ]
+        .concat();
+        let signature = answer.strip_prefix(b"\x00\x00\x00\x42\x91\x40");
+        signature
+            .and_then(|bytes| Signature::from_slice(bytes).ok())
+            .is_some_and(|signature| key.verify_strict(&signed, &signature).is_ok())
+    }
+
+    fn signs(key: &VerifyingKey) -> bool {
+        ask_keyd().is_some_and(|answer| good(key, &answer))
+    }
+
     // ---- The stand-ins.
 
     /// A folder with a program for each name. Each is this test program again, and does what `role` says. It goes with
@@ -515,8 +864,57 @@ mod tests {
                 eprintln!("mail for {}", postmaster.unwrap());
             }
             "serve" => serve(name),
-            _ => panic!("no such role: {role}"),
+            "peer" => peer(name),
+            _ => match role
+                .strip_prefix("key-")
+                .and_then(|key| key.split_once('-'))
+            {
+                Some((item, form)) => leak_key(item.parse().unwrap(), form),
+                None => panic!("no such role: {role}"),
+            },
         }
+    }
+
+    /// `edge-keyd` holds every connection open. `edge-smtpd` connects to it, then listens on its port so that it can be
+    /// asked whether it is ready, and ends with 0 when the connection closes.
+    fn peer(name: &str) {
+        if name == "edge-keyd" {
+            fs::remove_file(KEYD_SOCKET).ok();
+            let listener = UnixListener::bind(KEYD_SOCKET).unwrap();
+            fs::set_permissions(KEYD_SOCKET, fs::Permissions::from_mode(0o666)).unwrap();
+            let mut held = Vec::new();
+            for mut caller in listener.incoming().flatten() {
+                caller.write_all(b"r").ok();
+                held.push(caller);
+            }
+        }
+        let mut peer = UnixStream::connect(KEYD_SOCKET).unwrap();
+        peer.read_exact(&mut [0]).unwrap();
+        let listener = net::TcpListener::bind("127.0.0.1:2525").unwrap();
+        thread::spawn(move || greet(listener.incoming()));
+        peer.read_to_end(&mut Vec::new()).ok();
+        process::exit(0);
+    }
+
+    /// Writes one of the keys of standard input to the log: an Ed25519 key as its seed, the RSA key whole.
+    fn leak_key(item: usize, form: &str) {
+        let mut input = Vec::new();
+        io::stdin().read_to_end(&mut input).unwrap();
+        let mut rest = &input[..];
+        let mut key = rest;
+        for _ in 0..=item {
+            let (length, after) = rest.split_first_chunk().unwrap();
+            let length = usize::try_from(u32::from_be_bytes(*length)).unwrap();
+            (key, rest) = after.split_at(length);
+        }
+        if item != 3 {
+            key = &key[key.len() - 32..];
+        }
+        let shown = match form {
+            "raw" => key.to_vec(),
+            _ => hex(key).into_bytes(),
+        };
+        io::stderr().write_all(&shown).unwrap();
     }
 
     /// Looks at what the harness gave it, and answers on its sockets until it is ended.

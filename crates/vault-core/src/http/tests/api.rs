@@ -7,7 +7,9 @@ use std::sync::Mutex;
 use inkfold_jmap::{
     AdminCall, AllowedCall, Capability, Handlers, Method, RequestRefusal, Role, Served,
 };
-use inkfold_wire::{AccountId, Answer, Arguments, Budget, ChangesArgs, Error, MethodErrorType};
+use inkfold_wire::{
+    AccountId, Answer, Arguments, Budget, ChangesArgs, DeviceId, Error, MethodErrorType,
+};
 use tokio::net::TcpSocket;
 
 use super::bodies::{
@@ -58,6 +60,10 @@ impl Member for Accepted {
         } else {
             Role::Member
         }
+    }
+
+    fn device(&self) -> DeviceId {
+        DeviceId([0xd1; 16])
     }
 }
 

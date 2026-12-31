@@ -11,8 +11,9 @@
 //! **Not reviewed by a cryptographer** (spec B6.9).
 
 use std::fmt;
-use std::fs;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 
 use inkfold_tenancy::{Migration, migrate};
 use inkfold_wire::{AccountId, DeviceId, FixedBytes, write};
@@ -25,6 +26,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::login::{Confirmed, LoggedIn, Record};
+use crate::opaque::RECORD_LEN;
 use crate::tokens::{
     AccessToken, InvalidToken, Judgment, NoRandomness, Origin, Pair, RefreshToken, Refreshed,
     Rules, SpentChange, SpentToken, Step, TokenHash, Tokens,
@@ -153,6 +155,39 @@ pub enum PasswordChange {
     NotFromLogin,
 }
 
+/// The mark `closing` of a restore was there (SCR-078, decision 3). Only [`Self::found`] makes it, so nothing
+/// closes `auth.db` without a mark. Only `vault-auth` may name this type; `xtask/layers.txt` holds that.
+pub struct AuthAfterRestore(PathBuf);
+
+impl AuthAfterRestore {
+    /// `Ok(None)`: nothing is named `closing` in `directory`. `Ok(Some(_))`: a plain file, by `symlink_metadata`.
+    /// It removes nothing.
+    ///
+    /// # Errors
+    /// Anything else there (a link, also a dangling one, a folder), or it cannot be looked at.
+    pub fn found(directory: &Path) -> io::Result<Option<Self>> {
+        let mark = directory.join("closing");
+        match fs::symlink_metadata(&mark) {
+            Ok(found) if found.is_file() => Ok(Some(Self(mark))),
+            Ok(_) => Err(io::Error::other(
+                "the mark of a restore is not a plain file",
+            )),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Removes the mark and syncs its directory. **Only after [`AuthDb::close_all`] has succeeded.**
+    ///
+    /// # Errors
+    /// The caller has no way on but to end the start.
+    pub fn finish(self) -> io::Result<()> {
+        fs::remove_file(&self.0)?;
+        // `found` joined a name to a directory, so there is a parent.
+        File::open(self.0.parent().unwrap_or(&self.0))?.sync_all()
+    }
+}
+
 /// One connection to `auth.db`. A reading call does not wait for a writer on another connection, so
 /// `vault-auth` opens one more for the questions that only read (SCR-064, decision 4).
 pub struct AuthDb {
@@ -206,11 +241,7 @@ impl AuthDb {
         Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?.rollback()?;
         migrate(&conn, DB, now, &MIGRATIONS)?;
         // Rows that a process left visible without a sync must reach the disk before anybody is answered from them.
-        let sql = "PRAGMA main.wal_checkpoint(TRUNCATE)";
-        let busy: i64 = conn.query_row(sql, [], |row| row.get(0))?;
-        if busy != 0 {
-            return Err(Error::Busy);
-        }
+        settle(&conn)?;
         Ok(Self {
             conn,
             rules,
@@ -225,11 +256,22 @@ impl AuthDb {
     }
 
     /// The OPAQUE record of an account as it is stored, for [`Logins::login_start`](crate::login::Logins::login_start).
+    /// None also for a record that [`Self::close_all`] has closed.
     ///
     /// # Errors
     /// A failure of the database.
     pub fn record(&self, account: AccountId) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         record(&self.conn, account)
+    }
+
+    /// Whether the account has a row for its record, **a closed one too.** For the choice between an enrolment
+    /// and a recovery: a closed account keeps its recovery key and is never enrolled again, although
+    /// [`Self::record`] gives none for it.
+    ///
+    /// # Errors
+    /// A failure of the database.
+    pub fn has_record(&self, account: AccountId) -> Result<bool, Error> {
+        Ok(stored_record(&self.conn, account)?.is_some())
     }
 
     /// The access token with this hash, if it is alive. Changes nothing, so it is no use of the token.
@@ -387,6 +429,29 @@ impl AuthDb {
         write.run(sql::FORGET_ALL_EXPIRED_REFRESH, [now])?;
         write.run(sql::FORGET_ALL_EXPIRED_ACCESS, [now])?;
         write.commit()
+    }
+
+    /// SCR-078, R2, after a restore: ends every token, *spent* ones too, and closes every password record.
+    /// The rows of `credential` stay, because `recovery_key` hangs on them, and so do the apps' keys. Repeated,
+    /// it changes nothing. All is one transaction; then the log is emptied, so that no old record stays in the
+    /// database or its log (B5.5).
+    /// A password change would reopen a closed record; deleting every token in the same transaction prevents it.
+    ///
+    /// The tables of SCR-082 are not in this version. **The card that adds `web_session` must extend this:** a
+    /// session that forgets loses its rows in `device_key` and `web_session`; a remembered browser loses `part`
+    /// and its tokens, and both rows stay.
+    ///
+    /// # Errors
+    /// A failure of the database; [`Error::Busy`] also if another connection goes on reading, and then the
+    /// rows are closed already. After any error the mark stays, and the call can be repeated.
+    pub fn close_all(&mut self, _: &AuthAfterRestore) -> Result<(), Error> {
+        let write = self.begin()?;
+        // No end is above this time, so every token counts as expired.
+        write.run(sql::FORGET_ALL_EXPIRED_REFRESH, [i64::MAX])?;
+        write.run(sql::FORGET_ALL_EXPIRED_ACCESS, [i64::MAX])?;
+        write.run(sql::CLOSE_EVERY_RECORD, [])?;
+        write.commit()?;
+        settle(&self.conn)
     }
 
     fn with_access(
@@ -562,7 +627,28 @@ fn device_key(conn: &Connection, device: DeviceId) -> Result<Option<DeviceKey>, 
     Ok(found.optional()?)
 }
 
+/// Moves the log into the database and empties it.
+fn settle(conn: &Connection) -> Result<(), Error> {
+    let sql = "PRAGMA main.wal_checkpoint(TRUNCATE)";
+    // The pragma tells of another connection in its row and not as an error.
+    let busy: i64 = conn.query_row(sql, [], |row| row.get(0))?;
+    if busy != 0 {
+        return Err(Error::Busy);
+    }
+    Ok(())
+}
+
+/// The record of an account that a login may use: none if there is no row, or if the row is closed.
 fn record(conn: &Connection, account: AccountId) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+    let closed = |record: &Zeroizing<Vec<u8>>| bool::from(record.ct_eq(&[0; RECORD_LEN][..]));
+    Ok(stored_record(conn, account)?.filter(|record| !closed(record)))
+}
+
+/// The record as it is in the row, a closed one too.
+fn stored_record(
+    conn: &Connection,
+    account: AccountId,
+) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
     let found = conn.query_row(sql::RECORD, [account.0], |row| {
         row.get(0).map(Zeroizing::new)
     });

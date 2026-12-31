@@ -119,6 +119,9 @@ names inkfold-tenancy open_database inkfold-authsvc vault-core
 names inkfold-tenancy create_database inkfold-authsvc vault-core
 names inkfold-tenancy migrate inkfold-authsvc vault-core
 names inkfold-tenancy SystemDb vault-core
+# Card T30c; SCR-078, decision 3: the closing of system.db and of auth.db after a restore.
+names inkfold-tenancy SystemAfterRestore vault-core
+names inkfold-authsvc AuthAfterRestore vault-auth
 # Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
 names inkfold-tenancy AdminScope vault-core inkfold-admin-api
 # Card T32c5; SCR-070, decision 10: invites, and what a member's own call may write in system.db.
@@ -270,6 +273,8 @@ allow edge-spool tokio-rustls
 allow edge-spool landlock seccompiler libc
 # Card T15g4: its `main` reads the signed configuration of its host.
 allow edge-spool inkfold-config
+# Card T15k: the Directory (SCR-088); zeroize, because its buffers hold `dir_key`.
+allow edge-spool inkfold-signed zeroize
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
@@ -300,3 +305,7 @@ allow edge-out inkfold-smtp-codec tokio
 allow edge-out inkfold-mta
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls
+# Card T12c4b (SCR-107): a message is encrypted while it arrives.
+allow edge-smtpd inkfold-pgp
+# Card T12c4b: the reader of staging appends to a `Zeroizing` buffer.
+allow edge-smtpd zeroize

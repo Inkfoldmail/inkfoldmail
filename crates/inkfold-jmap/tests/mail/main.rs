@@ -9,6 +9,8 @@ mod mailbox;
 #[cfg(test)]
 mod query;
 #[cfg(test)]
+mod quota;
+#[cfg(test)]
 mod thread;
 #[cfg(test)]
 mod vault;
@@ -22,13 +24,13 @@ use vault::{Vault, error};
 #[test]
 fn inv_11_no_handler_opens_an_account() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![src.join("mail.rs")];
+    let mut files = vec![src.join("mail.rs"), src.join("keys.rs")];
     files.extend(
         fs::read_dir(src.join("mail"))
             .unwrap()
             .map(|entry| entry.unwrap().path()),
     );
-    assert_eq!(files.len(), 4, "a new file of this part is read here too");
+    assert_eq!(files.len(), 5, "a new file of this part is read here too");
     for file in files {
         let source = fs::read_to_string(&file).unwrap();
         for name in [

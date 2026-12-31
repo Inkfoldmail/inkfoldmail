@@ -116,10 +116,14 @@ impl Vault {
     }
 
     pub fn account(&self, account: u8) {
+        self.account_with_limit(account, 100_000_000);
+    }
+
+    pub fn account_with_limit(&self, account: u8, limit: i64) {
         let a = AccountUuid([account; 16]);
         fs::create_dir_all(database_path(&self.data, a).parent().unwrap()).unwrap();
         let create = CreateAccount::made_by_vault_core(Arc::clone(&self.store));
-        assert_eq!(create.create(a, 100_000_000), Created::Made);
+        assert_eq!(create.create(a, limit), Created::Made);
     }
 
     fn handle(&self, account: u8) -> AccountHandle {

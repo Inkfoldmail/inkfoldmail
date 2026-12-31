@@ -61,7 +61,7 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
         AUDIT_HEAD => Some((34, 43)),
         OUT_STORE => Some((18, 27)),
         OUT_STATUS => Some((35, 44)),
-        SUBMIT => Some((66, 69)),
+        SUBMIT => Some((67, 79)),
         SUBMISSION_KEY | KEY_BUNDLE => Some((2, LARGEST_LEN)),
         _ => None,
     }

@@ -3,7 +3,8 @@
 //! no workflow can send an image or a file out of CI.
 
 use std::fs::FileType;
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -79,6 +80,13 @@ struct Saved {
 }
 
 fn unpack(work: &Path, image: &str) -> Result<Vec<PathBuf>> {
+    // What an earlier run left under this name would be searched as part of the image.
+    match std::fs::remove_dir_all(work) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            return Err(Error::Io(work.to_path_buf(), error));
+        }
+        _ => {}
+    }
     let saved = work.join("saved");
     std::fs::create_dir_all(&saved).map_err(Error::io(&saved))?;
     let archive = work.join("image.tar");
@@ -98,6 +106,14 @@ fn unpack(work: &Path, image: &str) -> Result<Vec<PathBuf>> {
             manifest.len()
         )));
     };
+    for layer in &one.layers {
+        let mut parts = Path::new(layer).components();
+        if parts.any(|part| matches!(part, Component::RootDir | Component::ParentDir)) {
+            return Err(Error::Input(format!(
+                "{layer} is not a path inside the saved image"
+            )));
+        }
+    }
     let mut layers = Vec::new();
     for (number, layer) in one.layers.iter().enumerate() {
         let folder = work.join(format!("layers/{number:03}"));
@@ -290,8 +306,10 @@ fn leaves_ci(text: &str) -> Vec<String> {
         for rule in SENDS.iter().filter(|rule| low.contains(**rule)) {
             fault(rule);
         }
-        if low.contains("uses:") {
-            let used = low.strip_prefix("- ").unwrap_or(&low);
+        // A key may be quoted and may have spaces before its colon.
+        let key = low.replace(['"', '\''], "").replace(" :", ":");
+        if key.contains("uses:") {
+            let used = key.strip_prefix("- ").unwrap_or(&key);
             let allowed = ["uses: actions/checkout@", "uses: actions/cache@"];
             if !allowed.iter().any(|action| used.starts_with(action)) {
                 fault("uses");
@@ -544,6 +562,9 @@ mod tests {
             ),
             ("      - uses: actions/setup-node@abc", "uses"),
             ("      - { uses: actions/checkout@abc }", "uses"),
+            ("      - 'uses': x/y@v1", "uses"),
+            ("      - \"uses\": x/y@v1", "uses"),
+            ("      - uses : x/y@v1", "uses"),
             ("        uses: actions/cache-extra@abc", "uses"),
         ];
         for (text, rule) in cases {
@@ -586,6 +607,11 @@ mod tests {
             ["deploy/vault without `image-check --expect-marker`"]
         );
         assert_eq!(call_faults(build).len(), 2);
+        // Nothing after the command is not an image id.
+        assert_eq!(
+            call_faults(&format!("{build}  cargo xtask image-check \n{control}")),
+            ["deploy/vault without `image-check <image id>`"]
+        );
     }
 
     /// The test of deliverables 4 and 5 over this repository.

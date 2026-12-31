@@ -1042,6 +1042,21 @@ fn only_the_first_owner_is_removed() {
     assert!(all(&init.0) == before, "a row changed");
 }
 
+/// SCR-003, part a: `remove_owner` removes the primary address only. An alias, which no call makes, stops the call
+/// by its reference.
+#[test]
+fn a_first_owner_with_an_alias_is_not_removed() {
+    let dir = Dir::new();
+    let init = emptied(&dir);
+    let made = init.invite_owner(&invite(0x10, Role::Owner), NOW);
+    assert_eq!(made, Ok(Ok(OVER)));
+    alias(&init.0, 0x10);
+    assert_eq!(count(&init.0, "address"), 2);
+    let before = all(&init.0);
+    assert!(init.remove_owner(NOW).is_err());
+    assert!(all(&init.0) == before, "a row changed");
+}
+
 /// Which call a child makes and at which step it stops, as `<step>:<call>:<directory>`.
 const CHILD: &str = "SYSTEM_JOINING_CRASH";
 

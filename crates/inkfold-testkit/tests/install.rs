@@ -12,8 +12,8 @@
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::io::{self, ErrorKind, Read, Write};
-    use std::num::NonZeroUsize;
     use std::net::TcpStream;
+    use std::num::NonZeroUsize;
     use std::ops::Deref;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -901,7 +901,9 @@ mod tests {
 
             // After the blob has its final name.
             start_vault(install, &folder)?;
-            until("a blob has its name", DELIVERY, || !stored(&blobs).is_empty())?;
+            until("a blob has its name", DELIVERY, || {
+                !stored(&blobs).is_empty()
+            })?;
             install.kill("vault-core")?;
             start_vault(install, &folder)?;
             until("the edge is empty", DELIVERY, edge_is_empty)?;
@@ -1113,7 +1115,9 @@ mod tests {
         socket.set_write_timeout(Some(LIMIT))?;
         for frame in frames {
             let mut out = Vec::new();
-            frame.write(&mut out).map_err(|_| io::Error::other("a frame"))?;
+            frame
+                .write(&mut out)
+                .map_err(|_| io::Error::other("a frame"))?;
             socket.write_all(&out)?;
         }
         let mut answer = vec![0; 4];

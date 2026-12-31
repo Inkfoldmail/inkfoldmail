@@ -341,6 +341,23 @@ jobs:
           start 2 test-install --profile test-install --features test-install
           grep --quiet --text --fixed-strings "$marker" /tmp/vault-core
 
+      # A test install, never `--release` (SCR-074, rule 5). The tests fill a file system of their own, which is made
+      # here: it holds the vault's data and nothing else.
+      - name: Fill a small disk under vault-core (card T20d1b)
+        shell: bash
+        run: |
+          binary=$(cargo test --profile test-install --features test-install --locked --package vault-core --bin vault-core --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          mkdir /tmp/t20d-disk
+          sudo mount -t tmpfs -o "size=40m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/t20d-disk
+          for test in upkeep::tests::sweeping::a_full_disk_uses_the_reserve_once_and_gets_it_back \
+            upkeep::tests::sweeping::with_a_little_over_1_mb_free_the_reserve_goes \
+            start::tests::with_keys::a_start_on_a_full_disk_gives_up_the_reserve_or_refuses \
+            start::tests::with_keys::without_room_for_the_reserve_the_vault_is_degraded_and_lives; do
+            T20D_SMALL_DISK=/tmp/t20d-disk "$binary" --ignored --exact "$test" | tee disk.txt
+            grep --quiet "^test $test \.\.\. ok\$" disk.txt
+          done
+
       - name: Run the hand-over of edge-smtpd with real UIDs
         shell: bash
         run: |

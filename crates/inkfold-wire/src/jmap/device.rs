@@ -112,10 +112,12 @@ pub struct DeviceRenewCertAnswer {
     pub cert: Bytes,
 }
 
-fn one_to_sixteen<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<DeviceId>, D::Error> {
+pub(super) fn one_to_sixteen<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<Vec<T>, D::Error> {
     let ids = Vec::deserialize(input)?;
     if !(1..=16).contains(&ids.len()) {
-        return Err(D::Error::custom("not 1 to 16 devices"));
+        return Err(D::Error::custom("not 1 to 16 ids"));
     }
     Ok(ids)
 }

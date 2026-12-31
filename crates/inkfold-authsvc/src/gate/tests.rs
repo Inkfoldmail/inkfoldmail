@@ -6,6 +6,7 @@ use super::*;
 mod fixture;
 mod joining;
 mod login;
+mod offboarded;
 mod order;
 mod password;
 mod refresh;

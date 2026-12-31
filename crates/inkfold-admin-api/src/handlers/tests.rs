@@ -4,10 +4,11 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use inkfold_tenancy::system::{
-    Account, AccountId, AccountState, DeviceId, Domain, DomainState, Founding, InviteScope,
+    Account, AccountId, AccountState, Chain, DeviceId, Domain, DomainState, Founding, InviteScope,
     Joining, Lifetime, NewInvite, ReusedDevice, Role, SystemDb,
 };
 use inkfold_wire::{Budget, Call, FixedBytes, MethodError, Response, read, write};
@@ -276,6 +277,194 @@ fn the_examples_of_scr_073() {
         log,
         r#"["AuditLog/query",{"accountId":"install","list":[{"seq":3,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}],"hasMore":true},"a3"]"#
     );
+    let offboarded = call(
+        &vault,
+        ANNA,
+        r#"["Account/offboard",{"accountId":"install","ids":["10111213-1415-1617-1819-1a1b1c1d1e1f"]},"a2"]"#,
+    );
+    assert_eq!(
+        offboarded,
+        r#"["Account/offboard",{"accountId":"install","offboarded":["10111213-1415-1617-1819-1a1b1c1d1e1f"],"notOffboarded":{}},"a2"]"#
+    );
+}
+
+fn device_text(who: Person) -> String {
+    String::from_utf8(write(&wire::DeviceId(who.device().0)).unwrap())
+        .unwrap()
+        .trim_matches('"')
+        .to_owned()
+}
+
+/// The answer of `Account/offboard` or `Device/revoke` for one id that was done or not.
+fn one_of(method: &str, id: &str, refused: Option<&str>) -> String {
+    let (done, not_done) = if method == "Account/offboard" {
+        ("offboarded", "notOffboarded")
+    } else {
+        ("revoked", "notRevoked")
+    };
+    let (list, map) = match refused {
+        None => (format!(r#""{id}""#), String::new()),
+        Some(error) => (String::new(), format!(r#""{id}":{error}"#)),
+    };
+    format!(
+        r#"["{method}",{{"accountId":"install","{done}":[{list}],"{not_done}":{{{map}}}}},"c"]"#
+    )
+}
+
+/// SCR-073, change 2: the same reach as `Account/set`. A device out of reach is answered as one that nobody has.
+#[test]
+fn inv_11_each_caller_and_each_target_of_revoke_and_offboard() {
+    for (who, targets) in REACH {
+        for (target, outcome) in targets {
+            let ids = |id: &str| format!(r#","ids":["{id}"]"#);
+            let not_found = r#"{"type":"notFound"}"#;
+            for method in ["Device/revoke", "Account/offboard"] {
+                let vault = everybody();
+                let before = vault.bytes();
+                let revoke = method == "Device/revoke";
+                let id = if revoke {
+                    device_text(target)
+                } else {
+                    target.text()
+                };
+                let answered = call(&vault, who, &request(method, &ids(&id)));
+                let expected = match (who.role, outcome) {
+                    (Role::Member, _) => error("forbidden"),
+                    (_, Done) => one_of(method, &id, None),
+                    (_, Forbidden) if !revoke => {
+                        one_of(method, &id, Some(r#"{"type":"forbidden"}"#))
+                    }
+                    _ => one_of(method, &id, Some(not_found)),
+                };
+                assert_eq!(answered, expected, "{} {}", who.login, target.login);
+                if answered != one_of(method, &id, None) {
+                    vault.unchanged(&before);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_offboarded_account_is_out_and_stays_out() {
+    let vault = everybody();
+    let ids = format!(r#","ids":["{0}","{0}","{1}"]"#, BEN.text(), GINA.text());
+    let answered = call(&vault, ANNA, &request("Account/offboard", &ids));
+    let expected = format!(
+        r#"["Account/offboard",{{"accountId":"install","offboarded":["{}"],"notOffboarded":{{"{}":{{"type":"invalidProperties","properties":["state"]}}}}}},"c"]"#,
+        BEN.text(),
+        GINA.text()
+    );
+    assert_eq!(answered, expected);
+    let device = vault.db.device(BEN.device()).unwrap().unwrap();
+    assert!(device.revoked);
+    assert_eq!(device.state, AccountState::Offboarding);
+    let back = call(&vault, ANNA, &set(BEN, r#"{"state":"active"}"#));
+    assert_eq!(back, invalid(BEN, "state"));
+    let log = call(&vault, ANNA, &request("AuditLog/query", r#","limit":1"#));
+    assert!(log.contains(r#""action":"offboardingStarted""#), "{log}");
+}
+
+/// SCR-061, section 10, and SCR-073, change 3: an id that is named twice is answered once.
+#[test]
+fn a_device_named_twice_is_revoked_once() {
+    let vault = everybody();
+    let ben = device_text(BEN);
+    let ids = format!(r#","ids":["{ben}","{ben}"]"#);
+    let answered = call(&vault, ANNA, &request("Device/revoke", &ids));
+    assert_eq!(answered, one_of("Device/revoke", &ben, None));
+}
+
+/// SCR-073, change 3: an account that is offboarded already has its own set error and holds up no other.
+#[test]
+fn an_account_offboarded_already_does_not_hold_up_the_others() {
+    let vault = everybody();
+    let ids = format!(r#","ids":["{}"]"#, BEN.text());
+    call(&vault, ANNA, &request("Account/offboard", &ids));
+    let ids = format!(
+        r#","ids":["{}","{}","{}"]"#,
+        CARA.text(),
+        BEN.text(),
+        FRED.text()
+    );
+    let expected = format!(
+        r#"["Account/offboard",{{"accountId":"install","offboarded":["{}","{}"],"notOffboarded":{{"{}":{{"type":"invalidProperties","properties":["state"]}}}}}},"c"]"#,
+        CARA.text(),
+        FRED.text(),
+        BEN.text()
+    );
+    assert_eq!(
+        call(&vault, ANNA, &request("Account/offboard", &ids)),
+        expected
+    );
+}
+
+/// Ruled by the CTO, 2026-12-30: `Account/offboard` is one transaction, so an error answer means that nothing was
+/// done. Another owner revokes the caller's device while the call runs: the call is done whole or not at all. In
+/// every other round the revocation waits until the first account is seen to be offboarded.
+#[test]
+fn a_call_to_offboard_is_done_whole_or_not_at_all() {
+    const LOGINS: [&str; 14] = [
+        "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13",
+    ];
+    let mut first = 0x9e;
+    let members = LOGINS.map(|login| {
+        first += 2;
+        person(first, login, Role::Member)
+    });
+    let people: Vec<_> = [ANNA, DORA].into_iter().chain(members).collect();
+    let ids: Vec<_> = members
+        .iter()
+        .map(|who| format!(r#""{}""#, who.text()))
+        .collect();
+    let ids = format!(r#","ids":[{}]"#, ids.join(","));
+    for round in 0..40 {
+        let vault = vault(&people, &[]);
+        let other = SystemDb::open(&vault.dir.join("system.db")).unwrap();
+        let start = Barrier::new(2);
+        let over = AtomicBool::new(false);
+        let answered = std::thread::scope(|threads| {
+            threads.spawn(|| {
+                start.wait();
+                let seen = || other.device(members[0].device()).unwrap().unwrap().revoked;
+                while round % 2 == 1 && !seen() && !over.load(Ordering::Relaxed) {
+                    std::hint::spin_loop();
+                }
+                AdminScope::new(&other, DORA.id(), DORA.device())
+                    .revoke_devices(&[ANNA.device()], NOW, |found| found[0].is_ok())
+                    .unwrap();
+            });
+            start.wait();
+            let answered = call(&vault, ANNA, &request("Account/offboard", &ids));
+            over.store(true, Ordering::Relaxed);
+            answered
+        });
+        let scope = AdminScope::new(&vault.db, DORA.id(), DORA.device());
+        let offboarded = scope
+            .accounts(&members.map(Person::id))
+            .unwrap()
+            .iter()
+            .filter(|account| account.state == AccountState::Offboarding)
+            .count();
+        let log = scope.log(None, 256, None).unwrap();
+        let entries = log
+            .list
+            .iter()
+            .filter(|entry| entry.action == "offboardingStarted")
+            .count();
+        let done = if answered == error("forbidden") {
+            0
+        } else {
+            assert!(answered.contains(r#""notOffboarded":{}"#), "{answered}");
+            members.len()
+        };
+        assert_eq!(
+            (offboarded, entries),
+            (done, done),
+            "round {round}: {answered}"
+        );
+        assert!(matches!(vault.db.check_chain(), Ok(Chain::Whole(_))));
+    }
 }
 
 #[test]
@@ -406,9 +595,21 @@ fn a_call_that_does_not_fit_is_refused_whole() {
         let answered = call(&vault, ANNA, &request(method, members));
         assert_eq!(answered, error("invalidArguments"), "{method} {members}");
     }
-    for method in ["Device/revoke", "Account/offboard"] {
-        let answered = call(&vault, ANNA, &request(method, r#","ids":[]"#));
-        assert_eq!(answered, error("unknownMethod"));
+    let seventeen = vec![format!(r#""{}""#, BEN.text()); 17].join(",");
+    let seventeen = format!(r#","ids":[{seventeen}]"#);
+    let devices = vec![format!(r#""{}""#, device_text(BEN)); 17].join(",");
+    let devices = format!(r#","ids":[{devices}]"#);
+    for (method, members) in [
+        ("Account/offboard", seventeen.as_str()),
+        ("Account/offboard", r#","ids":[]"#),
+        ("Account/offboard", r#","ids":null"#),
+        ("Account/offboard", r##","#ids":{}"##),
+        ("Device/revoke", devices.as_str()),
+        ("Device/revoke", r#","ids":[]"#),
+        ("Device/revoke", r##","#ids":{}"##),
+    ] {
+        let answered = call(&vault, ANNA, &request(method, members));
+        assert_eq!(answered, error("invalidArguments"), "{method} {members}");
     }
     vault.unchanged(&before);
 }
@@ -906,6 +1107,8 @@ fn any_arguments_give_strict_json_and_an_owner_stays() {
         "Account/set",
         "AuditLog/query",
         "Domain/get",
+        "Device/revoke",
+        "Account/offboard",
     ]);
     let names = prop::sample::select(vec![
         "update",

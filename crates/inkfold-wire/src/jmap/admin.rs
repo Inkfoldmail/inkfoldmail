@@ -1,5 +1,5 @@
-//! The administration (SCR-073, change 3): `Account/get`, `/query`, `/set`, `AuditLog/query` and `Domain/get`.
-//! None of these types has a state. `Account/offboard` has no type here: it comes with its own task card.
+//! The administration (SCR-073, change 3): `Account/get`, `/query`, `/set`, `/offboard`, `Device/revoke` with
+//! `"install"`, `AuditLog/query` and `Domain/get`. None of these types has a state.
 //!
 //! What holds a login or the name of a domain has no `Debug`, so that none comes into a log (INV-7).
 
@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::device::one_to_sixteen;
 use super::{Get, GetAnswer, Given, SetError, Updated, closed_list, never_null};
 use crate::text::{TextForm, text_form};
-use crate::{AccountId, Between, Budget, Error, UnsignedInt, read};
+use crate::{AccountId, Between, Budget, DeviceId, Error, UnsignedInt, read};
 
 /// The `accountId` of every administration call and of its answer: `install`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -251,6 +252,45 @@ pub struct AccountSetAnswer {
     /// For a limit: the order is taken. It may still be [`AccountObject::quota_pending`].
     pub updated: BTreeMap<AccountId, Updated>,
     pub not_updated: BTreeMap<AccountId, SetError>,
+}
+
+/// The arguments of `Device/revoke` with `"install"`: devices of other accounts. The member's own call is
+/// [`DeviceRevoke`](super::DeviceRevoke).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AdminDeviceRevoke {
+    pub account_id: Install,
+    /// 1 to 16.
+    #[serde(deserialize_with = "one_to_sixteen")]
+    pub ids: Vec<DeviceId>,
+}
+
+/// The answer to it. Every member is there, empty when there is nothing to say.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AdminDeviceRevokeAnswer {
+    pub account_id: Install,
+    pub revoked: Vec<DeviceId>,
+    pub not_revoked: BTreeMap<DeviceId, SetError>,
+}
+
+/// The arguments of `Account/offboard`. There is no way back from it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AccountOffboard {
+    pub account_id: Install,
+    /// 1 to 16.
+    #[serde(deserialize_with = "one_to_sixteen")]
+    pub ids: Vec<AccountId>,
+}
+
+/// The answer to `Account/offboard`. Every member is there, empty when there is nothing to say.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AccountOffboardAnswer {
+    pub account_id: Install,
+    pub offboarded: Vec<AccountId>,
+    pub not_offboarded: BTreeMap<AccountId, SetError>,
 }
 
 closed_list! {

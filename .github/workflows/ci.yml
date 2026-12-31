@@ -286,7 +286,7 @@ jobs:
           /tmp/edge-spool-one-thread | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-spool-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 25 passed; 0 failed; 2 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 26 passed; 0 failed; 2 ignored;' sandbox.txt
           mkdir /tmp/small-disk
           sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/small-disk
           test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on

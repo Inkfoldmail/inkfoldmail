@@ -34,8 +34,8 @@ fn main() -> ExitCode {
         Ok(ready) => ready,
         Err(line) => return refuse(NAME, line),
     };
-    // The first reading of the clock of the limits. The dependency that reads it may open a file then, and after the
-    // next step it cannot.
+    // The first reading of the clock of the limits, before the sandbox: without this line the started program ends at its
+    // first connection (`tests/started.rs`).
     let _now = clock::now();
     // Step 4 of SCR-074. Everything that reads a file is done.
     let abi = match sandbox::confine(&sandbox::View { connect: &connect }) {

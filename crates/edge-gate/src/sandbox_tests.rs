@@ -4,9 +4,8 @@
 //! **A call that is not on the list ends that program with `SIGSYS`,** and every test here fails then, unless it is
 //! about that end. The message has the kernel's own line on it, with the number of the call, where `sudo` may read it.
 
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};

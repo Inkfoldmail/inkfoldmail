@@ -1,7 +1,10 @@
 //! `init vault` in a scratch folder. The test's own user and group stand for root and for both daemons: only
 //! root can give a file away. The real ids are held by the test of `tests/binary.rs` that is run as root.
 
-use super::{BUSY, MADE_ALREADY, NOT_A_FOLDER, NOT_ROOT, OWNERS, Owner, Owners, STRANGER, make};
+use super::{
+    BUSY, MADE_ALREADY, NOT_A_FOLDER, NOT_ROOT, OWNERS, Owner, Owners, STRANGER, make, own_names,
+    remove,
+};
 use crate::options::{Command, parse};
 use inkfold_authsvc::database::AuthDb;
 use inkfold_authsvc::tokens::Rules;
@@ -269,6 +272,7 @@ fn half_made_databases_are_removed() {
     for place in ["vault/.init/", "vault/"] {
         let scratch = Scratch::mounted();
         scratch.folder("vault/.init", 0o700);
+        scratch.file("vault/.init/.init-done");
         for (folder, database) in [("data", "system.db"), ("auth", "auth.db")] {
             scratch.folder(&format!("{place}{folder}"), 0o700);
             for end in ["", "-wal", "-shm", "-journal"] {
@@ -288,12 +292,15 @@ fn a_finished_vault_is_left_as_it_is() {
     scratch.refused_and_unchanged(MADE_ALREADY);
 }
 
-/// Without `.init` nothing says that init made these folders: a vault that lost `.init-done` keeps its files.
+/// Without the mark in `.init` nothing says that init made these folders: a vault that lost `.init-done` keeps its files.
 #[test]
 fn a_vault_without_its_end_mark_is_not_removed() {
     let scratch = Scratch::new();
     assert_eq!(scratch.run(), Ok(()));
     fs::remove_file(scratch.path("vault/.init-done")).unwrap();
+    scratch.refused_and_unchanged(STRANGER);
+    // Nor with the empty `.init` that a kill after the end can leave.
+    scratch.folder("vault/.init", 0o700);
     scratch.refused_and_unchanged(STRANGER);
 }
 
@@ -307,6 +314,7 @@ fn a_stranger_ends_the_run_and_nothing_is_removed() {
         "vault/.init/data/accounts/one",
         "vault/.init/data/system.db",
         "vault/.init/backup/one",
+        "vault/.init/.init-done",
     ];
     let files = [
         "vault/other",
@@ -330,6 +338,9 @@ fn a_stranger_ends_the_run_and_nothing_is_removed() {
         if name != "vault/.init" && name != "vault/data" {
             scratch.folder("vault/.init/auth", 0o700);
             scratch.file("vault/.init/auth/auth.db");
+            if name != "vault/.init/.init-done" {
+                scratch.file("vault/.init/.init-done");
+            }
         }
         let parent = Path::new(name).parent().unwrap();
         scratch.folder(parent.to_str().unwrap(), 0o755);
@@ -354,12 +365,29 @@ fn the_other_name_of_the_vaults_folder_is_removed_only_when_empty() {
     used.refused_and_unchanged(STRANGER);
 }
 
+/// The removal alone, without the look that comes before it: it has no way to reach another name.
+#[test]
+fn the_removal_takes_no_name_that_init_does_not_make() {
+    for folder in ["data/accounts", "data", "auth", "backup"] {
+        for base in ["vault/", "vault/.init/"] {
+            let scratch = Scratch::new();
+            let stranger = format!("{base}{folder}/mine");
+            scratch.folder(&format!("{base}{folder}"), 0o700);
+            scratch.file(&stranger);
+            let list = own_names(&scratch.path("vault")).unwrap();
+            assert!(remove(&list, &mut || Ok(())).is_err(), "{stranger}");
+            assert_eq!(fs::read(scratch.path(&stranger)).unwrap(), b"mine");
+        }
+    }
+}
+
 #[test]
 fn a_link_is_never_followed() {
     for name in [
         "vault/lost+found",
         "vault/.init",
         "vault/.init-done",
+        "vault/.init/.init-done",
         "vault/data",
         "vault/.init/data",
         "vault/.init/data/accounts",
@@ -381,6 +409,9 @@ fn a_link_is_never_followed() {
         }
         if name != "vault/.init" && name.starts_with("vault/") {
             scratch.folder("vault/.init", 0o700);
+            if name != "vault/.init/.init-done" {
+                scratch.file("vault/.init/.init-done");
+            }
         }
         let target = if name.ends_with("system.db") {
             "elsewhere/system.db"
@@ -388,7 +419,7 @@ fn a_link_is_never_followed() {
             "elsewhere"
         };
         symlink(scratch.path(target), scratch.path(name)).unwrap();
-        let why = if name.ends_with(".init-done") {
+        let why = if name == "vault/.init-done" {
             MADE_ALREADY
         } else {
             STRANGER

@@ -1,9 +1,10 @@
 //! `inkfoldmail init vault --vault <dir>` (card T44e3; SCR-104, changes 7 and 9): the three folders of an
 //! empty vault and its two databases.
 //!
-//! Everything is made in `<vault>/.init`, which is root's alone, then moved into place, and the file
-//! `.init-done` ends it. `.init` stays until then, so it is the proof that what lies here is half made: a
-//! second run removes it by the names below and starts again. Without that proof nothing is removed.
+//! Everything is made in `<vault>/.init`, which is root's alone, then moved into place. The file that ends it,
+//! `.init-done`, is made first, in `.init`, and renamed to `<vault>` last. While it lies in `.init` it is the
+//! proof that what lies here is half made: a second run removes that by the names below and starts again.
+//! Without the proof nothing is removed.
 //!
 //! No line that this module gives holds a name from the disk.
 
@@ -103,16 +104,7 @@ fn make(
     let lock = File::open(&vault)?;
     lock.try_lock().map_err(|_| BUSY)?;
 
-    for (path, is_folder) in leftovers(&vault)? {
-        if is_folder {
-            fs::remove_dir(&path)?;
-        } else {
-            fs::remove_file(&path)?;
-        }
-        // Each removal is on the disk before the next one, so that `.init` cannot be lost before the rest.
-        sync(path.parent().unwrap_or(&vault))?;
-        step()?;
-    }
+    remove(&leftovers(&vault)?, step)?;
 
     let init = vault.join(INIT);
     if !exists(&init)? {
@@ -122,6 +114,13 @@ fn make(
     own(&init, owners.root, 0o700)?;
     sync(&vault)?;
     step()?;
+    // Before anything that a later run may remove.
+    let mark = init.join(DONE);
+    if !exists(&mark)? {
+        File::create_new(&mark)?.sync_all()?;
+        sync(&init)?;
+        step()?;
+    }
 
     let [data, auth, backup] = MADE.map(|name| init.join(name));
     let folders = IN_DATA.map(|name| data.join(name));
@@ -157,11 +156,30 @@ fn make(
     }
     sync(&init)?;
     sync(&vault)?;
-    File::create_new(vault.join(DONE))?.sync_all()?;
+    // One rename makes the vault finished and takes the proof away.
+    fs::rename(&mark, vault.join(DONE))?;
     sync(&vault)?;
     step()?;
     // The vault is made. An empty `.init` that stays does no harm.
     fs::remove_dir(&init).ok();
+    Ok(())
+}
+
+/// Removes each path with the call for its kind, which takes nothing else with it: a folder that holds
+/// something ends the run.
+fn remove(list: &[(PathBuf, bool)], step: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()> {
+    for (path, is_folder) in list {
+        if *is_folder {
+            fs::remove_dir(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+        // Each removal is on the disk before the next one, so that `.init` cannot be lost before the rest.
+        if let Some(parent) = path.parent() {
+            sync(parent)?;
+        }
+        step()?;
+    }
     Ok(())
 }
 
@@ -207,7 +225,8 @@ fn leftovers(vault: &Path) -> Result<Vec<(PathBuf, bool)>, Box<dyn Error>> {
     if exists(&vault.join(DONE))? {
         return Err(MADE_ALREADY.into());
     }
-    let half_made = exists(&init)?;
+    // A link or a folder under that name is refused below.
+    let half_made = fs::symlink_metadata(init.join(DONE)).is_ok_and(|found| found.is_file());
     for (path, name, found) in entries(vault)? {
         let ours = match name.as_str() {
             "lost+found" | INIT => found.is_dir(),
@@ -217,16 +236,25 @@ fn leftovers(vault: &Path) -> Result<Vec<(PathBuf, bool)>, Box<dyn Error>> {
             return Err(STRANGER.into());
         }
     }
-    if half_made {
-        for (path, name, _) in entries(&init)? {
-            if !(MADE.contains(&name.as_str()) && is_leftover(&path, &name)?) {
+    if fs::symlink_metadata(&init).is_ok_and(|found| found.is_dir()) {
+        for (path, name, found) in entries(&init)? {
+            let ours = if name == DONE {
+                found.is_file()
+            } else {
+                half_made && MADE.contains(&name.as_str()) && is_leftover(&path, &name)?
+            };
+            if !ours {
                 return Err(STRANGER.into());
             }
         }
     }
-    // By these names and no walk: `remove_file` and `remove_dir` take nothing else with them.
+    Ok(own_names(vault)?)
+}
+
+/// What is there of the names that this command makes, in the order of removal. By these names and no walk.
+fn own_names(vault: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
     let mut list = Vec::new();
-    for base in [vault, &init] {
+    for base in [vault, &vault.join(INIT)] {
         let files = DATABASES.iter().flat_map(|(folder, file)| {
             SIDES.map(|end| (base.join(folder).join(format!("{file}{end}")), false))
         });

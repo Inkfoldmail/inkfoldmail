@@ -743,7 +743,7 @@ fn inv_8_an_old_file_with_a_bad_value_is_old() {
     assert_eq!(after(8), None);
 }
 
-/// `whole()` with `line` as the field `client.certificate`, and no line for an empty one.
+/// `toml` with `line` as the first line of its table `client`.
 fn with_client_certificate(toml: &str, line: &str) -> String {
     assert_eq!(toml.matches("[client]\n").count(), 1);
     toml.replace("[client]\n", &format!("[client]\n{line}\n"))
@@ -775,13 +775,21 @@ fn inv_8_a_client_certificate_of_1_and_of_2048_bytes_is_taken_as_written() {
         let client = verified.client().ok().unwrap();
         assert_eq!(client.certificate.as_deref(), Some(&*der), "{length}");
     }
+    // A table `client` without the page: the file of a tailnet install with no web name.
+    let page = "web_name = \"mail.example.org\"\nweb_listen = \"[fd00::1]:8444\"\n";
+    let toml = with_client_certificate(&whole(), &certificate_line("30aa"));
+    assert_eq!(toml.matches(page).count(), 1);
+    let verified = load_text(&toml.replace(page, "")).ok().unwrap();
+    let client = verified.client().ok().unwrap();
+    assert!(client.web.is_none());
+    assert_eq!(client.certificate.as_deref(), Some(&[0x30, 0xaa][..]));
 }
 
 #[test]
 fn inv_8_a_client_certificate_in_another_form_is_a_wrong_value() {
     let too_long = digits(&certificate_der(2_049));
     for wrong in [
-        "", "3", "30a", "30AA", "30Aa", "3g", " 30", "30 ", &too_long,
+        "", "3", "30a", "30AA", "30Aa", "3g", " 30", "30 ", "0x30", &too_long,
     ] {
         let toml = with_client_certificate(&whole(), &certificate_line(wrong));
         assert_eq!(judged(&toml), Err(Error::Value), "{wrong}");

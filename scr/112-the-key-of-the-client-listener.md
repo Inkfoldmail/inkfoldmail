@@ -1,6 +1,6 @@
 # SCR-112: The key of `vault-core`'s listener for clients, in a test install
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for test installs only.** The CTO read it whole; the Fable 5.2 check of its text is on pull requests 277 and 282, and on 296 for the acceptance. The mapping of 443 on a real host (decision 5) is not accepted here: T45c and G5. Nothing is built. **Disposable keys only, never real mail. Not reviewed by a human cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for test installs only.** The CTO read it whole; the Fable 5.2 check of its text is on pull requests 277 and 282, and on 296 for the acceptance. Decision 5 rules the port that `vault-core` binds. Making the mapping of 443 on a real host is not accepted here: T45c and G5. Owed before real mail: O-31 (where the key lies in a release) and T38; and it is not reviewed by a human cryptographer. Nothing is built. **Disposable keys only, never real mail. Not reviewed by a human cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Sonnet 5.6)
 - Spec sections changed: B3.1, one sentence under the table (decision 5); B5.11, one paragraph on tailnet mode

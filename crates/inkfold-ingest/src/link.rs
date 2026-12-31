@@ -866,7 +866,8 @@ mod tests {
         let small = VaultToEdge::Directory(Directory { signed: &[7; 20] });
         write_own(&mut talk_frame, &small).unwrap();
         let (at, room) = (talk_frame.as_ptr(), talk_frame.capacity());
-        assert!(room >= 398_648, "{room}");
+        // The largest `Directory` frame, not the far larger room of the largest frame of any type.
+        assert_eq!(room, 398_648);
         wipe(&mut talk_frame);
         assert!(talk_frame.is_empty());
         let signed = vec![7; LARGEST_DIRECTORY];

@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod changes;
 #[cfg(test)]
+mod email;
+#[cfg(test)]
 mod mailbox;
 #[cfg(test)]
 mod query;
@@ -28,7 +30,7 @@ fn inv_11_no_handler_opens_an_account() {
             .unwrap()
             .map(|entry| entry.unwrap().path()),
     );
-    assert_eq!(files.len(), 4, "a new file of this part is read here too");
+    assert_eq!(files.len(), 5, "a new file of this part is read here too");
     for file in files {
         let source = fs::read_to_string(&file).unwrap();
         for name in [

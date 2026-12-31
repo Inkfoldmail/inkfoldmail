@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use inkfold_wire::{Error, Given, MethodErrorType};
 
 pub(crate) mod changes;
+pub(crate) mod email;
 pub(crate) mod list;
 pub(crate) mod mailbox;
 

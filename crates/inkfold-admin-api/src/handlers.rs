@@ -424,9 +424,10 @@ fn audit_entry(entry: &tenancy::Entry) -> Result<wire::AuditEntry, MethodErrorTy
         at: number(entry.at)?,
         actor: entry.actor.map(|id| wire::AccountId(id.0)),
         action,
-        account: wire::AccountId(entry.account.0),
+        account: Some(wire::AccountId(entry.account.0)),
         role: entry.role.map(role),
         quota_bytes: entry.quota.map(|limit| number(limit.get())).transpose()?,
+        domain: None,
     })
 }
 

@@ -12,9 +12,14 @@ pub const ADD_DEVICE: &str = "INSERT INTO main.device_key(device_id, account_uui
      ON CONFLICT(device_id) DO NOTHING";
 
 pub const RECORD: &str = "SELECT record FROM main.credential WHERE account_uuid=?1";
-pub const ADD_RECORD: &str = "INSERT INTO main.credential(account_uuid, record) VALUES(?1, ?2)";
+/// 192 zero bytes are the mark of a closed record (SCR-078, R2), so neither statement writes them.
+pub const ADD_RECORD: &str = "INSERT INTO main.credential(account_uuid, record) \
+     SELECT ?1, ?2 WHERE ?2<>zeroblob(192)";
 /// Never `REPLACE`, which deletes the row first and the recovery key with it.
-pub const REPLACE_RECORD: &str = "UPDATE main.credential SET record=?2 WHERE account_uuid=?1";
+pub const REPLACE_RECORD: &str =
+    "UPDATE main.credential SET record=?2 WHERE account_uuid=?1 AND ?2<>zeroblob(192)";
+/// After a restore. The row stays: `recovery_key` hangs on it.
+pub const CLOSE_EVERY_RECORD: &str = "UPDATE main.credential SET record=zeroblob(192)";
 
 /// Refuses a key that another account has too. Never `REPLACE`, which takes it from that account.
 pub const ADD_RECOVERY_KEY: &str = "INSERT INTO main.recovery_key(pubkey, account_uuid) VALUES(?1, ?2) \

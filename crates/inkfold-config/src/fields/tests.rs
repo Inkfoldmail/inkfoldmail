@@ -2,6 +2,9 @@
 
 use core::fmt::Write as _;
 
+use inkfold_signed::directory::is_new_domain;
+use proptest::prelude::*;
+
 use super::*;
 use crate::testing::{digits, head, owner_key, signed};
 use crate::{Error, Verified, load};
@@ -413,11 +416,11 @@ fn a_value_of_another_type_or_an_unknown_field_is_the_wrong_shape() {
 
 #[test]
 fn the_list_of_dkim_entries() {
-    let names: Vec<String> = (0..8).map(|n| format!("d{n}.example")).collect();
+    let names: Vec<String> = (0..21).map(|n| format!("d{n}.example")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let taken = |names: &[&str]| judged(&(whole() + &dkim(names)));
     assert_eq!(taken(&names[..1]), Ok(()));
-    assert_eq!(taken(&names[..7]), Ok(()));
+    assert_eq!(taken(&names[..20]), Ok(()));
     assert_eq!(taken(&names), Err(Error::Value));
     assert_eq!(
         taken(&["a.example", "b.example", "a.example"]),
@@ -476,10 +479,11 @@ fn the_list_of_seal_keys() {
     }
 }
 
-/// SCR-033, decision 1: "330 items at its largest". 1,718 more fit, and with 1,719 the file is refused.
+/// SCR-003, part a, decision 6: 434 items at its largest, with 20 `dkim` entries (330 of SCR-033, decision 1, with 7).
+/// 1,614 more fit, and with 1,615 or more the file is refused.
 #[test]
 fn inv_5_the_largest_working_list_is_330_items() {
-    let names: Vec<String> = (0..7).map(|n| format!("d{n}.example")).collect();
+    let names: Vec<String> = (0..20).map(|n| format!("d{n}.example")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let keys: Vec<String> = (10..42).map(public).collect();
     let largest = keys
@@ -491,9 +495,12 @@ fn inv_5_the_largest_working_list_is_330_items() {
     assert_eq!(judged(&largest), Ok(()));
     // One header of two items, and pairs of a key and a value. Not in the schema, so the budget is all that differs.
     let mut full = largest + "[more]\n";
-    for number in 0..858 {
+    for number in 0..805 {
         writeln!(full, "k{number} = 0").unwrap();
     }
+    // A key of two parts in the place of the last pair is one item more: 2,049.
+    assert_eq!(judged(&(full.clone() + "a.b = 0\n")), Err(Error::Budget));
+    writeln!(full, "k805 = 0").unwrap();
     assert_eq!(judged(&full), Err(Error::Shape));
     assert_eq!(judged(&(full + "[x]\n")), Err(Error::Budget));
 }
@@ -512,16 +519,16 @@ fn many_pins(count: u8) -> String {
     })
 }
 
-/// The largest working list without the pins: 7 `dkim` entries, 32 seal keys and 2 certificates.
+/// The largest working list without the pins: 20 `dkim` entries, 32 seal keys and 2 certificates.
 fn largest() -> String {
-    let names: Vec<String> = (0..7).map(|n| format!("d{n}.example")).collect();
+    let names: Vec<String> = (0..20).map(|n| format!("d{n}.example")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     (1..=32_u8).fold(whole() + &dkim(&names), |list, epoch| {
         list + &seal_keys(&[(&epoch.to_string(), &public(epoch + 9))])
     })
 }
 
-/// SCR-004, part b, K1: 1,830 items, so 218 more fit and 219 do not.
+/// SCR-004, part b, K1, with 20 `dkim` entries (SCR-003, part a, decision 6): 1,934 items, so 114 more fit and 115 do not.
 #[test]
 fn inv_5_the_largest_working_list_with_250_pins_is_1830_items() {
     let full = largest() + &many_pins(250);
@@ -532,9 +539,9 @@ fn inv_5_the_largest_working_list_with_250_pins_is_1830_items() {
             text + &format!("k{n} = 0\n")
         })
     };
-    assert_eq!(judged(&filler(108)), Err(Error::Shape));
+    assert_eq!(judged(&filler(56)), Err(Error::Shape));
     // A key of two parts in the place of a pair is one item more.
-    assert_eq!(judged(&(filler(107) + "a.b = 0\n")), Err(Error::Budget));
+    assert_eq!(judged(&(filler(55) + "a.b = 0\n")), Err(Error::Budget));
 }
 
 #[test]
@@ -544,7 +551,7 @@ fn inv_5_250_pins_and_two_long_certificates_fit_in_the_bytes() {
     let full = largest() + &many_pins(250);
     let full = full.replace("[\"30bb\", \"30cc\"]", &certificates);
     println!("{} bytes", full.len());
-    assert_eq!(full.len(), 44_362);
+    assert_eq!(full.len(), 45_347);
     assert!(signed(&full).len() <= 65_536);
     assert_eq!(judged(&full), Ok(()));
 }
@@ -796,12 +803,12 @@ fn inv_8_a_client_certificate_in_another_form_is_a_wrong_value() {
     }
 }
 
-/// SCR-112 counts 1,832 of 2,048 items. By the reader's rule (each part of a key, each header, each value and each
-/// element): `whole()` is 50, 7 `dkim` entries are 8 each, 32 seal keys are 7 each, 250 pins are 6 each, and the
-/// field is a key and a value. 50 + 56 + 224 + 1,500 + 2 = 1,832, so 216 more fit and 217 do not.
+/// SCR-112 counts 1,832 of 2,048 items with 7 `dkim` entries; 20 are taken now (SCR-003, part a, decision 6). By the reader's rule (each part of a key, each header, each value and each
+/// element): `whole()` is 50, 20 `dkim` entries are 8 each, 32 seal keys are 7 each, 250 pins are 6 each, and the
+/// field is a key and a value. 50 + 160 + 224 + 1,500 + 2 = 1,936, so 112 more fit and 113 do not.
 #[test]
 fn inv_8_the_largest_working_list_with_a_client_certificate_is_1832_items() {
-    let names: Vec<String> = (0..7).map(|n| format!("d{n}.example")).collect();
+    let names: Vec<String> = (0..20).map(|n| format!("d{n}.example")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let line = certificate_line(&digits(&certificate_der(2_048)));
     let list = with_client_certificate(&whole(), &line) + &dkim(&names);
@@ -817,8 +824,16 @@ fn inv_8_the_largest_working_list_with_a_client_certificate_is_1832_items() {
             text + &format!("k{n} = 0\n")
         })
     };
-    // 1,832 + 2 + 2 * 107 = 2,048.
-    assert_eq!(judged(&filler(107)), Err(Error::Shape));
+    // 1,936 + 2 + 2 * 55 = 2,048.
+    assert_eq!(judged(&filler(55)), Err(Error::Shape));
     // A key of two parts in the place of a pair is one item more: 2,049.
-    assert_eq!(judged(&(filler(106) + "a.b = 0\n")), Err(Error::Budget));
+    assert_eq!(judged(&(filler(54) + "a.b = 0\n")), Err(Error::Budget));
+}
+
+proptest! {
+    /// T02i, test 2: the rule for a new domain's name is no laxer than the one for a name of the configuration.
+    #[test]
+    fn a_new_domain_name_is_a_host_name(name in "([a-z0-9-]{1,8}\\.){1,3}[a-z0-9-]{1,8}|.{0,40}") {
+        prop_assert!(!is_new_domain(&name) || host_name(name).is_some());
+    }
 }

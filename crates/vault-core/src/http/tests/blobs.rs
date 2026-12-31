@@ -3,6 +3,7 @@
 //! a delivery*.
 
 use std::fs;
+use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,15 +24,62 @@ use super::fakes::{Accepted, NONCE, World};
 use super::limits::logged;
 use super::*;
 use crate::http::api::{Api, Methods};
+use crate::ports::{self, Opened, Stored};
 use crate::upload_store::UploadStore;
 
 /// The accounts of [`super::fakes::ME`] and of the other one.
 const A: u8 = 0xa1;
 const B: u8 = 0xb2;
+/// An account whose 16 bytes all differ.
+const MIXED: [u8; 16] = distinct(0x40);
 const WAIT: Duration = Duration::from_secs(5);
 const DAY: Duration = Duration::from_hours(24);
 
 type Pool = AccountDbPool<AccountUuid>;
+
+/// 16 different bytes, so that a conversion which drops or moves one is seen.
+const fn distinct(first: u8) -> [u8; 16] {
+    let mut id = [first; 16];
+    let mut at = 0;
+    let mut here = first;
+    while at < 16 {
+        id[at] = here;
+        here = here.wrapping_add(1);
+        at += 1;
+    }
+    id
+}
+
+/// The real store, which tells how many of the readers that it has given out are not yet read to their end and
+/// dropped.
+struct Watched<S>(S, Arc<()>);
+
+struct Counted(
+    Box<dyn Read + Send>,
+    #[expect(dead_code, reason = "held to be counted")] Arc<()>,
+);
+
+impl Read for Counted {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        self.0.read(to)
+    }
+}
+
+impl<S: Store> Store for Watched<S> {
+    fn put(
+        &self,
+        account: AccountId,
+        body: &mut dyn Read,
+        most: u64,
+    ) -> Result<Stored, ports::Refusal> {
+        self.0.put(account, body, most)
+    }
+
+    fn open(&self, account: AccountId, blob: BlobId) -> Result<Opened, ports::Refusal> {
+        let (length, reader) = self.0.open(account, blob)?;
+        Ok((length, Box::new(Counted(reader, Arc::clone(&self.1)))))
+    }
+}
 
 struct Joined(Arc<Pool>);
 
@@ -69,7 +117,7 @@ impl Drop for Dir {
     }
 }
 
-/// A vault on the real store, with the accounts [`A`] and [`B`], each with its inbox.
+/// A vault on the real store, with the accounts [`A`], [`B`] and [`MIXED`], each with its inbox.
 struct Real {
     data: Dir,
     pool: Arc<Pool>,
@@ -77,6 +125,7 @@ struct Real {
     delivery: InsertDelivery,
     delivered: Arc<AtomicU8>,
     vault: Vault,
+    readers: Arc<()>,
 }
 
 impl Real {
@@ -88,22 +137,24 @@ impl Real {
         let pool = Arc::new(pool.unwrap());
         let store = AccountStore::new(&data.0, Joined(Arc::clone(&pool))).unwrap();
         let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
-        for number in [A, B] {
-            let a = AccountUuid([number; 16]);
+        for account in [[A; 16], [B; 16], MIXED] {
+            let a = AccountUuid(account);
             fs::create_dir_all(database_path(&data.0, a).parent().unwrap()).unwrap();
             assert_eq!(create.create(a, 100_000_000), Created::Made);
-            let handle = handle(&store, number);
+            let handle = handle(&store, account);
             handle.add_mailbox(Role::Inbox, b"inbox").unwrap();
         }
         let delivered = Arc::new(AtomicU8::new(0));
         let next = Arc::clone(&delivered);
-        let name = move || Some([next.fetch_add(1, Ordering::SeqCst) + 1; 16]);
+        let name = move || Some(distinct(next.fetch_add(1, Ordering::SeqCst) + 1));
         let delivery = InsertDelivery::made_by_vault_core(Arc::clone(&store), name);
         // The uploads get the names 101, 102 and so on.
         let uploaded = AtomicU8::new(101);
-        let random = move || Some([uploaded.fetch_add(1, Ordering::SeqCst); 16]);
+        let random = move || Some(distinct(uploaded.fetch_add(1, Ordering::SeqCst)));
         let uploads = UploadStore::new(Arc::clone(&store), random, DAY);
-        let vault = Vault::on(Arc::new(World::default()), uploads, Limits::START).await;
+        let readers = Arc::new(());
+        let watched = Watched(uploads, Arc::clone(&readers));
+        let vault = Vault::on(Arc::new(World::default()), watched, Limits::START).await;
         Self {
             data,
             pool,
@@ -111,11 +162,16 @@ impl Real {
             delivery,
             delivered,
             vault,
+            readers,
         }
     }
 
     /// A message with this body, and the blob that it is.
-    fn deliver(&self, account: u8, mut body: &[u8]) -> BlobId {
+    fn deliver(&self, account: u8, body: &[u8]) -> BlobId {
+        self.deliver_to([account; 16], body)
+    }
+
+    fn deliver_to(&self, account: [u8; 16], mut body: &[u8]) -> BlobId {
         let mut budget = Budget::new(10_000_000);
         let number = self.delivered.load(Ordering::SeqCst) + 1;
         let delivery = Delivery {
@@ -133,9 +189,9 @@ impl Real {
             budget: &mut budget,
             now: SystemTime::now(),
         };
-        let inserted = self.delivery.insert(AccountUuid([account; 16]), delivery);
+        let inserted = self.delivery.insert(AccountUuid(account), delivery);
         assert_eq!(inserted, Inserted::Committed);
-        BlobId([number; 16])
+        BlobId(distinct(number))
     }
 
     /// Uploads this text as [`A`], and gives its blob.
@@ -167,14 +223,14 @@ impl Real {
             cancel: &[],
             now: SystemTime::now(),
         };
-        let done = handle(&self.store, A).set_submissions(&set, |done| Some(done.created[0]));
+        let done = handle(&self.store, [A; 16]).set_submissions(&set, |done| Some(done.created[0]));
         done.unwrap().unwrap().unwrap()
     }
 }
 
-fn handle(store: &Arc<AccountStore>, number: u8) -> AccountHandle {
+fn handle(store: &Arc<AccountStore>, account: [u8; 16]) -> AccountHandle {
     use inkfold_store::MessageStore as _;
-    let a = AccountUuid([number; 16]);
+    let a = AccountUuid(account);
     store
         .account(a, &AuthContext::made_by_vault_core(a))
         .ok()
@@ -226,6 +282,25 @@ fn a_message_that_was_delivered_can_be_downloaded() {
 }
 
 #[test]
+fn ids_of_sixteen_different_bytes_reach_their_account_and_blob() {
+    on_loopback(async {
+        let real = Real::new().await;
+        let account = AccountId(MIXED).to_text();
+        let blob = real.deliver_to(MIXED, b"mixed");
+        let mut request = of(&account, download(&blob.to_text()));
+        request.target = request.target.replace(fakes::ME, &account);
+        assert_eq!(real.vault.ask(&request).await, a_blob("mixed"));
+        let used = || handle(&real.store, MIXED).usage().unwrap().used;
+        let before = used();
+        let mut request = of(&account, super::upload()).body("sealed");
+        request.target = request.target.replace(fakes::ME, &account);
+        let reply = real.vault.ask(&request).await;
+        assert_eq!(reply.status, "HTTP/1.1 200 OK", "{}", reply.body);
+        assert_eq!(used(), before + 6);
+    });
+}
+
+#[test]
 fn inv_11_404_is_one_answer() {
     on_loopback(async {
         let real = Real::new().await;
@@ -265,7 +340,7 @@ fn a_lost_file_is_our_fault() {
 fn an_upload_is_charged_and_a_submission_can_name_it() {
     on_loopback(async {
         let real = Real::new().await;
-        let used = || handle(&real.store, A).usage().unwrap().used;
+        let used = || handle(&real.store, [A; 16]).usage().unwrap().used;
         let before = used();
         let blob = real.upload("sealed").await;
         assert_eq!(used(), before + 6);
@@ -290,6 +365,8 @@ fn a_client_that_stops_reading_holds_no_connection_of_the_database() {
         }
         let account = AccountUuid([A; 16]);
         {
+            // Both bodies are still being read, so what follows is asked while the two downloads run.
+            assert_eq!(Arc::strong_count(&real.readers), 2 + stalled.len());
             let none = Duration::ZERO;
             let _writer = real.pool.writer(&account, none).ok().unwrap();
             let _first = real.pool.reader(&account, none).ok().unwrap();

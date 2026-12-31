@@ -333,7 +333,7 @@ card's own branch and arrives here when that card merges.
 | [T45d](../plan/tasks/T45.md) | the real start of both hosts, joined (outline) | none | none | waits for T15g4 (merged, 329, in train 11), T12c5b (split; see the parts in this file), T20d2 (merged, 343, in train 15), T20d3, T22d3b (merged, 271) and the move of `/data/auth` (SCR-104, accepted, not built); T13b2b (239) and T39b (223) are merged; on real hosts also for the CEO (G5) |
 | [T45e](../plan/tasks/T45.md) | update metadata and client (outline) | none | none | after the first install; a TUF crate at G3; the root keys (G5) |
 | [T45f](../plan/tasks/T45.md) | measured: subfolders of one folder as mounts, and a lock seen through two of them (SCR-104) | none | none | written on 2026-12-30, not released: waits for the CTO's read; also the digest of the stock image (G3) |
-| [T47a](../plan/tasks/T47.md) | `Quota/get` | none | none | waits for T19a and T18b2 (merged, 186, 207 and 293) |
+| [T47a](../plan/tasks/T47.md) | `Quota/get` | `511-t47a` | 376 | in review (pull request 376) ([status](../plan/status/T47a.md)) |
 | [T47b](../plan/tasks/T47.md) | `Key` and `Device` | none | none | waits for T47a; T16c4 is merged (238) |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |

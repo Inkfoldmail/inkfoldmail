@@ -1,6 +1,6 @@
 # SCR-142: The three tests of the start that card T20d2 changes
 
-- Status: proposed
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-31
 - Date: 2026-12-31
 - Author: the engineer of card T20d2, on the CTO's ruling
 - Spec sections changed: none

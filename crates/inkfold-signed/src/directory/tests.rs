@@ -909,3 +909,65 @@ proptest! {
         }
     }
 }
+
+/// Test 1 of T02i: SCR-003, part a, decision 4, "The form of a name".
+#[test]
+fn the_form_of_a_new_domain_name() {
+    let label = "a".repeat(63);
+    let longest = format!("{label}.{label}.{label}.{}", "a".repeat(61));
+    assert_eq!(longest.len(), 253);
+    for name in [
+        "example.org",
+        "a.b",
+        &longest,
+        &format!("{label}.org"),
+        "1.example",
+        "a--b.example",
+    ] {
+        assert!(is_new_domain(name), "{name}");
+    }
+    for name in [
+        "",
+        "example",
+        "example.",
+        ".example",
+        "a..example",
+        &format!("{longest}a"),
+        &format!("a{label}.org"),
+        "Example.org",
+        "-a.example",
+        "a-.example",
+        "xn--a.example",
+        "a.xn--b",
+        "a.1",
+        "a_b.example",
+        "a b.example",
+        "bücher.example",
+        "a.example\n",
+    ] {
+        assert!(!is_new_domain(name), "{name:?}");
+    }
+}
+
+/// Every byte value once within a label. A byte above ASCII is taken as the letter of its number, since a text has no
+/// such byte alone. A dot makes two labels of one, and both hold.
+#[test]
+fn each_byte_within_a_label_of_a_new_domain_name() {
+    let allowed = b"abcdefghijklmnopqrstuvwxyz0123456789-.";
+    for byte in 0..=255_u8 {
+        let name = format!("a{}b.example", char::from(byte));
+        assert_eq!(is_new_domain(&name), allowed.contains(&byte), "{byte}");
+    }
+}
+
+proptest! {
+    /// T02i, test 2: a name that a new domain may have is one that a Directory with it is read with.
+    #[test]
+    fn a_directory_with_a_new_domain_name_is_read(
+        name in "([a-z0-9]([a-z0-9-]{0,8}[a-z0-9])?\\.){1,3}[a-z0-9-]{1,6}",
+    ) {
+        prop_assume!(is_new_domain(&name));
+        let rows = [Row { hmac_addr: [1; 32], account: [2; 16] }];
+        prop_assert!(read_all(&written(&[&name], &rows).unwrap()).is_ok());
+    }
+}

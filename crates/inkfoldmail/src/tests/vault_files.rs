@@ -614,7 +614,7 @@ fn a_data_that_cannot_be_listed_passes_nothing_for_want_of_input() {
     // Not to be listed; to be listed but not entered; and `snapshots` alone closed.
     for (name, mode, failing) in [
         ("data", 0o300, &[COPIES, LOGINS][..]),
-        ("data", 0o400, &[LOGINS, OLD_LOGIN][..]),
+        ("data", 0o400, &[COPIES, LOGINS, OLD_LOGIN][..]),
         ("data/snapshots", 0, &[COPIES][..]),
     ] {
         vault.mode(name, mode);

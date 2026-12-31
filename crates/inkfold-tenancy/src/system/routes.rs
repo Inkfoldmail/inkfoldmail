@@ -51,6 +51,8 @@ pub enum Routed {
 pub struct Routing {
     pub dir_key: Zeroizing<[u8; 32]>,
     pub last_version: u64,
+    /// The public Directory key under which `last_version` was issued. `None` before the first issue.
+    pub signer: Option<[u8; 32]>,
     /// The names of the `active` domains.
     pub domains: Vec<String>,
     /// The `active` primary addresses and aliases in them.
@@ -72,11 +74,16 @@ impl<'a> Routes<'a> {
         let mut reader = lock(&self.db.reader);
         let reader = reader.transaction()?;
         let dir_key = dir_key(&reader)?;
-        let last_version: i64 = reader.query_row(
-            "SELECT last_version FROM main.directory WHERE id=1",
+        let (last_version, signer): (i64, Vec<u8>) = reader.query_row(
+            "SELECT last_version, signer FROM main.directory WHERE id=1",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
+        let signer = if signer.is_empty() {
+            None
+        } else {
+            Some(<[u8; 32]>::try_from(signer).map_err(|_| SystemError::DamagedRow)?)
+        };
         let last_version = u64::try_from(last_version).map_err(|_| SystemError::DamagedRow)?;
         let unfit = reader
             .prepare(
@@ -113,26 +120,29 @@ impl<'a> Routes<'a> {
             Routed::Issue(Routing {
                 dir_key,
                 last_version,
+                signer,
                 domains,
                 rows,
             })
         })
     }
 
-    /// Raises `last_version`, which is on disk when this returns. `false`, and nothing is written: `version` is not
-    /// higher than the last one, or is more than the column holds.
+    /// Writes `last_version` and `signer`, which are on disk when this returns. Under another `signer` than the
+    /// stored one any version is taken. `false`, and nothing is written: under the stored one `version` is not higher
+    /// than the last, or it is more than the column holds.
     ///
     /// # Errors
     ///
     /// [`SystemError::NoDirectory`], or a failure of `SQLite`.
-    pub fn raise(&self, version: u64) -> Result<bool, SystemError> {
-        self.raise_in_steps(version, &mut || {})
+    pub fn raise(&self, version: u64, signer: &[u8; 32]) -> Result<bool, SystemError> {
+        self.raise_in_steps(version, signer, &mut || {})
     }
 
     /// `step` is called between the steps, for the crash test.
     pub(super) fn raise_in_steps(
         &self,
         version: u64,
+        signer: &[u8; 32],
         step: &mut dyn FnMut(),
     ) -> Result<bool, SystemError> {
         let mut writer = lock(&self.db.writer);
@@ -146,8 +156,9 @@ impl<'a> Routes<'a> {
             return Ok(false);
         };
         let raised = transaction.execute(
-            "UPDATE main.directory SET last_version=?1 WHERE id=1 AND last_version<?1",
-            [version],
+            "UPDATE main.directory SET last_version=?1, signer=?2 \
+             WHERE id=1 AND (signer<>?2 OR last_version<?1)",
+            (version, signer),
         )?;
         step();
         transaction.commit()?;

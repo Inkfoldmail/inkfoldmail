@@ -1425,14 +1425,18 @@ fn the_directory_and_the_primary_address_refuse_what_they_should() {
          INSERT INTO address SELECT randomblob(32),1,uuid,'alias','active',NULL FROM account WHERE login='ben';",
     )
     .unwrap();
-    let started: (i64, String) = conn
+    let started: (i64, String, Vec<u8>) = conn
         .query_row(
-            "SELECT last_version, typeof(last_version) FROM directory",
+            "SELECT last_version, typeof(last_version), signer FROM directory",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap();
-    assert_eq!(started, (0, "integer".to_owned()));
+    assert_eq!(started, (0, "integer".to_owned(), Vec::new()));
+    for taken in ["zeroblob(32)", "x''"] {
+        conn.execute(&format!("UPDATE directory SET signer={taken}"), [])
+            .unwrap();
+    }
     for sql in [
         "INSERT INTO directory(id, dir_key) VALUES(2,zeroblob(32))",
         "UPDATE directory SET dir_key=zeroblob(31)",
@@ -1442,6 +1446,10 @@ fn the_directory_and_the_primary_address_refuse_what_they_should() {
         "UPDATE directory SET last_version=NULL",
         "UPDATE directory SET last_version='x'",
         "UPDATE directory SET last_version=1.5",
+        "UPDATE directory SET signer=zeroblob(31)",
+        "UPDATE directory SET signer=zeroblob(33)",
+        "UPDATE directory SET signer='abcdefghijklmnopqrstuvwxyz012345'",
+        "UPDATE directory SET signer=NULL",
         "INSERT INTO address SELECT randomblob(32),1,uuid,'primary','active',NULL FROM account WHERE login='ben'",
     ] {
         let refused = conn.execute(sql, []).unwrap_err().sqlite_error_code();

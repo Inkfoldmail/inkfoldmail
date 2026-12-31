@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use proptest::collection::{btree_map, vec};
 use proptest::prelude::*;
 
@@ -685,14 +687,56 @@ fn table_of_addresses() -> Vec<(Vec<u8>, &'static str, Option<String>)> {
     table
 }
 
+/// The first lines of `vectors/address/mailbox.txt`.
+const TABLE_HEADER: &str = "\
+# dir_key: 0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d (disposable, SCR-088)
+# install domains: example.com example.org
+# fields, tab-separated: local part (hex), domain (hex), passes (has a normal form; the lookup finds its row) or unknown (refused for good), hmac_addr (hex) or -
+";
+
+fn to_hex(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for byte in bytes {
+        write!(out, "{byte:02x}").unwrap();
+    }
+    out
+}
+
+/// The one writer of the file, so that no line of it is typed by hand.
+#[test]
+#[ignore = "writes vectors/address/mailbox.txt"]
+fn print_the_table_of_addresses() {
+    let mut out = TABLE_HEADER.to_owned();
+    for (local, domain, _) in table_of_addresses() {
+        let normal = normal_form(DOMAINS.into_iter(), &local, domain.as_bytes());
+        let (word, key) = match normal {
+            Some(address) => ("passes", to_hex(&hmac_addr(&DIR_KEY, &address))),
+            None => ("unknown", "-".to_owned()),
+        };
+        let (local, domain) = (to_hex(&local), to_hex(domain.as_bytes()));
+        writeln!(out, "{local}\t{domain}\t{word}\t{key}").unwrap();
+    }
+    std::fs::write(std::env::var_os("VECTORS_OUT").unwrap(), out).unwrap();
+}
+
 #[test]
 fn the_table_of_addresses() {
-    for (local, domain, normal) in table_of_addresses() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vectors/address/mailbox.txt"
+    );
+    let file = std::fs::read_to_string(path).unwrap();
+    // Split at LF alone, so that a CR or a lost last LF is a change.
+    let lines: Vec<&str> = file
+        .strip_prefix(TABLE_HEADER)
+        .and_then(|cases| cases.strip_suffix('\n'))
+        .unwrap()
+        .split('\n')
+        .collect();
+    let table = table_of_addresses();
+    assert_eq!(lines.len(), table.len(), "case lines");
+    for ((local, domain, normal), line) in table.into_iter().zip(lines) {
         let name = format!("{:?} at {domain}", local.escape_ascii().to_string());
-        let domain = domain.as_bytes();
-        // Neither door shows why an address with a `+` is unknown.
-        let form = normal_form(DOMAINS.into_iter(), &local, domain);
-        assert_eq!(form, normal.clone().map(String::into_bytes), "{name}");
         let hmac_addr = |normal: &String| {
             // The formula of SCR-088, decision 2, with a key that `hmac` fills up itself.
             let input = [&b"inkfoldmail/v1/dir-hmac"[..], &lp(normal.as_bytes())].concat();
@@ -700,6 +744,22 @@ fn the_table_of_addresses() {
             hmac.chain_update(input).finalize().into_bytes().into()
         };
         let expected: Option<[u8; 32]> = normal.as_ref().map(hmac_addr);
+        let word = if normal.is_some() {
+            "passes"
+        } else {
+            "unknown"
+        };
+        let key = expected.map_or("-".to_owned(), |key| to_hex(&key));
+        let case = [to_hex(&local), to_hex(domain.as_bytes()), word.into(), key].join("\t");
+        assert_eq!(line, case, "{name}");
+        // Both doors are asked with the halves of the file.
+        let mut halves = line.split('\t').map(hex);
+        let (local, domain) = (halves.next().unwrap(), halves.next().unwrap());
+        let domain = domain.as_slice();
+
+        // Neither door shows why an address with a `+` is unknown.
+        let form = normal_form(DOMAINS.into_iter(), &local, domain);
+        assert_eq!(form, normal.clone().map(String::into_bytes), "{name}");
 
         // The door of the edge: a Directory in which only this address has a row, and one in which it has none.
         let domains = DOMAINS.map(str::as_bytes);

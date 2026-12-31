@@ -19,6 +19,7 @@ mod intents;
 mod joining;
 mod lookup;
 mod member;
+mod outbound;
 mod submission_keys;
 mod version;
 

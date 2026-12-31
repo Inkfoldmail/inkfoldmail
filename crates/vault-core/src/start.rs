@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use inkfold_config::Link;
 use inkfold_obs::{error, log_to_stderr, refuse, warn};
-use inkfold_store::{AccountStore, SweepAccount};
+use inkfold_store::{AccountStore, AccountUuid, SweepAccount};
 use inkfold_tenancy::Error;
 use inkfold_tenancy::system::{SystemDb, SystemError};
 use tokio::runtime::{Builder, Runtime};
@@ -20,12 +20,14 @@ use tokio::task::JoinSet;
 
 use crate::databases::PoolDatabases;
 use crate::health::{self, Health, State};
-use crate::{unlock, upkeep};
+use crate::reserve::{self, Fill};
+use crate::unlock;
+use crate::upkeep::{self, Sweeper};
 
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 /// The name of the binary, in the log and in a refusal.
 pub const NAME: &str = "vault-core";
@@ -53,6 +55,12 @@ pub struct Setup {
     pub look: Duration,
     /// Between two tries of a busy `system.db`.
     pub busy_pause: Duration,
+    /// The wall clock, by which the sweep judges what is old.
+    pub wall: fn() -> SystemTime,
+    /// Between two sweeps of all accounts.
+    pub sweep_every: Duration,
+    /// The bytes of the reserve file.
+    pub random: Fill,
 }
 
 /// Where a test stops the process, to kill it, or to make a task of it end. Nothing outside the tests.
@@ -97,6 +105,9 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
     if there(&setup.data.join("closing")) {
         return Refusal::RestoreNotClosed.end();
     }
+    if reserve::not_plain(&setup.data) {
+        return Refusal::ReserveNotPlain.end();
+    }
     step("marks");
     let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
         return Refusal::Runtime.end();
@@ -119,7 +130,8 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
         step("health");
         let (data, clock, pause) = (setup.data.clone(), setup.clock, setup.busy_pause);
         // On a thread of its own, so that health answers meanwhile.
-        let opened = tokio::task::spawn_blocking(move || open(&data, limit, clock, pause));
+        let opened =
+            tokio::task::spawn_blocking(move || open_or_make_room(&data, limit, clock, pause));
         let opened = match opened.await {
             Ok(Ok(opened)) => opened,
             Ok(Err(refusal)) => return refusal.log(),
@@ -127,28 +139,53 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
         };
         health.set(State::Serving);
         step("serving");
-        let databases = opened.databases.clone();
+        let Opened {
+            system,
+            databases,
+            store,
+            sweep,
+        } = opened;
+        // The end of the process closes the databases: nothing here waits for a call into them.
+        std::mem::forget((Arc::clone(&system), databases.clone(), store));
         tasks.spawn(upkeep::idle(
             move || databases.close_idle(),
             setup.clock,
             setup.idle_every,
+            setup.look,
+            Arc::clone(&health),
+        ));
+        let sweeper = Sweeper {
+            data: setup.data.clone(),
+            sweep,
+            accounts: Box::new(move || {
+                let ids = system.account_ids().ok()?;
+                Some(ids.into_iter().map(|id| AccountUuid(id.0)).collect())
+            }),
+            wall: setup.wall,
+            clock: setup.clock,
+            free: reserve::free,
+            random: setup.random,
+            routine_at: None,
+            progress: Arc::default(),
+        };
+        tasks.spawn(upkeep::sweeps(
+            sweeper,
+            setup.sweep_every,
             setup.look,
             health,
         ));
         // None of them ends by itself.
         tasks.join_next().await;
         error!("a task of the process ended");
-        // The end of the process closes the databases: nothing here waits for a call into them.
-        std::mem::forget(opened);
     });
 }
 
-/// What steps 7e to 7h have opened. Piece B and card T20d2 take them from here.
+/// What steps 7e to 7h have opened. Card T20d2 takes them from here.
 struct Opened {
-    _system: SystemDb,
+    system: Arc<SystemDb>,
     databases: PoolDatabases,
-    _store: Arc<AccountStore>,
-    _sweep: SweepAccount,
+    store: Arc<AccountStore>,
+    sweep: SweepAccount,
 }
 
 /// Why a start ends, from step 7 on. Each has its own line, which is a constant.
@@ -162,6 +199,7 @@ enum Refusal {
     SocketDirectoryLock,
     RestoreUnfinished,
     RestoreNotClosed,
+    ReserveNotPlain,
     Runtime,
     HealthSocket,
     DataResolve,
@@ -198,6 +236,7 @@ impl Refusal {
             Self::SocketDirectoryLock => "the socket's directory cannot be locked";
             Self::RestoreUnfinished => "a restore is not finished";
             Self::RestoreNotClosed => "a restore is not closed";
+            Self::ReserveNotPlain => "the reserve is not a plain file";
             Self::Runtime => "the system gives no runtime";
             Self::HealthSocket => "the health socket cannot be made";
             Self::DataResolve => "the data directory cannot be resolved";
@@ -213,6 +252,14 @@ impl Refusal {
             Self::Store => "the store of the accounts cannot be made";
             Self::Opening => "the opening of the databases ended";
         );
+    }
+
+    /// Whether a full disk could be the reason.
+    fn may_be_the_disk(self) -> bool {
+        !matches!(
+            self,
+            Self::SystemMissing | Self::SystemNewer | Self::SystemOther
+        )
     }
 
     fn end(self) -> ExitCode {
@@ -247,10 +294,31 @@ fn open(
     let store = AccountStore::new(&data, databases.clone()).map_err(|_| Refusal::Store)?;
     let sweep = SweepAccount::made_by_vault_core(Arc::clone(&store));
     Ok(Opened {
-        _system: system,
+        system: Arc::new(system),
         databases,
-        _store: store,
-        _sweep: sweep,
+        store,
+        sweep,
+    })
+}
+
+/// A start on a full disk (T20d1, "A start on a full disk"): a step that fails for another reason than a missing, newer
+/// or foreign database gives the reserve up, if the disk is short of room, and steps 7e to 7h run once more.
+fn open_or_make_room(
+    data: &Path,
+    limit: u64,
+    clock: fn() -> Duration,
+    pause: Duration,
+) -> Result<Opened, Refusal> {
+    open(data, limit, clock, pause).or_else(|refusal| {
+        if refusal.may_be_the_disk()
+            && reserve::short_of_room(reserve::free(data))
+            && reserve::delete(data)
+        {
+            warn!("the disk is full: the reserve is given up to open the databases");
+            open(data, limit, clock, pause)
+        } else {
+            Err(refusal)
+        }
     })
 }
 

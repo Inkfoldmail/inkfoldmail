@@ -141,4 +141,4 @@ Nothing was run on Linux. The trial of rule 4 was two empty packages on macOS, n
 
 Each refusal is one constant line, with no byte of the input, and no socket is made.
 
-**Ruled by the CTO:** card T13c2's sentence for rule 7, "two keys with the same public half", is met for one key only. **Only the link's key is compared with the other keys; the other pairs are owed by cards T13f and T13d2b.**
+**Ruled by the CTO:** card T13c2's sentence for rule 7, "two keys with the same public half", is met for one key only. **Only the link's key is compared with the other keys. The other pairs are owed:** by card T13d2b for the keys it brings, and by a card of their own for the rest (T13f is merged and compares the link's key alone).

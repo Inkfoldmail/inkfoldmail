@@ -860,9 +860,8 @@ mod tests {
     #[test]
     fn the_buffer_is_wiped_on_drop_and_never_moves_with_a_directory_in_it() {
         // The type of `Talk::frame`, as this line holds it: it does not compile otherwise.
-        let _holds = |talk: &Talk<'_, (), (), ()>| {
-            let _: &Zeroizing<Vec<u8>> = &talk.frame;
-        };
+        fn holds<T>(_: fn(&T) -> &Zeroizing<Vec<u8>>) {}
+        holds::<Talk<'_, (), (), ()>>(|talk| &talk.frame);
         let mut talk_frame: Zeroizing<Vec<u8>> = Zeroizing::default();
         let small = VaultToEdge::Directory(Directory { signed: &[7; 20] });
         write_own(&mut talk_frame, &small).unwrap();

@@ -29,6 +29,8 @@ pub fn gate() {
     let socket = crate::bind(settings.listen).unwrap();
     // Before the sandbox: the program itself never asks for this, so the call is not on the list.
     println!("\nport {}", socket.local_addr().unwrap().port());
+    // As `main` does.
+    let _now = crate::clock::now();
     let abi = confine(&[at(VAULT_AT).port(), at(PAGES_AT).port()]);
     inkfold_obs::log_to_stderr("edge-gate").unwrap();
     if let Some(abi) = abi {

@@ -34,6 +34,9 @@ fn main() -> ExitCode {
         Ok(ready) => ready,
         Err(line) => return refuse(NAME, line),
     };
+    // The first reading of the clock of the limits. The dependency that reads it may open a file then, and after the
+    // next step it cannot.
+    let _now = clock::now();
     // Step 4 of SCR-074. Everything that reads a file is done.
     let abi = match sandbox::confine(&sandbox::View { connect: &connect }) {
         Ok(abi) => abi,

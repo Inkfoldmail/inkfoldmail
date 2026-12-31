@@ -236,11 +236,11 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         .filter(|(_, ways)| !ways.is_empty())
         .map(|(call, ways)| (*call, ways.iter().map(|way| way.to_vec()).collect()))
         .collect();
-    // F_DUPFD_CLOEXEC, and in a debug build F_GETFD and F_GETFL.
+    // F_DUPFD_CLOEXEC, F_SETFD, and in a debug build F_GETFD and F_GETFL.
     let commands: &[i32] = if cfg!(debug_assertions) {
-        &[1030, 1, 3]
+        &[1030, 2, 1, 3]
     } else {
-        &[1030]
+        &[1030, 2]
     };
     let expected = BTreeMap::from([
         // CLONE_THREAD

@@ -348,6 +348,18 @@ mod test_install {
         assert_eq!(fs::metadata(format!("/proc/{id}/status")).unwrap().uid(), 0);
     }
 
+    /// Card T28d, on the running program: each of its threads is under a filter of its own calls, which `main` installs
+    /// with the view of the files.
+    fn is_confined(program: &Program) {
+        let tasks = fs::read_dir(format!("/proc/{}/task", program.child.id())).unwrap();
+        for task in tasks {
+            let status = fs::read_to_string(task.unwrap().path().join("status")).unwrap();
+            for wall in ["NoNewPrivs:\t1", "Seccomp:\t2"] {
+                assert!(status.lines().any(|line| line == wall), "{status}");
+            }
+        }
+    }
+
     #[test]
     #[ignore = "needs root and Linux"]
     fn a_wrong_key_is_in_no_output() {
@@ -380,6 +392,7 @@ mod test_install {
         for _ in 0..2 {
             let program = host.serving(&secret);
             is_closed_to_a_dump(&program);
+            is_confined(&program);
             let folder = File::open(AUTH).unwrap();
             assert!(folder.try_lock().is_err(), "the folder is not locked");
             call(VAULT_CORE, "login");

@@ -38,13 +38,8 @@ const CONFIRMED: Row = Row {
     blob: false,
     ..SENDING
 };
-/// Unresolved by its 21 days only.
-const ASKS: Row = Row {
-    state: State::Unknown { asks: true },
-    ..CONFIRMED
-};
 const UNKNOWN: Row = Row {
-    state: State::Unknown { asks: false },
+    state: State::Unknown,
     ..CONFIRMED
 };
 const DELIVERED: Row = Row {
@@ -169,29 +164,21 @@ fn a_confirmed_row_takes_a_refusal_for_a_contradiction() {
 }
 
 #[test]
-fn a_row_that_is_unknown_by_its_age_only_hears_every_status_and_sends_no_pieces() {
-    table(
-        ASKS,
-        &STORE,
-        &[
-            reply(ASKS, Reply::SubmitStop),
-            row(ASKS),
-            wait(ASKS, Wait::Account(NOW + 60)),
-            wait(ASKS, Wait::Submission(NOW + 60)),
-            row(UNKNOWN),
-            reply(DELIVERED, Reply::OutDone),
-            reply(UNDELIVERED, Reply::OutDone),
-            row(EXPIRED),
-            reply(UNKNOWN, Reply::OutDone),
-            row(REFUSED),
-        ],
-    );
+fn an_unknown_row_by_its_age_hears_only_the_results() {
+    for before in [SENDING, CONFIRMED] {
+        let day_21 = before.created + 1_814_400;
+        assert_eq!(before.begin(day_21, &GATE), (UNKNOWN, false));
+        for (status, expected) in STATUSES.into_iter().zip(only_results(Some(2))) {
+            let heard = hear(Some(before), status, day_21, &STORE);
+            assert_eq!(heard, expected, "{before:?} {status:?}");
+        }
+    }
 }
 
 /// The table refuses such rows, and the rule does not rest on the table.
 #[test]
 fn no_row_but_a_sending_one_sends_its_bytes() {
-    for row in [ASKS, DELIVERED, UNDELIVERED, REFUSED, EXPIRED] {
+    for row in [UNKNOWN, DELIVERED, UNDELIVERED, REFUSED, EXPIRED] {
         let row = Row { blob: true, ..row };
         let heard = hear(Some(row), IN_TIME, NOW, &STORE);
         assert_eq!(heard, reply(row, Reply::SubmitStop));
@@ -203,7 +190,7 @@ fn only_results(store: Option<u64>) -> [Heard; 10] {
     let of = |row: Row| Row { store, ..row };
     let nothing = row(of(UNKNOWN));
     [
-        nothing,
+        reply(of(UNKNOWN), Reply::SubmitStop),
         nothing,
         nothing,
         nothing,
@@ -231,14 +218,6 @@ fn an_unresolved_row_hears_only_the_results() {
     for before in [SENDING, CONFIRMED, UNKNOWN] {
         table(before, &WENT_BACK, &only_results(Some(2)));
     }
-    let asked = Row { store: old, ..ASKS };
-    let mut expected = only_results(old);
-    for (status, expected) in STATUSES.iter().zip(&mut expected) {
-        if !matches!(status, Status::Delivered | Status::Undelivered) {
-            expected.row = Some(asked);
-        }
-    }
-    table(asked, &STORE, &expected);
 }
 
 #[test]
@@ -246,7 +225,7 @@ fn a_final_row_keeps_its_first_result() {
     for before in [DELIVERED, UNDELIVERED, REFUSED, EXPIRED] {
         let nothing = row(before);
         let done = reply(before, Reply::OutDone);
-        let mut expected = [
+        let expected = [
             reply(before, Reply::SubmitStop),
             nothing,
             nothing,
@@ -259,7 +238,7 @@ fn a_final_row_keeps_its_first_result() {
             nothing,
         ];
         table(before, &STORE, &expected);
-        expected[0] = nothing;
+        table(before, &Store { seq: 3, ..STORE }, &expected);
         table(before, &WENT_BACK, &expected);
     }
     // It was never relayed.
@@ -269,7 +248,16 @@ fn a_final_row_keeps_its_first_result() {
         CANCELED,
         &STORE,
         &[
-            nothing, nothing, nothing, nothing, nothing, done, done, nothing, done, nothing,
+            reply(CANCELED, Reply::SubmitStop),
+            nothing,
+            nothing,
+            nothing,
+            nothing,
+            done,
+            done,
+            nothing,
+            done,
+            nothing,
         ],
     );
 }
@@ -350,14 +338,14 @@ fn a_hold_ends_at_its_second() {
 fn a_sending_row_is_unknown_after_21_days() {
     let last = SENDING.created + 1_814_399;
     assert_eq!(SENDING.at(last, Some(&STORE)), SENDING);
-    assert_eq!(SENDING.at(last + 1, Some(&STORE)), ASKS);
+    assert_eq!(SENDING.at(last + 1, Some(&STORE)), UNKNOWN);
     // The edge had confirmed this one, so it reports by itself and is not asked.
     assert_eq!(CONFIRMED.at(last, Some(&STORE)), CONFIRMED);
     assert_eq!(CONFIRMED.at(last + 1, Some(&STORE)), UNKNOWN);
     // A clock that was set back.
     assert_eq!(SENDING.at(0, Some(&STORE)), SENDING);
     // The other states have no such end.
-    for row in [QUEUED, ASKS, UNKNOWN, DELIVERED, CANCELED, REFUSED] {
+    for row in [QUEUED, UNKNOWN, DELIVERED, CANCELED, REFUSED] {
         assert_eq!(row.at(last + 1, Some(&STORE)), row);
     }
 }
@@ -449,7 +437,7 @@ fn only_what_the_edge_has_not_confirmed_is_asked_again() {
     };
     for gate in [GATE, gate] {
         assert_eq!(SENDING.begin(NOW, &gate), (SENDING, true));
-        assert_eq!(ASKS.begin(NOW, &gate), (ASKS, true));
+        assert_eq!(UNKNOWN.begin(NOW, &gate), (UNKNOWN, false));
     }
     for row in [
         CONFIRMED,
@@ -475,12 +463,12 @@ fn only_what_the_edge_has_not_confirmed_is_asked_again() {
     ];
     for gate in gates {
         assert_eq!(SENDING.begin(NOW, &gate), (SENDING, false));
-        assert_eq!(ASKS.begin(NOW, &gate), (ASKS, false));
+        assert_eq!(UNKNOWN.begin(NOW, &gate), (UNKNOWN, false));
     }
     // It asked an earlier store.
     let old = Row {
         store: Some(1),
-        ..ASKS
+        ..UNKNOWN
     };
     assert_eq!(old.begin(NOW, &GATE), (old, false));
 }
@@ -514,7 +502,6 @@ fn a_cancel_and_a_begin_exclude_each_other() {
     for sent in [
         SENDING,
         CONFIRMED,
-        ASKS,
         UNKNOWN,
         DELIVERED,
         UNDELIVERED,

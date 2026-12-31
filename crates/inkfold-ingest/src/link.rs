@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use inkfold_evp::{
     Ack, Arriving, AuditHead, Budget, Deliver, EdgeToVault, FrameError, IN_FLIGHT, Key, KeyBundle,
-    LARGEST_FRAME, Nack, Uuid, VaultToEdge,
+    LARGEST_FRAME, Nack, OutCode, OutDone, Submit, SubmitPiece, Uuid, VaultToEdge,
 };
+use inkfold_wire::{AccountId, SubmissionId};
 use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::select;
 use tokio::sync::watch;
@@ -37,6 +38,54 @@ pub trait Port: Sync {
     fn audit_head(&self, head: AuditHead);
 }
 
+/// A frame of the vault's own.
+pub enum OwnFrame {
+    /// The `signed` of a `KeyBundle`.
+    KeyBundle(Vec<u8>),
+    Submit {
+        id: SubmissionId,
+        account: AccountId,
+        key_id: [u8; 32],
+        size: u32,
+        ask: u64,
+    },
+    /// A `SubmitPiece`: 1 to 65,536 bytes.
+    Piece(Vec<u8>),
+    /// A `SubmitStop`.
+    Stop,
+    /// An `OutDone`.
+    Done {
+        id: SubmissionId,
+        account: AccountId,
+    },
+}
+
+/// A frame of the edge about outgoing mail.
+pub enum OutSaid {
+    /// An `OutStore`.
+    Store { store: [u8; 16], accepted: u64 },
+    /// An `OutStatus`.
+    Status {
+        id: SubmissionId,
+        account: AccountId,
+        code: OutSaidCode,
+    },
+}
+
+/// The code of an [`OutSaid::Status`], as [`OutCode`] has it. The number of a refusal is not passed on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OutSaidCode {
+    Send(u64),
+    Later(u64),
+    NotYet(u64),
+    Accepted(u64),
+    Delivered,
+    Undelivered,
+    KeyExpired,
+    Lost,
+    Refused,
+}
+
 /// What the vault has to say of its own accord on one link (card T17e1). It is dropped with its link, so nothing meant for
 /// an older link can go out on a newer one. **Nothing here may block:** the link stands still until it returns.
 pub trait OwnLink: Send + Sync {
@@ -44,12 +93,17 @@ pub trait OwnLink: Send + Sync {
     /// After a `None` of [`Self::ask`] it must wait until something has changed: one that ends again at once keeps the
     /// task busy.
     fn ready(&self) -> impl Future<Output = ()> + Send;
-    /// The last question, and on a yes the `signed` of a `KeyBundle`. `None`: nothing goes out now. **Its yes is good for
-    /// this call alone.** Dropping it loses nothing: the loop asks again. A call after bytes for which [`Self::written`]
-    /// was not called means that those were not written.
-    fn ask(&self) -> impl Future<Output = Option<Vec<u8>>> + Send;
-    /// The bytes that [`Self::ask`] returned last have all been written and flushed. If this is never called, they were not.
+    /// The last question, and on a yes the frame. `None`: nothing goes out now. **Its yes is good for this call
+    /// alone.** Dropping it loses nothing: the loop asks again. A call after a frame for which [`Self::written`] was not
+    /// called means that it was not written.
+    fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send;
+    /// The frame that [`Self::ask`] returned last has been written and flushed. If this is never called, it was not.
     fn written(&self);
+    /// A frame of outgoing mail from the edge, in the order of arrival. **Must not block.** The holder keeps at most
+    /// 128 statuses of a link and drops and counts the rest (R-7); the link stays. `false`, only for a `Store` that the
+    /// holder has no room for: the link ends.
+    #[must_use]
+    fn heard(&self, said: OutSaid) -> bool;
 }
 
 /// What the operator may have to hear of. The caller limits the lines that it logs.
@@ -60,7 +114,7 @@ pub enum Notice {
     /// All places of this edge key have been taken for an hour. **The vault's only sign that its disk hangs and that no
     /// mail from this edge arrives.** Told once, and again only after a place was free.
     NoPlace,
-    /// The bytes that [`OwnLink::ask`] gave make no frame, so nothing was written.
+    /// What [`OwnLink::ask`] gave makes no frame, so nothing was written.
     OwnUnsendable,
 }
 
@@ -91,6 +145,8 @@ pub enum End {
     MigrationOver,
     /// A frame of the vault's own was not written within 5 seconds of its question (card T17e1).
     OwnLate,
+    /// The sender could not take one more `OutStore` (card T25c1). Two are never joined.
+    TooManyStores,
 }
 
 /// Serves one link until it ends, and closes it. Dropping the future ends the link too. In both cases a call into the
@@ -237,10 +293,15 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink>(
             talk.look_at_migration()?;
             match arrived.frame {
                 EdgeToVault::Hello(_) => return Err(End::SecondHello),
-                // The sender in `vault-core` (card T25c) takes them. Until then the link refuses them, as an unknown type.
-                EdgeToVault::OutStore(_) | EdgeToVault::OutStatus(_) => {
-                    return Err(End::Refused(FrameError::UnknownType));
+                EdgeToVault::OutStore(out) => {
+                    let (store, accepted) = (out.store, out.accepted);
+                    talk.pass_on(OutSaid::Store { store, accepted })?;
                 }
+                EdgeToVault::OutStatus(status) => talk.pass_on(OutSaid::Status {
+                    id: SubmissionId(status.submission_id),
+                    account: AccountId(status.account.0),
+                    code: said_code(status.code),
+                })?,
                 EdgeToVault::Ping => talk.pong_owed = true,
                 EdgeToVault::SubmissionKey(key) => port.submission_key(key.signed),
                 EdgeToVault::AuditHead(newest) => port.audit_head(newest),
@@ -262,6 +323,20 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink>(
                 talk.whole();
             }
         }
+    }
+}
+
+fn said_code(code: OutCode) -> OutSaidCode {
+    match code {
+        OutCode::Send(ask) => OutSaidCode::Send(ask),
+        OutCode::Later(seconds) => OutSaidCode::Later(seconds),
+        OutCode::NotYet(seconds) => OutSaidCode::NotYet(seconds),
+        OutCode::Accepted(number) => OutSaidCode::Accepted(number),
+        OutCode::Delivered => OutSaidCode::Delivered,
+        OutCode::Undelivered => OutSaidCode::Undelivered,
+        OutCode::KeyExpired => OutSaidCode::KeyExpired,
+        OutCode::Lost => OutSaidCode::Lost,
+        OutCode::Refused(_) => OutSaidCode::Refused,
     }
 }
 
@@ -294,8 +369,8 @@ struct Record {
     stored: bool,
 }
 
-/// A question to the vault: the last instant for a byte of its frame, and the `signed`.
-type Question<'a> = Pin<Box<dyn Future<Output = (Duration, Vec<u8>)> + Send + 'a>>;
+/// A question to the vault: the last instant for a byte of its frame, and the frame.
+type Question<'a> = Pin<Box<dyn Future<Output = (Duration, OwnFrame)> + Send + 'a>>;
 
 /// The writing half, and all that is owed to the edge. No id leaves it but in an answer.
 struct Talk<'a, W, N, O> {
@@ -397,7 +472,7 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
                 }
                 (index, outcome) = ended(&mut self.records) => self.ended(index, outcome),
                 () = changed(&mut self.migration) => {}
-                (due, signed) = answer(&mut self.question) => self.say_own(due, &signed),
+                (due, frame) = answer(&mut self.question) => self.say_own(due, &frame),
                 // The write reads the clock itself, and this wakes it.
                 () = until(self.start, due) => {}
                 // One try more for the write, as for a late read.
@@ -492,10 +567,39 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
         Ok(())
     }
 
+    fn pass_on(&self, said: OutSaid) -> Result<(), End> {
+        if self.own.heard(said) {
+            Ok(())
+        } else {
+            Err(End::TooManyStores)
+        }
+    }
+
     /// Puts a frame of the vault's own in hand. The next turn of [`Self::run`] offers it to the connection.
-    fn say_own(&mut self, due: Duration, signed: &[u8]) {
+    fn say_own(&mut self, due: Duration, own: &OwnFrame) {
         self.question = None;
-        let frame = VaultToEdge::KeyBundle(KeyBundle { signed });
+        let frame = match own {
+            OwnFrame::KeyBundle(signed) => VaultToEdge::KeyBundle(KeyBundle { signed }),
+            &OwnFrame::Submit {
+                id,
+                account,
+                key_id,
+                size,
+                ask,
+            } => VaultToEdge::Submit(Submit {
+                submission_id: id.0,
+                account: Uuid(account.0),
+                key_id,
+                size,
+                ask,
+            }),
+            OwnFrame::Piece(bytes) => VaultToEdge::SubmitPiece(SubmitPiece { bytes }),
+            OwnFrame::Stop => VaultToEdge::SubmitStop,
+            &OwnFrame::Done { id, account } => VaultToEdge::OutDone(OutDone {
+                submission_id: id.0,
+                account: Uuid(account.0),
+            }),
+        };
         // A frame that cannot be written appends nothing.
         if frame.write(&mut self.frame).is_err() {
             return (self.notice)(Notice::OwnUnsendable);
@@ -644,7 +748,7 @@ async fn write(
 
 /// Waits until the vault has something and may say it. It takes a turn of the task before each question, so that the
 /// reading has one between two of them, also with a caller that never waits.
-async fn question(own: &impl OwnLink, start: Instant) -> (Duration, Vec<u8>) {
+async fn question(own: &impl OwnLink, start: Instant) -> (Duration, OwnFrame) {
     loop {
         give_way().await;
         own.ready().await;
@@ -652,8 +756,8 @@ async fn question(own: &impl OwnLink, start: Instant) -> (Duration, Vec<u8>) {
         select! {
             biased;
             answer = own.ask() => {
-                if let Some(signed) = answer {
-                    return (due, signed);
+                if let Some(frame) = answer {
+                    return (due, frame);
                 }
             }
             // Not answered in time: that question is dropped.
@@ -677,7 +781,7 @@ async fn give_way() {
 }
 
 /// Waits for ever without a question.
-async fn answer(question: &mut Option<Question<'_>>) -> (Duration, Vec<u8>) {
+async fn answer(question: &mut Option<Question<'_>>) -> (Duration, OwnFrame) {
     match question {
         Some(question) => question.await,
         None => pending().await,

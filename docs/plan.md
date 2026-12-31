@@ -29,7 +29,7 @@ card's own branch and arrives here when that card merges.
 | [T01g](../plan/tasks/T01.md) | four programs that start nothing say so and fail | `224-t01g` | 179 | merged (179) |
 | [T01h](../plan/tasks/T01.md) | the guard on the feature `test-install`: the compile error, the marker, a gate | `225-t01h` | 181 | merged (181) |
 | [T01h2](../plan/tasks/T01.md) | the release build refuses a test build and searches every program for the marker | `254-t01h2` | 196 | merged (196) |
-| [T01h3](../plan/tasks/T01.md) | every shipped image is searched layer by layer for the test marker and for foreign programs; a test holds that nothing leaves CI | none | none | card written, not released; waits for the CTO's read. T01h2 is merged (196). Before T45c (see the card) |
+| [T01h3](../plan/tasks/T01.md) | every shipped image is searched layer by layer for the test marker and for foreign programs; a test holds that nothing leaves CI | `493-t01h3` | 359 | in review (pull request 359) |
 | [T02a](../plan/tasks/T02.md) | the strict JSON reader and the seven error names | `23-t02a-strict-json` | 19 | merged (19) |
 | [T02b](../plan/tasks/T02.md) | the text forms of ids, states and bytes, and the integers of the API | `97-t02b-text-forms` | 70 | merged (70) |
 | [T02c1](../plan/tasks/T02.md) | the envelope, the common forms and the errors | `115-t02c1-envelope` | 87 | merged (87) |

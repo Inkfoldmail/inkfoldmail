@@ -29,8 +29,8 @@ mod tests {
     use inkfold_config::{Error, Program, TEST_MARKER, Verified, installed, load};
     use inkfold_tenancy::system::SystemDb;
     use inkfold_testkit::install::{
-        DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY, contains,
-        in_an_install, items, mark, mark_of, pkcs8, signed,
+        CLIENT_KEY, DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY,
+        contains, in_an_install, items, mark, mark_of, pkcs8, signed,
     };
 
     /// The folder of the programs that the step of CI has built.
@@ -251,7 +251,7 @@ mod tests {
         in_an_install(|install| {
             let key = pkcs8(&install.keys.vault_link);
             let list = [
-                ("vault-core", vec![key]),
+                ("vault-core", vec![key, CLIENT_KEY.to_vec()]),
                 ("vault-auth", vec![]),
                 ("edge-gate", vec![]),
                 ("edge-public", vec![]),

@@ -86,6 +86,18 @@ const AT_MOST: Duration = Duration::from_secs(10);
 /// SIGKILL, the only signal that the harness ends a program with.
 const KILLED: i32 = 9;
 
+/// The key of the listener for clients of every test install, the second item of `vault-core`'s standard input (SCR-112):
+/// ECDSA P-256 in PKCS #8 with its public point. **Test key, never used elsewhere:** it is published, the one exception
+/// to new keys in each run. Its certificate is `client.certificate`.
+pub const CLIENT_KEY: &[u8; 138] =
+    b"\x30\x81\x87\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\
+    \xce\x3d\x03\x01\x07\x04\x6d\x30\x6b\x02\x01\x01\x04\x20\x7c\x43\x6e\x39\xe2\x27\xbe\x9e\
+    \xd9\x9c\xbb\x9d\xab\x4b\x15\xb0\xca\x18\x84\x56\xd9\xd9\xb5\x15\x51\x00\x42\xe9\x90\x38\
+    \xdf\x7b\xa1\x44\x03\x42\x00\x04\x37\xe7\x66\xda\x2f\x6a\xe1\x55\x95\x81\x4a\xdf\xe1\x3a\
+    \x67\x3d\x39\x45\xfd\x37\x93\xc9\x64\x62\x49\x25\x26\xac\xbd\x0a\x57\x78\xcd\x70\x4a\x7f\
+    \x55\xf1\x5c\x86\x27\xca\x38\x0e\x21\x5f\xee\x15\x87\x22\x53\x3c\xc2\xb0\x2d\xeb\x40\xa0\
+    \xa9\xe9\x93\x1f\x33\xc8";
+
 /// The private keys of an install that its configuration has the public halves of. **They are disposable:** made anew in
 /// each run, in no file, and gone with the test. So they are outside the rule that a secret is wiped (the CTO,
 /// 2026-12-30). A key that is kept for longer than one test has no place here.
@@ -124,11 +136,17 @@ impl DisposableKeys {
             let spki = [&head[..], key.verifying_key().as_bytes()].concat();
             hex(&certificate(&spki, ["200101000000Z", "20990101000000Z"]))
         };
+        // The head of the `SubjectPublicKeyInfo` of a P-256 key (RFC 5480), before the public point of 65 bytes.
+        let head = [
+            0x30, 0x59, 0x30, 0x13, 6, 7, 0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1, 6, 8, 0x2a, 0x86,
+            0x48, 0xce, 0x3d, 3, 1, 7, 3, 0x42, 0,
+        ];
+        let client = [&head[..], &CLIENT_KEY[73..]].concat();
         let toml = format!(
             r#"version = {version}
 install_id = "{id}"
 accounts = 2
-access = "public"
+access = "tailnet"
 [edge]
 host_name = "mx.example.org"
 smtp_listen = "127.0.0.1:2525"
@@ -147,6 +165,7 @@ edge_certificates = ["{edge}"]
 [client]
 listen = "127.0.0.1:8444"
 api_name = "mail-api.example.org"
+certificate = "{client}"
 [public]
 gate_listen = "127.0.0.1:8443"
 pages_listen = "127.0.0.1:8080"
@@ -156,6 +175,7 @@ pages_listen = "127.0.0.1:8080"
             directory = public(&self.directory),
             vault = shown(&self.vault_link),
             edge = shown(&self.edge_link),
+            client = hex(&certificate(&client, ["200101000000Z", "20990101000000Z"])),
         );
         signed(&self.owner, &toml)
     }
@@ -716,6 +736,11 @@ fn planted(keys: &DisposableKeys, install_id: [u8; 16]) -> Vec<(&'static str, Ve
         all.push((what, key.as_bytes().to_vec()));
         all.push((what, hex(key.as_bytes()).into()));
     }
+    // The private number, and the item that holds it.
+    let number = &CLIENT_KEY[36..68];
+    for bytes in [number.to_vec(), hex(number).into(), CLIENT_KEY.to_vec()] {
+        all.push(("the key for clients", bytes));
+    }
     all
 }
 
@@ -744,6 +769,26 @@ mod tests {
         let path = env::temp_dir().join(format!("t31a1-{name}-{}", process::id()));
         fs::create_dir(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn the_listener_for_clients_is_tailnet_with_a_certificate_of_its_key_which_no_log_may_have() {
+        let keys = DisposableKeys::random().unwrap();
+        let mut id = [0; 16];
+        id[12..].copy_from_slice(&[1, 2, 3, 4]);
+        let file = keys.configuration(2, id);
+        let owner = keys.owner.verifying_key().to_bytes();
+        let first = mark(1, &keys.configuration(1, id));
+        let verified = inkfold_config::load(&file, &owner, &id, &first).unwrap();
+        assert_eq!(verified.access(), Ok(inkfold_config::Access::Tailnet));
+        let shown = verified.client().unwrap().certificate.clone().unwrap();
+        assert!(contains(&shown, &CLIENT_KEY[73..]));
+        assert!(!contains(&shown, &CLIENT_KEY[36..68]));
+        let planted = planted(&keys, id);
+        let number = &CLIENT_KEY[36..68];
+        for part in [number.to_vec(), hex(number).into(), CLIENT_KEY.to_vec()] {
+            assert!(planted.iter().any(|(_, bytes)| *bytes == part));
+        }
     }
 
     #[test]

@@ -313,6 +313,7 @@ fn allows_compares_whole_labels() {
         "mail.example.com..",
         "a.mail.example.com",
         "xmail.example.com",
+        "mail_x.example.com",
     ] {
         assert!(!exact.allows(host), "{host:?}");
     }
@@ -333,6 +334,8 @@ fn allows_compares_whole_labels() {
     let host = |label: usize| format!("{}.example.net", "a".repeat(label));
     assert_eq!(host(243).len(), 255);
     assert!(!star.allows(&host(243)));
+    assert!(!star.allows(&format!("{}.", host(243))));
+    assert!(!star.allows(&host(244)));
 }
 
 #[test]

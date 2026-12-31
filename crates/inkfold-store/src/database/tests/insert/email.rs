@@ -1283,8 +1283,14 @@ fn destroy_removes_row_links_keywords_and_blob() {
 fn destroy_gives_back_exactly_size_bytes() {
     on_both(|data, source| {
         let store = data.on(source);
-        assert_eq!(send(&store, 1, b"a longer body"), Inserted::Committed);
-        assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"a longer body"),
+            Inserted::Committed(PushHandles::default())
+        );
+        assert_eq!(
+            send(&store, 2, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         // The smaller one is destroyed: a charge given back twice stays above zero, and is seen.
         let before = used(data);
         let size = text(
@@ -1531,7 +1537,10 @@ fn a_crash_before_the_checkpoint_is_made_good_at_the_next_use() {
         let held = data.connection();
         assert_eq!(text(&held, "SELECT count(*) FROM email"), "0");
         let mut store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         hook(&mut store, |step, _| {
             if step == Step::Checkpoint {
                 std::process::abort();

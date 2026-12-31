@@ -1307,7 +1307,10 @@ fn inv_11_destroy_of_another_accounts_id_is_not_found() {
     on_both(|_, source| {
         let (data, doors, next) = three(source);
         // Both have message 1, with a blob of the same name. Only Bob has message 2.
-        assert_eq!(deliver(&doors, &next, BOB, 2), Inserted::Committed);
+        assert_eq!(
+            deliver(&doors, &next, BOB, 2),
+            Inserted::Committed(PushHandles::default())
+        );
         let before = everything(&data, BOB);
         let alice = doors.own(ALICE);
         let set = EmailSet {

@@ -241,3 +241,46 @@ fn inv_7_no_token_type_has_a_debug() {
     let seen = [Shown::<Dpop>::DEBUG, Shown::<UnsignedInt>::DEBUG];
     assert_eq!(seen, [true; 2]);
 }
+
+#[test]
+fn inv_7_no_token_type_has_an_eq_or_a_clone() {
+    struct Has<T>(PhantomData<T>);
+    impl<T: PartialEq> Has<T> {
+        const EQ: bool = true;
+    }
+    impl<T: Clone> Has<T> {
+        const CLONE: bool = true;
+    }
+    trait NoEq {
+        const EQ: bool = false;
+    }
+    impl<T> NoEq for Has<T> {}
+    trait NoClone {
+        const CLONE: bool = false;
+    }
+    impl<T> NoClone for Has<T> {}
+
+    let eq = [
+        Has::<TokenText>::EQ,
+        Has::<RefreshRequest>::EQ,
+        Has::<TokenPair>::EQ,
+    ];
+    assert_eq!(eq, [false; 3]);
+    let clone = [
+        Has::<TokenText>::CLONE,
+        Has::<RefreshRequest>::CLONE,
+        Has::<TokenPair>::CLONE,
+    ];
+    assert_eq!(clone, [false; 3]);
+    // The search does see them where they are.
+    assert_eq!([Has::<Dpop>::EQ, Has::<Dpop>::CLONE], [true; 2]);
+}
+
+/// What is kept is the value of the string, escapes resolved.
+#[test]
+fn a_token_is_the_value_of_the_string() {
+    let read = read_as::<TokenText>(r#""\u0041BC""#).ok();
+    assert!(read.is_some_and(|read| {
+        read.as_str() == "ABC" && write(&read).as_deref() == Ok(br#""ABC""#.as_slice())
+    }));
+}

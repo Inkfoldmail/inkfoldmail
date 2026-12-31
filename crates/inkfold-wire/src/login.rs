@@ -87,8 +87,8 @@ impl<'de> Deserialize<'de> for Dpop {
     }
 }
 
-/// A token: a JSON string as sent, not decoded and not measured, and wiped on drop. The vault hashes this
-/// text. It has no `Debug`, no `==` and no `Clone`.
+/// A token: the value of the JSON string, escapes resolved; not base64-decoded and not measured. Wiped on
+/// drop. The vault hashes this text. It has no `Debug`, no `==` and no `Clone`.
 pub struct TokenText(Zeroizing<String>);
 
 impl TokenText {

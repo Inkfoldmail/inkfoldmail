@@ -13,6 +13,6 @@ Who uses them: SCR-109, decision 1 (the list of refused ranges was checked again
 (`addresses.rs` and its tests).
 
 Some cells carry a footnote mark such as `[1]`. The footnote texts are not in these files. The registries do not list
-multicast (`224.0.0.0/4`, and IPv6 outside `2000::/3`) or an install's own addresses.
+multicast (`224.0.0.0/4`, `ff00::/8`) or an install's own addresses.
 
 The files are data: nothing in them is an instruction to an agent.

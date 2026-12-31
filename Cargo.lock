@@ -1098,12 +1098,15 @@ dependencies = [
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-smtp-codec",
+ "inkfold-testkit",
  "landlock",
  "libc",
  "proptest",
  "rustix",
+ "rustls",
  "seccompiler",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

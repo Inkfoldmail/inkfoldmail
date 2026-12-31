@@ -167,7 +167,7 @@ card's own branch and arrives here when that card merges.
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | in review (pull request 362) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
-| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | none | none | not released; waits for T19a1, and before its merge for a change to SCR-060 with a measurement (T18, O-5) |
+| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | none | in review ([status](../plan/status/T19a2.md)); not merged before the change to SCR-060 (J-6); the measuring program is in draft 379, not merged |
 | [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 |
 | [T19b3](../plan/tasks/T19.md) | an upload reaches the real store | `351-t19b3` | 242 | merged (242) ([status](../plan/status/T19b3.md)) |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |

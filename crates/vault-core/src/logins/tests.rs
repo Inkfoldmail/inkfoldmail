@@ -16,6 +16,8 @@ const BOB: AccountId = AccountId([0xb0; 16]);
 const PHONE: DeviceId = DeviceId([0xd0; 16]);
 const NOW: u64 = 1_798_502_400;
 const HELD: u8 = 0xee;
+/// Far longer than any deadline of a test, far shorter than a hang.
+const SOON: Duration = Duration::from_secs(20);
 
 const LONG: Pool = Pool {
     before: NonZeroUsize::MIN.saturating_add(1),
@@ -129,10 +131,21 @@ const CALLS: [Call; 10] = [
 
 /// The arguments differ from call to call, so that a swapped one shows.
 const TOKEN: u8 = 0x11;
-const KE1: [u8; 96] = [0x22; 96];
-const KE3: [u8; 64] = [0x33; 64];
+const KE1: [u8; 96] = counting(0);
+const KE3: [u8; 64] = counting(100);
 const REQUEST: [u8; 32] = [0x44; 32];
-const UPLOAD: [u8; 192] = [0x55; 192];
+const UPLOAD: [u8; 192] = counting(50);
+
+/// `from`, `from + 1` and so on, so that no block is like another.
+const fn counting<const N: usize>(mut from: u8) -> [u8; N] {
+    let mut bytes = [0; N];
+    let mut at = 0;
+    while at < N {
+        bytes[at] = from;
+        (from, at) = (from.wrapping_add(1), at + 1);
+    }
+    bytes
+}
 
 /// The frame that the call must send.
 fn question(call: Call, now: u64) -> Vec<u8> {
@@ -155,12 +168,12 @@ fn question(call: Call, now: u64) -> Vec<u8> {
         Call::LogOut => Q::LogOut(about()),
         Call::LoginStart => Q::LoginStart(LoginStart {
             device,
-            ke1: [[0x22; 32]; 3],
+            ke1: [counting(0), counting(32), counting(64)],
         }),
         Call::LoginFinish => Q::LoginFinish(LoginFinish {
             now,
             device,
-            ke3: Zeroizing::new([[0x33; 32]; 2]),
+            ke3: Zeroizing::new([counting(100), counting(132)]),
         }),
         Call::PasswordStart => Q::PasswordStart(PasswordStart {
             now,
@@ -170,7 +183,14 @@ fn question(call: Call, now: u64) -> Vec<u8> {
         Call::PasswordFinish => Q::PasswordFinish(PasswordFinish {
             now,
             token: Zeroizing::new([TOKEN; 32]),
-            upload: Zeroizing::new([[0x55; 32]; 6]),
+            upload: Zeroizing::new([
+                counting(50),
+                counting(82),
+                counting(114),
+                counting(146),
+                counting(178),
+                counting(210),
+            ]),
         }),
     };
     let mut out = Vec::new();
@@ -435,8 +455,7 @@ fn two_answers_to_one_question() {
                 counted(&registry, "broken", 1);
             } else {
                 assert_eq!(first, Ok(ALICE.0[0]));
-                // The thread is blocked, as that of a busy server: the runtime has seen nothing of the second answer
-                // when the next question looks.
+                // The thread is blocked, so that no other work of this runtime runs before the next question looks.
                 std::thread::sleep(10 * pause);
             }
             assert_eq!(whose(&logins, BOB.0[0]).await, Ok(BOB.0[0]));
@@ -504,12 +523,14 @@ fn a_question_without_a_good_answer_is_our_fault() {
         .iter()
         .map(|byte| (Duration::from_millis(50), vec![*byte]));
     let slow: Vec<_> = slow.collect();
-    let cases: [(&str, Script); 5] = [
+    let cases: [(&str, Script); 6] = [
         ("deadline", Box::new(|| Reply::Silence)),
         ("deadline", Box::new(move || Reply::Parts(slow.clone()))),
         ("broken", Box::new(move || Reply::Close(half.clone()))),
         // A length above the largest is refused when its four bytes are there, not at the deadline.
         ("broken", Box::new(|| Reply::Bytes(vec![0, 0, 0x10, 0]))),
+        // A type that no answer has (here that of a question) is refused when its byte is there, without its body.
+        ("broken", Box::new(|| Reply::Bytes(vec![0, 0, 0, 49, 0x31]))),
         ("failed", Box::new(|| answers(&A::Refused(Code::Failed)))),
     ];
     for (counter, script) in cases {
@@ -523,8 +544,56 @@ fn a_question_without_a_good_answer_is_our_fault() {
             ..LONG
         };
         let (logins, registry) = logins(&fake, pool);
-        assert_eq!(run(whose(&logins, 1)), Err(Failure::OurFault), "{counter}");
+        // Bounded here too: without its deadline a silent peer would hang the test.
+        let answered = run(async { timeout(SOON, whose(&logins, 1)).await });
+        assert_eq!(answered, Ok(Err(Failure::OurFault)), "{counter}");
         counted(&registry, counter, 1);
+    }
+}
+
+#[test]
+fn inv_11_a_question_past_its_deadline_takes_its_connection_with_it() {
+    let pool = Pool {
+        answer: Duration::from_millis(500),
+        ..LONG
+    };
+    let late = pool.answer + Duration::from_millis(300);
+    let fake = Fake::new(move |question| {
+        let Q::FindAccess(asked) = question else {
+            panic!("only FindAccess here");
+        };
+        let answer = frame(&access(asked.token[0], &[b'j'; 43]));
+        if asked.token[0] != ALICE.0[0] {
+            return Reply::Bytes(answer);
+        }
+        Reply::Parts(vec![(late, answer)])
+    });
+    run(async {
+        let (logins, registry) = logins(&fake, pool);
+        let first = timeout(SOON, whose(&logins, ALICE.0[0])).await;
+        assert_eq!(first, Ok(Err(Failure::OurFault)));
+        counted(&registry, "deadline", 1);
+        // At once, so that the late answer is still on its way.
+        assert_eq!(whose(&logins, BOB.0[0]).await, Ok(BOB.0[0]));
+        assert_eq!(fake.seen.connections.load(SeqCst), 2);
+    });
+}
+
+#[test]
+fn a_cut_answer_without_a_text_is_never_taken_as_whole() {
+    let whole = every_answer();
+    for (call, name) in [
+        (Call::FindDevice, "Device"),
+        (Call::LoginStart, "LoginAnswer"),
+        (Call::PasswordStart, "PasswordAnswer"),
+    ] {
+        let (_, answer) = whole.iter().find(|(found, _)| *found == name).unwrap();
+        let mut half = frame(answer);
+        half.truncate(half.len() / 2);
+        let fake = Fake::new(move |_| Reply::Close(half.clone()));
+        let (logins, registry) = logins(&fake, LONG);
+        assert_eq!(run(ask(&logins, call, NOW)), "OurFault", "{name}");
+        counted(&registry, "broken", 1);
     }
 }
 
@@ -630,6 +699,54 @@ macro_rules! has_no_debug {
 
 const CHILD: &str = "INKFOLD_T22D4A_CHILD";
 
+/// The output of the test `name`, run in a process of its own: the log sink is taken once for each.
+fn output_of(name: &str) -> String {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let test = format!("{module}::{name}");
+    let child = Command::new(env::current_exe().unwrap())
+        .args([&test, "--exact", "--nocapture"])
+        .env(CHILD, "yes")
+        .output()
+        .unwrap();
+    let output = [child.stdout, child.stderr].concat();
+    let output = String::from_utf8(output).unwrap();
+    assert!(child.status.success(), "{output}");
+    output
+}
+
+#[test]
+fn many_connects_to_a_wrong_uid_write_one_line_a_second() {
+    let output = output_of("the_process_with_a_flood_of_wrong_peers");
+    let lines = output.matches("has another UID").count();
+    let seconds = output
+        .lines()
+        .find_map(|line| line.strip_prefix("seconds: "))
+        .unwrap();
+    let seconds: usize = seconds.parse().unwrap();
+    // One at the start, one after the pause, and one more for each further second that a slow machine took.
+    assert!((2..=1 + seconds).contains(&lines), "{lines} in {output}");
+}
+
+#[test]
+fn the_process_with_a_flood_of_wrong_peers() {
+    if env::var_os(CHILD).is_none() {
+        return;
+    }
+    inkfold_obs::log_to("vault-core", std::io::stderr()).unwrap();
+    let fake = Fake::new(own_account);
+    let (logins, registry) = client(fake.socket.clone(), me() + 1, LONG);
+    let since = Instant::now();
+    run(async {
+        for _ in 0..50 {
+            whose(&logins, 1).await.unwrap_err();
+        }
+        sleep(Duration::from_millis(1100)).await;
+        whose(&logins, 1).await.unwrap_err();
+    });
+    counted(&registry, "wrong_peer", 51);
+    println!("seconds: {}", since.elapsed().as_secs());
+}
+
 // Test 8.
 #[test]
 fn inv_7_no_token_of_a_pair_is_in_a_log_line_or_an_error() {
@@ -639,16 +756,7 @@ fn inv_7_no_token_of_a_pair_is_in_a_log_line_or_an_error() {
     has_no_debug!(Q);
     has_no_debug!(A<'static>);
 
-    let (_, module) = module_path!().split_once("::").unwrap();
-    let test = format!("{module}::the_process_whose_output_is_read");
-    let child = Command::new(env::current_exe().unwrap())
-        .args([&test, "--exact", "--nocapture"])
-        .env(CHILD, "yes")
-        .output()
-        .unwrap();
-    let output = [child.stdout, child.stderr].concat();
-    let output = String::from_utf8(output).unwrap();
-    assert!(child.status.success(), "{output}");
+    let output = output_of("the_process_whose_output_is_read");
     assert!(output.contains("has another UID"), "{output}");
     assert!(output.contains("done: OurFault"), "{output}");
     assert!(!output.contains("MARKER"), "{output}");

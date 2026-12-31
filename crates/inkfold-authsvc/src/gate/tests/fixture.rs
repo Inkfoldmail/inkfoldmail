@@ -117,6 +117,20 @@ impl State {
         owner.map(|(device, _)| *device)
     }
 
+    /// The gate says whose each question is that changes something: `vault-auth` is asked at most two at a time
+    /// for one account.
+    fn is_for_device(&self, account: AccountId, device: DeviceId) {
+        if let Some((tokens, _)) = self.tokens.get(&device) {
+            assert!(tokens.account == account, "asked for another account");
+        }
+    }
+
+    fn is_for_token(&self, account: AccountId, token: &TokenHash, now: u64) {
+        if let Some(device) = self.owner(token, now) {
+            self.is_for_device(account, device);
+        }
+    }
+
     fn keep<T>(&mut self, device: DeviceId, step: Step<T>) -> T {
         let stored = self.tokens.get_mut(&device).unwrap();
         let answer = step.store(|tokens, spent| {
@@ -282,42 +296,46 @@ impl Tokens for Store {
 
     async fn use_access(
         &self,
-        _account: AccountId,
+        account: AccountId,
         token: &TokenHash,
         now: u64,
     ) -> Result<Result<(), InvalidToken>, Failure> {
         let mut state = self.asked(Asked::UseAccess, Some(now)).await?;
+        state.is_for_token(account, token, now);
         Ok(state.use_access(token, now))
     }
 
     async fn refresh(
         &self,
-        _account: AccountId,
+        account: AccountId,
         device: DeviceId,
         token: &TokenHash,
         now: u64,
     ) -> Result<Refreshed, Failure> {
         let mut state = self.asked(Asked::Refresh, Some(now)).await?;
+        state.is_for_device(account, device);
         Ok(state.refresh(device, token, now))
     }
 
     async fn log_out(
         &self,
-        _account: AccountId,
+        account: AccountId,
         token: &TokenHash,
         now: u64,
     ) -> Result<Result<(), InvalidToken>, Failure> {
         let mut state = self.asked(Asked::LogOut, Some(now)).await?;
+        state.is_for_token(account, token, now);
         Ok(state.log_out(token, now))
     }
 
     async fn login_start(
         &self,
-        _account: AccountId,
+        account: AccountId,
         device: DeviceId,
         ke1: &[u8; KE1_LEN],
     ) -> Result<Result<[u8; KE2_LEN], LoginStartRefusal>, Failure> {
         let mut state = self.asked(Asked::LoginStart, None).await?;
+        state.is_for_device(account, device);
         let State {
             tokens,
             setup,
@@ -340,12 +358,13 @@ impl Tokens for Store {
 
     async fn login_finish(
         &self,
-        _account: AccountId,
+        account: AccountId,
         device: DeviceId,
         ke3: &[u8; KE3_LEN],
         now: u64,
     ) -> Result<Result<Pair, LoginFailed>, Failure> {
         let mut state = self.asked(Asked::LoginFinish, Some(now)).await?;
+        state.is_for_device(account, device);
         let monotonic = state.monotonic;
         let Ok(login) = state.logins.login_finish(device, ke3, monotonic) else {
             return Ok(Err(LoginFailed));
@@ -361,12 +380,13 @@ impl Tokens for Store {
 
     async fn password_start(
         &self,
-        _account: AccountId,
+        account: AccountId,
         token: &TokenHash,
         request: &[u8; REGISTRATION_REQUEST_LEN],
         now: u64,
     ) -> Result<Result<[u8; REGISTRATION_RESPONSE_LEN], PasswordRefusal>, Failure> {
         let mut state = self.asked(Asked::PasswordStart, Some(now)).await?;
+        state.is_for_token(account, token, now);
         let device = match state.device_from_login(token, now) {
             Ok(device) => device,
             Err(refusal) => return Ok(Err(refusal)),
@@ -387,12 +407,13 @@ impl Tokens for Store {
 
     async fn password_finish(
         &self,
-        _account: AccountId,
+        account: AccountId,
         token: &TokenHash,
         upload: &[u8; RECORD_LEN],
         now: u64,
     ) -> Result<Result<(), PasswordRefusal>, Failure> {
         let mut state = self.asked(Asked::PasswordFinish, Some(now)).await?;
+        state.is_for_token(account, token, now);
         if let Err(refusal) = state.device_from_login(token, now) {
             return Ok(Err(refusal));
         }

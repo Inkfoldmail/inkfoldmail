@@ -151,8 +151,8 @@ impl Connections {
     }
 }
 
-/// What is there to read now: `Ok(0)` for the end, `AGAIN` for nothing. It asks the kernel itself, also when the runtime
-/// has not yet seen what has arrived (test `two_answers_to_one_question`). A byte that it takes is lost, so a connection
+/// What is there to read now: `Ok(0)` for the end, `AGAIN` for nothing. It reads the descriptor itself and does not ask the
+/// runtime (test `two_answers_to_one_question`). A byte that it takes is lost, so a connection
 /// that has one is closed.
 fn look(stream: &UnixStream) -> rustix::io::Result<usize> {
     rustix::io::read(stream, &mut [0_u8; 1])
@@ -168,6 +168,8 @@ pub struct Logins {
     // shortcut: an account stays in the map; an install has at most some hundreds.
     accounts: Mutex<HashMap<AccountId, Arc<Semaphore>>>,
     counters: Counters,
+    /// When the last line of a wrong UID was written.
+    warned: Mutex<Option<Instant>>,
 }
 
 impl Logins {
@@ -180,6 +182,7 @@ impl Logins {
             proven: Connections::new(settings.pool.proven),
             accounts: Mutex::default(),
             counters: Counters::new(registry)?,
+            warned: Mutex::default(),
         })
     }
 
@@ -278,11 +281,20 @@ impl Logins {
             return Err(Failure::Away);
         };
         if stream.peer_cred().ok().map(|peer| peer.uid()) != Some(self.uid) {
-            warn!("the peer on the socket of vault-auth has another UID");
+            self.warn_of_the_peer();
             self.counters.wrong_peer.add([], 1);
             return Err(Failure::Away);
         }
         Ok(stream)
+    }
+
+    /// At most one line a second, as `vault-auth` thins its own; the counter counts every one.
+    fn warn_of_the_peer(&self) {
+        let mut last = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            *last = Some(Instant::now());
+            warn!("the peer on the socket of vault-auth has another UID");
+        }
     }
 }
 

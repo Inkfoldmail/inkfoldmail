@@ -862,18 +862,6 @@ fn a_set_is_young_for_less_than_48_hours() {
         sets_line(&["backup-20280613T120000Z"], Some(NOW)),
         (Fail, NONE_YOUNG.into())
     );
-    // The newest counts, whatever the order of the listing.
-    for names in [
-        ["backup-20280101T000000Z", "backup-20280615T110000Z"],
-        ["backup-20280615T110000Z", "backup-20281231T000000Z"],
-    ] {
-        let expected = if names[1].contains("1231") {
-            Fail
-        } else {
-            Pass
-        };
-        assert_eq!(sets_line(&names, Some(NOW)).0, expected, "{names:?}");
-    }
     assert_eq!(
         sets_line(&["backup-20280615T120001Z"], Some(NOW)),
         (Fail, "the set's date is after this host's clock".into())
@@ -881,6 +869,37 @@ fn a_set_is_young_for_less_than_48_hours() {
     assert_eq!(
         sets_line(&["backup-20280615T110000Z"], None),
         (Fail, "this machine's clock is before 1970".into())
+    );
+}
+
+/// The order of a listing is the file system's, so names are tried until it gives the older set first.
+#[test]
+fn the_newest_set_counts_not_the_first_that_is_listed() {
+    let old = "backup-20280101T000000Z";
+    let older_first = (0..60).any(|second| {
+        let vault = Vault::healthy();
+        fs::remove_dir(vault.path(YOUNG)).unwrap();
+        let young = format!("backup-20280615T1100{second:02}Z");
+        for name in [old, &young] {
+            fs::create_dir(vault.path("backup").join(name)).unwrap();
+        }
+        let first = fs::read_dir(vault.path("backup"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(vault.lines()[SETS].outcome, Pass, "{young}");
+        first.file_name() == old
+    });
+    assert!(older_first);
+    // One in the future fails the line although another is young.
+    assert_eq!(
+        sets_line(
+            &["backup-20280615T110000Z", "backup-20281231T000000Z"],
+            Some(NOW)
+        )
+        .0,
+        Fail
     );
 }
 

@@ -7,7 +7,7 @@ use inkfold_signed::fields::{self, Value};
 use inkfold_signed::{ed25519, labels};
 use sha2::{Digest, Sha256};
 
-use crate::fields::{Access, Client, Dkim, Edge, Fields, LISTS, Link, Public, Schema, Vault};
+use crate::fields::{Access, Client, Dkim, Edge, Fields, LISTS, Link, Pin, Public, Schema, Vault};
 use crate::reader::parse;
 
 #[cfg(test)]
@@ -179,6 +179,15 @@ impl Verified {
     /// As [`Verified::accounts`].
     pub fn public(&self) -> Result<&Public, Error> {
         self.fields()?.public.as_ref().ok_or(Error::Value)
+    }
+
+    /// The pinned accounts, in the order of the file. Empty if it pins none.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Value`] if any value of the file is out of its range. An absent list is no error.
+    pub fn pins(&self) -> Result<&[Pin], Error> {
+        Ok(&self.fields()?.pins)
     }
 }
 

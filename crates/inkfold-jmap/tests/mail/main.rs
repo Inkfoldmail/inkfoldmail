@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The member's calls on mail (cards T19a1 and T19b1), as whole requests on the real store and the real pool.
 //! The expected bytes are typed from SCR-061.
 

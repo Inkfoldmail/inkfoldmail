@@ -1006,9 +1006,14 @@ fn what_the_store_refuses_stops_before_the_third_write() {
 fn inv_11_only_the_account_of_the_key() {
     run(async {
         let world = World::new();
-        // Anna signs Ben's whole body: the binding names Ben, and nothing is written.
+        // Anna signs Ben's data with a binding that names Ben and that her invite's key has signed. Nothing is written.
         let before = world.all();
-        let bens = Zeroizing::new(write(&body_of(BEN)).unwrap());
+        let mut bens = body_of(BEN);
+        bens.enrolment_binding = FixedBytes(binding_of(Binding {
+            account: BEN,
+            signer: ANNAS_INVITE,
+        }));
+        let bens = Zeroizing::new(write(&bens).unwrap());
         assert_eq!(
             world.send(ANNAS_INVITE, bens).await,
             Err(Refused::NotRequest)

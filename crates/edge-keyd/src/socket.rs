@@ -46,11 +46,10 @@ pub const PLACES: [Place; 3] = [
         group: EDGE_OUT,
         serves: Some(Role::EdgeOut),
     },
-    // Nobody, until card T13f brings the frame of `edge-spool`.
     Place {
         directory: "keyd-spool",
         group: EDGE_SPOOL,
-        serves: None,
+        serves: Some(Role::EdgeSpool),
     },
 ];
 

@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use inkfold_config::{Dkim, Error, Link, Program, Verified, installed};
+use inkfold_evp::{KEYD_READ, KEYD_WRITE, SIGN_LINK_WAIT};
 use inkfold_obs::{error, log_to_stderr, log_written_within, refuse};
 use inkfold_signed::seal::SealKeys;
 use tokio::net::UnixListener;
@@ -23,7 +24,7 @@ use audit::CountedAudit;
 use frames::IpcFrames;
 use sandbox::{Abi, View};
 use serve::{Daemon, RoleSettings, Settings, SettingsRefused, serve};
-use socket::{EDGE_KEYD, EDGE_OUT, EDGE_SMTPD, PLACES, RUN};
+use socket::{EDGE_KEYD, EDGE_OUT, EDGE_SMTPD, EDGE_SPOOL, PLACES, RUN};
 use unlock::Keys;
 
 mod audit;
@@ -69,6 +70,9 @@ const LAST_LINES: Duration = Duration::from_secs(1);
 /// measurement.
 const FROM_SMTPD: usize = 300;
 const FROM_OUT: usize = 64;
+/// SCR-084, decision 5.
+const FROM_SPOOL: usize = 2;
+const LINK_REQUESTS: u32 = 20;
 
 /// How often each operation may be asked for in one [`WINDOW`]: twice the 10 messages a second of B1.
 // shortcut: a starting value for test installs, until the CTO rules on OP-13.
@@ -135,12 +139,11 @@ fn run(config: Config) {
     let (Some(keys), Some(audit)) = (keys, audit) else {
         return;
     };
-    // Nobody asks for it before card T13f.
-    drop(keys.link);
     let settings = settings(config.install_id, config.seal_keys);
     let daemon = Daemon::new(
         settings,
         keys.port_25,
+        keys.link,
         None,
         keys.domains,
         IpcFrames,
@@ -151,6 +154,16 @@ fn run(config: Config) {
         Err(SettingsRefused::NoSealKey) => {
             error!(
                 "refusing to start: the configuration has edge.seal_keys, and this version has no way to their private key"
+            );
+            return;
+        }
+        Err(SettingsRefused::LinkKeyShared) => {
+            error!("refusing to start: the key of the link serves something else too");
+            return;
+        }
+        Err(SettingsRefused::AuditTooSlow) => {
+            error!(
+                "refusing to start: the time for the audit does not fit into the wait of edge-spool"
             );
             return;
         }
@@ -201,16 +214,19 @@ fn settings(install_id: [u8; 16], seal_keys: SealKeys) -> Settings {
     Settings {
         edge_smtpd: role(EDGE_SMTPD, FROM_SMTPD),
         edge_out: role(EDGE_OUT, FROM_OUT),
+        edge_spool: role(EDGE_SPOOL, FROM_SPOOL),
         window: WINDOW,
         sign_tls_requests: REQUESTS,
         sign_seal_requests: REQUESTS,
         sign_dkim_requests: REQUESTS,
+        sign_link_requests: LINK_REQUESTS,
         install_id,
         seal_keys,
-        // These three are ruled (SCR-084, decision 6).
-        read_deadline: Duration::from_secs(1),
-        write_deadline: Duration::from_secs(1),
+        // These are ruled (SCR-084, decision 6).
+        read_deadline: KEYD_READ,
+        write_deadline: KEYD_WRITE,
         audit_deadline: Duration::from_secs(2),
+        sign_link_wait: SIGN_LINK_WAIT,
         accept_pause: Duration::from_millis(100),
     }
 }
@@ -260,9 +276,11 @@ mod tests {
     fn inv_1_the_settings_are_those_that_were_measured_and_ruled() {
         let none = SealKeys::new(&[]).ok().unwrap();
         let settings = settings([7; 16], none);
-        let roles =
-            [settings.edge_smtpd, settings.edge_out].map(|role| (role.uid, role.connections));
-        assert_eq!(roles, [(47_101, 300), (47_102, 64)]);
+        let roles = [settings.edge_smtpd, settings.edge_out, settings.edge_spool]
+            .map(|role| (role.uid, role.connections));
+        assert_eq!(roles, [(47_101, 300), (47_102, 64), (47_105, 2)]);
+        assert_eq!(settings.sign_link_requests, 20);
+        assert_eq!(settings.sign_link_wait.as_secs(), 5);
         assert_eq!(settings.install_id, [7; 16]);
         let times = [
             settings.read_deadline,

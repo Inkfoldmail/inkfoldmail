@@ -128,6 +128,7 @@ fn the_writing_task_ends_with_serve() {
             Daemon::new(
                 settings,
                 P256.load(7),
+                link_key(),
                 seal_key(),
                 no_domains(),
                 IpcFrames,

@@ -68,6 +68,8 @@ pub struct Domain {
 struct Key {
     selector: String,
     signer: Box<dyn Signer>,
+    /// The `SubjectPublicKeyInfo` of an Ed25519 key that was loaded; else empty. An RSA key cannot be the link's.
+    public: Vec<u8>,
 }
 
 /// Every domain that this daemon signs for.
@@ -82,17 +84,27 @@ impl Domain {
         rsa: (String, Vec<u8>),
     ) -> Result<Self, DomainRefused> {
         // Both before the first refusal, so that no key is dropped unwiped.
-        let ed25519_signer = ed25519_signer(ed25519.1);
+        let ed25519_signer = signer(ed25519.1, SignatureScheme::ED25519);
         let rsa_signer = rsa_signer(rsa.1);
-        let ed25519 = (ed25519.0, ed25519_signer.ok_or(DomainRefused::Ed25519Key)?);
+        let (signer, public) = ed25519_signer.ok_or(DomainRefused::Ed25519Key)?;
         let rsa = (rsa.0, rsa_signer.ok_or(DomainRefused::RsaKey)?);
-        Self::with(name, ed25519, rsa)
+        Self::checked(name, (ed25519.0, signer, public), rsa)
     }
 
-    /// Signs through these signers, which the caller has checked.
+    /// Signs through these signers, which the caller has checked. For tests only: a domain made here has no public
+    /// half, so the start check would not see that its key is the link's.
+    #[cfg(test)]
     pub fn with(
         name: String,
         ed25519: (String, Box<dyn Signer>),
+        rsa: (String, Box<dyn Signer>),
+    ) -> Result<Self, DomainRefused> {
+        Self::checked(name, (ed25519.0, ed25519.1, Vec::new()), rsa)
+    }
+
+    fn checked(
+        name: String,
+        ed25519: (String, Box<dyn Signer>, Vec<u8>),
         rsa: (String, Box<dyn Signer>),
     ) -> Result<Self, DomainRefused> {
         if name.len() > 253 || !name.contains('.') || !name.split('.').all(is_label) {
@@ -104,11 +116,15 @@ impl Domain {
         if ed25519.0 == rsa.0 {
             return Err(DomainRefused::SameSelector);
         }
-        let key = |(selector, signer)| Key { selector, signer };
+        let key = |selector, signer, public| Key {
+            selector,
+            signer,
+            public,
+        };
         Ok(Self {
             name,
-            ed25519: key(ed25519),
-            rsa: key(rsa),
+            ed25519: key(ed25519.0, ed25519.1, ed25519.2),
+            rsa: key(rsa.0, rsa.1, Vec::new()),
         })
     }
 
@@ -153,6 +169,11 @@ impl Domains {
         Ok(Self(domains))
     }
 
+    /// The public half of each Ed25519 key.
+    pub fn public_halves(&self) -> impl Iterator<Item = &[u8]> {
+        self.0.iter().map(|domain| &*domain.ed25519.public)
+    }
+
     /// Both signature fields for a message, or neither. No key is used before everything else is right.
     pub fn sign(
         &self,
@@ -188,6 +209,7 @@ fn signer(pkcs8: Vec<u8>, scheme: SignatureScheme) -> Option<(Box<dyn Signer>, V
     Some((key.choose_scheme(&[scheme])?, key.public_key()?.to_vec()))
 }
 
+#[cfg(test)]
 fn ed25519_signer(pkcs8: Vec<u8>) -> Option<Box<dyn Signer>> {
     Some(signer(pkcs8, SignatureScheme::ED25519)?.0)
 }

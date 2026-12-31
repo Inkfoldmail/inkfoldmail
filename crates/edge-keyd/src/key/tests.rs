@@ -50,16 +50,24 @@ impl Kind {
 
     /// The `SubjectPublicKeyInfo`, from the library and not from the code under test.
     pub fn spki(self, seed: u8) -> Vec<u8> {
+        self.spki_of(&[seed; 32])
+    }
+
+    pub fn spki_of(self, seed: &[u8]) -> Vec<u8> {
         let key = default_provider()
             .key_provider
-            .load_private_key(PrivatePkcs8KeyDer::from(self.pkcs8(seed)).into())
+            .load_private_key(PrivatePkcs8KeyDer::from(self.pkcs8_of(seed)).into())
             .unwrap();
         key.public_key().unwrap().to_vec()
     }
 
     /// Whether `signature` is one of the key made from `seed` over `message`.
     pub fn verifies(self, seed: u8, message: &[u8], signature: &[u8]) -> bool {
-        let spki = self.spki(seed);
+        self.verifies_of(&[seed; 32], message, signature)
+    }
+
+    pub fn verifies_of(self, seed: &[u8], message: &[u8], signature: &[u8]) -> bool {
+        let spki = self.spki_of(seed);
         let algorithms = default_provider().signature_verification_algorithms;
         let (_, algorithms) = algorithms
             .mapping
@@ -86,6 +94,42 @@ pub fn signed_bytes(hash: &[u8]) -> Vec<u8> {
     bytes.push(0);
     bytes.extend(hash);
     bytes
+}
+
+/// The client's bytes of the link, written out a second time (SCR-084, decision 4).
+pub fn client_bytes(hash: &[u8]) -> Vec<u8> {
+    let start = [&[0x20; 64][..], b"TLS 1.3, client CertificateVerify\0"].concat();
+    [&start[..], hash].concat()
+}
+
+#[test]
+fn a_link_signature_covers_the_clients_text_and_no_other() {
+    let key = LinkKey::load(ED25519.pkcs8(7)).unwrap();
+    for hash in [&[9; 32][..], &[9; 48]] {
+        let signature = key.sign(hash).unwrap();
+        let signature = signature.expose_redacted();
+        assert!(ED25519.verifies(7, &client_bytes(hash), signature));
+        assert!(!ED25519.verifies(7, &signed_bytes(hash), signature));
+        assert!(!ED25519.verifies(7, hash, signature));
+        let mut without_zero = client_bytes(hash);
+        without_zero.remove(97);
+        assert!(!ED25519.verifies(7, &without_zero, signature));
+    }
+}
+
+#[test]
+fn a_link_key_is_ed25519_and_takes_a_hash_of_32_or_48_bytes() {
+    let mut cut = ED25519.pkcs8(7);
+    cut.pop();
+    for refused in [P256.pkcs8(7), cut, Vec::new()] {
+        assert_eq!(LinkKey::load(refused).err(), Some(KeyRefused));
+    }
+    let key = LinkKey::load(ED25519.pkcs8(7)).unwrap();
+    for length in [0, 31, 32, 33, 47, 48, 49] {
+        let refused = key.sign(&vec![9; length]).err();
+        let expected = (length != 32 && length != 48).then_some(SignRefused::WrongValue);
+        assert_eq!(refused, expected, "{length}");
+    }
 }
 
 #[test]

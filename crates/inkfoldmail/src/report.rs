@@ -83,7 +83,8 @@ impl Check {
 pub(crate) enum Outcome {
     Pass,
     Fail,
-    /// The operator gave nothing to check. Only reverse DNS on IPv6 and the block lists may say so.
+    /// The operator gave nothing to check. Only reverse DNS on IPv6, the block lists and the web name's lines
+    /// (SCR-086) may say so.
     NotChecked,
     /// This version cannot make the check.
     NotCheckedYet,
@@ -109,8 +110,8 @@ pub(crate) struct Line {
 }
 
 // The texts of card T44a, provisional until the CPO has read them.
-const NO_ANSWER: &str = "no usable answer; check the resolver and try again";
-const LIMIT: &str = "there is more to look up than this check allows";
+pub(crate) const NO_ANSWER: &str = "no usable answer; check the resolver and try again";
+pub(crate) const LIMIT: &str = "there is more to look up than this check allows";
 const BAD_LIST: &str = "no usable answer from this list; check its zone and the resolver";
 const NO_IPV6: &str = "no IPv6 address was given";
 const NO_ZONE: &str = "no zone was given for this list";

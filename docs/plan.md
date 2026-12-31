@@ -287,7 +287,7 @@ card's own branch and arrives here when that card merges.
 | [T40f](../plan/tasks/T40.md) | the relay's Windows adapter (outline) | none | none | waits for the CEO |
 | [T40g](../plan/tasks/T40.md) | the relay's process (outline) | none | none | waits for T40c, T28 and G5 |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
-| [T44c1](../plan/tasks/T44.md) | the web address and the CAA records in DNS | none | none | card written, not released |
+| [T44c1](../plan/tasks/T44.md) | the web address and the CAA records in DNS | `432-t44c1` | 309 | released by the CTO on 2026-12-30; built, in review (pull request 309) |
 | [T44c2](../plan/tasks/T44.md) | the web certificate and port 443 (outline) | none | none | waits for T48a2 |
 | [T44c3](../plan/tasks/T44.md) | the DKIM records against the edge's keys (outline) | none | none | T13e, which it waited for, is merged (89); waits for T13d2a, which makes the keys |
 | [T44c4](../plan/tasks/T44.md) | MTA-STS, TLS-RPT and TLSA (outline) | none | none | waits for T48b; after the first install |

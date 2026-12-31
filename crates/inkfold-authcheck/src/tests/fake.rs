@@ -129,6 +129,7 @@ impl Resolver for &FakeDns {
             Question::A(name) => ("A", name.to_owned()),
             Question::Aaaa(name) => ("AAAA", name.to_owned()),
             Question::Ptr(address) => ("PTR", reverse(address)),
+            Question::Caa(name) => ("CAA", name.to_owned()),
         };
         let number = {
             let mut asked = self.asked.lock().unwrap();

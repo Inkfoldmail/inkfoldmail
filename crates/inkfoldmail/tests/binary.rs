@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
 use std::process::{Command, Output};
 
-const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --data <dir>\n";
+const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --data <dir> [--web-name <name> --ca-account <uri> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n";
 
 fn run(words: &[&OsStr]) -> std::io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_inkfoldmail"))
@@ -19,6 +19,21 @@ fn init_is_not_built_yet() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"");
     assert_eq!(output.stderr, b"inkfoldmail: init is not built yet\n");
+}
+
+/// Without a web name nothing is asked, so no socket is opened.
+#[test]
+fn the_vault_form_without_a_web_name_ends_with_the_two_web_lines() {
+    let output = run(&[
+        "doctor".as_ref(),
+        "--data".as_ref(),
+        "/nonexistent".as_ref(),
+    ])
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.ends_with(
+        b"\nNOT CHECKED  web address: no web name was given\nNOT CHECKED  CAA: no web name was given\n"
+    ));
 }
 
 #[test]

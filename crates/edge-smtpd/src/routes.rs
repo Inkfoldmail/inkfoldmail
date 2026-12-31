@@ -291,7 +291,9 @@ fn load(
 /// The bytes of the file, if folder and file are as they must be. At most one byte more than a Directory has, which
 /// [`directory::read`] refuses.
 fn read_file(folder: &Folder<'_>) -> Result<Zeroizing<Vec<u8>>, Refused> {
-    let found = fs::symlink_metadata(folder.path).map_err(|_| Refused::Folder)?;
+    // Without a slash at the end, because `lstat` follows a link that has one.
+    let path: PathBuf = folder.path.components().collect();
+    let found = fs::symlink_metadata(&path).map_err(|_| Refused::Folder)?;
     if !found.is_dir()
         || found.uid() != folder.owner
         || found.gid() != folder.group
@@ -299,7 +301,7 @@ fn read_file(folder: &Folder<'_>) -> Result<Zeroizing<Vec<u8>>, Refused> {
     {
         return Err(Refused::Folder);
     }
-    let file = open_file(&folder.path.join(FILE), folder.owner)?;
+    let file = open_file(&path.join(FILE), folder.owner)?;
     let most = directory::BUDGET.bytes + 1;
     // All the room at once: a buffer that grows leaves `dir_key` in the old memory.
     let mut bytes = Zeroizing::new(Vec::with_capacity(most));

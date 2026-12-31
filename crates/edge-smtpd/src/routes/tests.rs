@@ -318,7 +318,12 @@ fn a_session_gets_the_account_of_each_recipient() {
 fn inv_6_an_expired_directory_answers_451_for_every_address() {
     let place = Place::with(&example());
     let routes = place.open().unwrap();
-    let all = ["alice@example.com", "nobody@example.com", "bad"];
+    let all = [
+        "alice@example.com",
+        "nobody@example.com",
+        "bad",
+        "\u{e9}@example.com",
+    ];
     for now in [EXPIRES_AT, BEFORE_1970] {
         NOW.set(now);
         let mut flights = lines(&["EHLO client.example", "MAIL FROM:<a@example.net>"]);
@@ -329,7 +334,7 @@ fn inv_6_an_expired_directory_answers_451_for_every_address() {
         ));
         assert_eq!(
             session(&routes, flights).replies()[3..],
-            [LATER; 3],
+            [LATER; 4],
             "{now}"
         );
         for path in all {
@@ -486,6 +491,19 @@ fn inv_1_a_folder_or_a_file_that_is_not_as_it_must_be_is_refused() {
         refused(Refused::Folder);
     }
     chmod(&place.path, 0o710);
+    // The room is taken whole before the read: a buffer that grows leaves `dir_key` behind.
+    assert!(read_file(&place.folder()).unwrap().capacity() >= 398_641);
+    // A link to a good folder in the folder's place, with and without a slash at the end.
+    let link = place.path.with_extension("link");
+    symlink(&place.path, &link).unwrap();
+    for path in [link.clone(), link.join("")] {
+        let linked = Folder {
+            path: &path,
+            ..place.folder()
+        };
+        assert_eq!(read_file(&linked).err(), Some(Refused::Folder), "{path:?}");
+    }
+    fs::remove_file(&link).unwrap();
     // A plain file with the owner, the group and the mode of the folder is no folder.
     chmod(&place.file(), 0o710);
     let plain = Folder {

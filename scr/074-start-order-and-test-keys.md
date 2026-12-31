@@ -1,6 +1,6 @@
 # SCR-074: The order of a start, and how disposable keys reach a daemon in a test install
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Corrected by [SCR-102](102-sandbox-corrections.md), 2026-12-30:** the text on B4's features (one addition: `vault-core` has its rule on `/data` only with `test-install`, while `/data/auth` lies inside). **Changed by [SCR-104](104-the-login-records-leave-data.md), 2026-12-30:** the addition of SCR-102 to the text on B4's features is withdrawn
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Corrected by [SCR-102](102-sandbox-corrections.md), 2026-12-30:** the text on B4's features (one addition: `vault-core` has its rule on `/data` only with `test-install`, while `/data/auth` lies inside). **Changed by [SCR-104](104-the-login-records-leave-data.md), 2026-12-30:** the addition of SCR-102 to the text on B4's features is withdrawn. **Amended on 2026-12-31** (card T13c2; below)
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.2 item 1 (one sentence); B4, "features"; B10.4 (one gate, and two checks in the release build)
@@ -119,3 +119,26 @@ The sealed file (O-25); live keys; the first setup; the service units (T44, T45)
 ## Not checked
 
 Nothing was run on Linux. The trial of rule 4 was two empty packages on macOS, not our programs, no stripped musl program, and not the profile tables; T01h and T01h2 show those. That standard input survives systemd and Compose is not needed (the harness starts the programs itself) and not checked. That a wiped buffer leaves no copy in the pipe is not claimed.
+
+## Amendment of 2026-12-31 (card T13c2)
+
+**Accepted by the CTO under the CEO's delegation, 2026-12-31. For disposable test keys only. Not reviewed by a human cryptographer.** It says what `crates/edge-keyd/src/unlock.rs` and `main.rs` do (pull request 358, in train 17). It adds to part 2: rule 6's row for `edge-keyd` and rule 7. Checks 5 and 6 below are made by `Daemon::new` in `serve.rs`, which was merged before this card. A release is unchanged: without the feature `test-install` it reads no byte and refuses (rule 1).
+
+**Rule 6, the row `edge-keyd`,** reads:
+
+> the port-25 key; the link's key; if `edge.seal_keys` is not empty, the 32-byte seed of the private key of its last entry; for each `dkim` entry its Ed25519 and its RSA key. All are PKCS#8 but the seed. If `edge.seal_keys` is empty the item is missing, and no empty item stands in its place.
+
+**The limits** are those of rule 6, unchanged: at most 16 items of at most 4,096 bytes. With a seed that is at most 6 `dkim` entries, without one 7. A seed of any other length than 32 bytes, an empty item too, is refused as a key of the wrong kind; nothing is cut.
+
+**The order of the checks:**
+
+1. Too many or too long items; a cut item. As before.
+2. A wrong count. The number of items is 2, plus 1 if `edge.seal_keys` is not empty, plus 2 for each `dkim` entry.
+3. A key that its own `load` refuses, in this order: the port-25 key, the link's key, the seed, the DKIM keys.
+4. The link's public key is not the one in the configured certificate.
+5. The seal key's public half is not that of the last entry of `edge.seal_keys`. It has a line of its own: "refusing to start: the seal key is not that of the last entry in edge.seal_keys".
+6. The link's public key is also the port-25 key's, a DKIM Ed25519 key's, or that of any entry of `edge.seal_keys`.
+
+Each refusal is one constant line, with no byte of the input, and no socket is made.
+
+**Ruled by the CTO:** card T13c2's sentence for rule 7, "two keys with the same public half", is met for one key only. **Only the link's key is compared with the other keys; the other pairs are owed by cards T13f and T13d2b.**

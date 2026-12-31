@@ -872,15 +872,14 @@ fn a_set_is_young_for_less_than_48_hours() {
     );
 }
 
-/// The order of a listing is the file system's, so names are tried until it gives the older set first.
+/// The order of a listing is the file system's, so names are tried until it gives no young set first.
 #[test]
 fn the_newest_set_counts_not_the_first_that_is_listed() {
-    let old = "backup-20280101T000000Z";
     let older_first = (0..60).any(|second| {
         let vault = Vault::healthy();
         fs::remove_dir(vault.path(YOUNG)).unwrap();
         let young = format!("backup-20280615T1100{second:02}Z");
-        for name in [old, &young] {
+        for name in ["backup-20280101T000000Z", &young, "backup-20280102T000000Z"] {
             fs::create_dir(vault.path("backup").join(name)).unwrap();
         }
         let first = fs::read_dir(vault.path("backup"))
@@ -889,7 +888,7 @@ fn the_newest_set_counts_not_the_first_that_is_listed() {
             .unwrap()
             .unwrap();
         assert_eq!(vault.lines()[SETS].outcome, Pass, "{young}");
-        first.file_name() == old
+        first.file_name() != young.as_str()
     });
     assert!(older_first);
     // One in the future fails the line although another is young.
@@ -1031,6 +1030,7 @@ fn the_backup_lines_change_no_file() {
     }
     let before = everything(&vault.0);
     vault.lines();
+    assert_eq!(everything(&vault.0), before);
     fs::remove_file(vault.path("data/restoring")).unwrap();
     let after_removal = everything(&vault.0);
     vault.lines();

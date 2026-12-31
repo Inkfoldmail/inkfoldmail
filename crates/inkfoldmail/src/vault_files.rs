@@ -341,14 +341,14 @@ pub(crate) fn set_time(name: &str) -> Option<u64> {
 }
 
 /// What a walk below the `replaced-*` folders may still do, and what it added up.
-struct Walk {
+struct Budget {
     entries: usize,
     bytes: u64,
     /// Something was not looked at, so there is more than `bytes`.
     partly: bool,
 }
 
-impl Walk {
+impl Budget {
     /// Adds the lengths of the files at and below `path`. Links are not followed.
     fn add(&mut self, path: &Path, depth: u8) {
         let found = match fs::symlink_metadata(path) {
@@ -386,7 +386,7 @@ impl Walk {
 }
 
 fn put_aside(aside: &[&DirEntry]) -> Verdict {
-    let mut walk = Walk {
+    let mut walk = Budget {
         entries: ASIDE_ENTRIES,
         bytes: 0,
         partly: false,

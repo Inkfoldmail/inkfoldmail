@@ -196,13 +196,26 @@ mod tests {
         fs::read_dir(path).unwrap().count()
     }
 
+    /// The exit code and standard error of the program, which has to end by itself.
+    fn ended() -> (Option<i32>, String) {
+        let mut program = Running(program().stderr(Stdio::piped()).spawn().unwrap());
+        let mut status = None;
+        until("the end of the program", || {
+            status = program.0.try_wait().unwrap();
+            status.is_some()
+        });
+        let mut said = String::new();
+        let mut stderr = program.0.stderr.take().unwrap();
+        stderr.read_to_string(&mut said).unwrap();
+        (status.unwrap().code(), said)
+    }
+
     /// One line, a failure code, and nothing was touched (INV-8).
     fn refuses(host: &Host, vault: &TcpListener, line: &str) {
         let mark = fs::read(MARK).unwrap();
-        let output = program().output().unwrap();
-        let said = String::from_utf8(output.stderr).unwrap();
+        let (code, said) = ended();
         assert_eq!(said, refusal(line));
-        assert_eq!(output.status.code(), Some(1), "{said}");
+        assert_eq!(code, Some(1), "{said}");
         assert_eq!(fs::read(MARK).unwrap(), mark, "{line}");
         for part in ["tmp", "ready", "staging"] {
             assert_eq!(entries(&format!("{DATA}/{part}")), 0, "{line}");
@@ -245,14 +258,13 @@ mod tests {
         let _host = Host::new();
         for directory in [KEYD_DIR, ROUTES] {
             fs::remove_dir(directory).unwrap();
-            let output = program().output().unwrap();
-            let said = String::from_utf8(output.stderr).unwrap();
+            let (code, said) = ended();
             assert_eq!(
                 said,
                 refusal("a path of the sandbox is missing"),
                 "{directory}"
             );
-            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(code, Some(1));
             assert_eq!(entries(SOCKETS), 0, "{directory}");
             fs::create_dir(directory).unwrap();
         }
@@ -428,7 +440,7 @@ mod tests {
         let said = || fs::read_to_string(&log).unwrap();
         assert!(called.success(), "{}", said());
         let socket = fs::metadata(format!("{SOCKETS}/socket")).unwrap();
-        // Its group is the daemon's; who may reach it is the directory's matter (SCR-059, S1 and S4).
+        // Its group is the daemon's, as `socket::bind` leaves it; who may reach it is the directory's matter.
         assert_eq!((socket.uid(), socket.mode() & 0o777), (SPOOLER, 0o666));
         // Through the sandbox: TCP to the vault, and the signature from `edge-keyd`.
         assert_eq!(delivered.recv_timeout(GUARD), Ok(DELIVERY), "{}", said());

@@ -1724,11 +1724,8 @@ fn a_panic_in_a_call_stops_the_spool_and_ends_the_process() {
     assert_eq!(place.files("ready").len(), 0);
 }
 
-#[test]
-fn the_service_stores_after_a_refused_line_and_a_hang_line() {
-    let place = Place::new();
-    let (pipe, full) = full_pipe();
-    let mut program = place.start_into("held", PathBuf::new(), full);
+/// Makes the program `held` log a `refused` line and a line about a call that hangs, has it store, and ends it.
+fn refused_and_hung(place: &Place, program: &mut Program<'_>) {
     // One connection more than `settings` allows, both kinds together: the last is refused, with a line.
     let mut open: Vec<_> = (0..=2 * 64).map(|_| program.connect()).collect();
     assert_eq!(open.last_mut().unwrap().read(&mut [0]).unwrap(), 0);
@@ -1747,5 +1744,26 @@ fn the_service_stores_after_a_refused_line_and_a_hang_line() {
     assert_eq!(held.join().unwrap(), STORED);
     assert_eq!(program.hand_over(&message(3)), STORED);
     assert_eq!(program.quit(), Some(0));
+}
+
+#[test]
+fn the_service_stores_after_a_refused_line_and_a_hang_line() {
+    // First with a log that is read: both lines are there.
+    let place = Place::new();
+    let mut program = place.start("held");
+    refused_and_hung(&place, &mut program);
+    let log = program.log();
+    for start in [
+        "\"WARN\" \"refused\"",
+        "\"ERROR\" \"calls into the spool hang\"",
+    ] {
+        assert!(log.iter().any(|line| line.starts_with(start)), "{log:?}");
+    }
+
+    // Then the same with a standard error that nobody reads.
+    let place = Place::new();
+    let (pipe, full) = full_pipe();
+    let mut program = place.start_into("held", PathBuf::new(), full);
+    refused_and_hung(&place, &mut program);
     is_still_full(pipe);
 }

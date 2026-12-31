@@ -119,16 +119,25 @@ fn start() -> Result<(service::Settings, Vault, u16), &'static str> {
         ))
     })
     .map_err(Error::line)?;
-    if !is_twice_s(ANSWER) {
-        return Err("the listener's deadline is below twice the signer's limit");
-    }
+    let listener = listener(ANSWER)?;
     let vault = connector(address, vault, own)?;
-    Ok((settings(limit_bytes), vault, address.port()))
+    Ok((settings(limit_bytes, listener), vault, address.port()))
 }
 
-/// SCR-084, decision 2, rule 2.
-fn is_twice_s(answer: Duration) -> bool {
-    answer >= 2 * SIGN_LINK_WAIT
+/// The limits of the listener, if `answer` is at least twice the signer's limit (SCR-084, decision 2, rule 2).
+fn listener(answer: Duration) -> Result<receive::Settings, &'static str> {
+    if answer < 2 * SIGN_LINK_WAIT {
+        return Err("the listener's deadline is below twice the signer's limit");
+    }
+    Ok(receive::Settings {
+        uid: socket::EDGE_SMTPD,
+        connections: CONNECTIONS,
+        frame: FRAME,
+        message: MESSAGE,
+        answer,
+        close: CLOSE,
+        between: BETWEEN,
+    })
 }
 
 fn connector(address: SocketAddr, vault: Vec<u8>, own: Vec<u8>) -> Result<Vault, &'static str> {
@@ -144,19 +153,11 @@ fn connector(address: SocketAddr, vault: Vec<u8>, own: Vec<u8>) -> Result<Vault,
     .map_err(|_| "the certificates of the link cannot be used")
 }
 
-fn settings(limit_bytes: u64) -> service::Settings {
+fn settings(limit_bytes: u64, listener: receive::Settings) -> service::Settings {
     service::Settings {
         root: SPOOL.into(),
         limit_bytes,
-        listener: receive::Settings {
-            uid: socket::EDGE_SMTPD,
-            connections: CONNECTIONS,
-            frame: FRAME,
-            message: MESSAGE,
-            answer: ANSWER,
-            close: CLOSE,
-            between: BETWEEN,
-        },
+        listener,
         slow_call: SLOW_CALL,
     }
 }
@@ -184,10 +185,12 @@ mod tests {
 
     #[test]
     fn a_listener_deadline_below_twice_s_is_refused() {
-        assert!(is_twice_s(Duration::from_secs(10)));
-        assert!(!is_twice_s(
-            Duration::from_secs(10) - Duration::from_nanos(1)
-        ));
+        let ten = Duration::from_secs(10);
+        assert_eq!(listener(ten).unwrap().answer, ten);
+        assert_eq!(
+            listener(Duration::new(9, 999_999_999)).err(),
+            Some("the listener's deadline is below twice the signer's limit")
+        );
     }
 
     /// In a process of its own, because the log belongs to the whole process.

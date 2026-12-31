@@ -180,6 +180,7 @@ The dropped bytes count towards SCR-029, rule 7. A full disk ends only this mess
 
 - The slot is held for steps 6 to 8 only, never while sealing.
 - **A network's 5% of the spool** (B5.1) is not tested at step 3a: the session does not know what a network holds in the spool, and no accepted text says who counts it (card T14, OP-11, is open). It stays with whoever that change request (card T14c2) names, and it has to be settled before T12c4e's card is written.
+  **Amended on 2026-12-30 (accepted by the CTO under the CEO's delegation, 2026-12-30; test installs only):** for test installs, "and it has to be settled before T12c4e's card is written" is withdrawn. T12c4e is released without the cap once its card is written. B5.1's 5% of the spool for one network is then not met there, and it is owed before real mail (SCR-003; card T14, OP-11).
 - **A message that passes 52,428,800 bytes while it is staged** (SCR-029, row 33): the session at once closes the staging connection, wipes the key and drops what it holds, and answers `552 5.3.4` where row 33 says.
 - **A reservation that fails** (steps 6 and 7) ends that one message with `451 4.3.0`, never the process. The guard's own allocations cannot be made to fail today: asking for its room first makes that case rarer and does not remove it.
 - The guard runs with the limits of SCR-014, and its budget is the one for the message's own length (`Budget::for_limits`). It is never made smaller because memory is short: that would refuse good mail.
@@ -329,6 +330,8 @@ One line for each message that gets no `250`: the constant name of the reason, a
 | T12c5b | Measures the peak of R6 on Linux (test 11) and sets the limit on locked memory |
 | T44, T45 | Make `staging`; a volume that holds the sum of `spool_bytes` and `S`; refuse a host whose memory is too small |
 | T31a | Test 8 |
+
+**Amended on 2026-12-30 (accepted by the CTO under the CEO's delegation, 2026-12-30; test installs only):** of test 7, which the row of T12c4b names, T12c4b does the half with the stand-in spool; the half that needs `edge-smtpd`, `edge-spool` and a `250` is T12c5b1's.
 
 Answered: T12, OP-7, OP-8 and the part of OP-24 on the end of a message; the staging point of OP-28 and of O-26; the verbs of OP-25 that are for staging ("drop" is the close). **Overlap:** SCR-003 part a counts OP-7, OP-8 and OP-24 as its part f. Part f keeps only the rest of OP-24.
 

@@ -1,5 +1,6 @@
 //! Submissions on the real store and the real pool, as whole requests. The expected bytes are typed from SCR-061.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -136,6 +137,25 @@ impl Vault {
         let blob = hex(byte);
         self.upload(account, &blob, b"sealed", 4_000_000_000);
         blob
+    }
+
+    /// Every file of an account with its bytes.
+    fn files(&self, account: u8) -> BTreeMap<PathBuf, Vec<u8>> {
+        let database = database_path(&self.data, AccountUuid(account_bytes(account)));
+        let mut found = BTreeMap::new();
+        let mut directories = vec![database.parent().unwrap().to_owned()];
+        while let Some(directory) = directories.pop() {
+            for entry in fs::read_dir(&directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    directories.push(path);
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    found.insert(path, bytes);
+                }
+            }
+        }
+        found
     }
 
     /// The one entry of the response to one call. With `now`, a `/set` runs at that time and not at the clock's.
@@ -423,27 +443,30 @@ fn a_cancel() {
     );
 }
 
-/// An id that another account has is free here, and is not there for a cancel.
+/// An id that another account has is an id that nobody has, it is free here, and nothing of theirs changes.
 #[test]
 fn inv_11_another_accounts_submission_is_not_there() {
     let vault = Vault::new(&[ME, 2]);
     let theirs = vault.blob(2, 1);
     let more = create(&[entry("k1", SUB, &theirs, "")]);
     vault.answer(2, "EmailSubmission/set", &more, Some(NOW));
-    let unknown = format!(r#""{SUB}":{{"type":"notFound"}}"#);
-    assert_eq!(
-        vault.answer(ME, "EmailSubmission/set", &cancel(SUB), Some(NOW)),
-        set_answer(ME, ["", "", "", &unknown])
-    );
-    let get = format!(r#","ids":["{SUB}"]"#);
-    let listed = vault.answer(ME, "EmailSubmission/get", &get, None);
-    assert!(
-        listed.contains(&format!(r#""list":[],"notFound":["{SUB}"]"#)),
-        "{listed}"
-    );
+    let before = vault.files(2);
+    let get = |id: &str| {
+        let more = format!(r#","ids":["{id}"]"#);
+        vault.answer(ME, "EmailSubmission/get", &more, None)
+    };
+    let call_off = |id: &str| vault.answer(ME, "EmailSubmission/set", &cancel(id), Some(NOW));
+    let nobodys = hex(9);
+    assert_eq!(get(SUB), get(&nobodys).replace(&nobodys, SUB));
+    assert_eq!(call_off(SUB), call_off(&nobodys).replace(&nobodys, SUB));
     let mine = create(&[entry("k1", SUB, &vault.blob(ME, 3), "")]);
     let answer = vault.answer(ME, "EmailSubmission/set", &mine, Some(NOW));
     assert!(answer.contains(r#""state":"queued""#), "{answer}");
+    call_off(SUB);
+    assert!(vault.files(2) == before, "a file of account 2 changed");
+    let more = format!(r#","ids":["{SUB}"],"properties":["state"]"#);
+    let listed = vault.answer(2, "EmailSubmission/get", &more, None);
+    assert!(listed.contains(r#""state":"queued""#), "{listed}");
 }
 
 #[test]

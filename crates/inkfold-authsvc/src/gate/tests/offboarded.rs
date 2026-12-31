@@ -51,7 +51,7 @@ fn inv_4_a_token_made_before_an_offboarding_is_refused() {
     // A fixed test key of 32 zero bytes: this crate has no `zeroize` to name its type.
     founding
         .found(
-            &Default::default(),
+            &<_>::default(),
             &["example.org".to_owned()],
             &invite(OWNER, "o@example.org", tenancy::Role::Owner),
             AT,

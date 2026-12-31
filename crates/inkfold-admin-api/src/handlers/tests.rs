@@ -114,7 +114,7 @@ fn vault(people: &[Person], invited: &[Person]) -> Vault {
     // A fixed test key of 32 zero bytes: this crate has no `zeroize` to name its type.
     founding
         .found(
-            &Default::default(),
+            &<_>::default(),
             &["example.org".to_owned()],
             &invite(*first),
             NOW,

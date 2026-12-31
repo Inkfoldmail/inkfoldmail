@@ -1360,7 +1360,7 @@ fn a_file_with_two_primary_addresses_of_one_account_stays_at_version_4() {
     let before = tables(&conn);
     let schema_before = schema(&conn);
     assert!(migrate_system(&conn, 6).is_err());
-    assert!(tables(&conn) == before);
+    assert_eq!(tables(&conn), before);
     assert_eq!(schema(&conn), schema_before);
     assert_eq!(table(&conn, "migration").len(), 4);
 }

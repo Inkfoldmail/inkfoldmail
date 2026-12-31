@@ -376,7 +376,7 @@ fn the_first_refusal_in_the_order_of_the_request_is_given() {
     });
     check(InviteRefusal::Login, &|new| new.has_folder = false);
     check(InviteRefusal::Key, &|new| {
-        new.login = "free@example.org".into()
+        new.login = "free@example.org".into();
     });
     new.key = [0x99; 32];
     assert_eq!(make(&cara, &new, NOW), Ok(Ok(OVER)));
@@ -1296,7 +1296,7 @@ fn a_login_is_a_full_address_in_a_domain_of_the_install() {
     let letters = b"abcxyz019!#$%&'*-/=?^_`{|}~";
     for n in 0..40 {
         let mut local = format!("{n}.");
-        for _ in 0..1 + drawn.below(30) {
+        for _ in 0..=drawn.below(30) {
             local.push(char::from(letters[drawn.below(letters.len())]));
         }
         logins.push(format!(

@@ -5,6 +5,8 @@ use std::fs::{self, File};
 use std::future::ready;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,6 +29,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
+use zeroize::Zeroizing;
 
 use super::{Refused, Tls, config, mode_allows};
 use crate::http::answer::{Answer, Refusal};
@@ -35,7 +38,7 @@ use crate::http::serve::{
     Caller, Checks, Ended, FirstStep, Limits, Listener, Settings, Work, listen,
 };
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
-use crate::unlock::{Locked, client_certificate, unlock_both};
+use crate::unlock::{Locked, client_certificate, unlock, unlock_both};
 
 /// Test key, never used elsewhere: the published ECDSA P-256 key of `start/tests.rs`, in PKCS #8 with its public point.
 /// The private number is bytes 36 to 68.
@@ -198,8 +201,20 @@ const CLIENT_CERTIFICATE: &str = concat!(
     "0000000000000000000000000000000000000000000000000000000000",
 );
 
+/// SHA-256 of the whole item [`CLIENT_KEY`]; `inkfold-testkit` holds the same one, so both have the same key.
+const CLIENT_KEY_SHA256: &str = concat!(
+    "bf545ed672805934d95a661341696fd3",
+    "8076bcdcb3b8ada3dd4a4a810e488e9f"
+);
+
 #[test]
 fn the_certificate_of_these_tests_is_that_of_a_test_install() {
+    let digest = Sha256::digest(CLIENT_KEY);
+    let digest = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>();
+    assert_eq!(digest.concat(), CLIENT_KEY_SHA256);
     let made = certificate(CLIENT_KEY, VALID);
     let hex = made
         .iter()
@@ -533,10 +548,13 @@ fn a_silent_peer_holds_up_nobody() {
         half.write_all(&old_hello()[..20]).await.unwrap();
 
         let third = vault.answers().await;
+        // The house is full: a fourth is turned away before any handshake, and is not a failed one.
+        assert_eq!(to_the_end(&mut vault.tcp().await).await, Vec::<u8>::new());
         for peer in [&silent, &half] {
             let kept = peer.try_read(&mut [0]).map_err(|error| error.kind());
             assert_eq!(kept, Err(std::io::ErrorKind::WouldBlock));
         }
+        assert_eq!(vault.failed.load(Ordering::Relaxed), 0);
         drop(third);
 
         for peer in [&mut silent, &mut half] {
@@ -547,6 +565,7 @@ fn a_silent_peer_holds_up_nobody() {
             took >= Duration::from_millis(400) && took < Duration::from_secs(5),
             "{took:?}"
         );
+        vault.failures(2).await;
         // Their places are free: three at once.
         let all = (
             vault.answers().await,
@@ -564,6 +583,7 @@ fn no_second_handshake_is_shorter() {
     assert_eq!(set.send_tls13_tickets, 0);
     assert!(!set.session_storage.can_cache());
     assert_eq!(set.max_early_data_size, 0);
+    assert_eq!(format!("{:?}", set.key_log), "NoKeyLog");
     assert_eq!(set.alpn_protocols, [b"http/1.1".to_vec()]);
 
     on_loopback(async {
@@ -653,6 +673,49 @@ fn an_expired_certificate_still_starts() {
     });
 }
 
+#[test]
+fn a_connection_that_the_server_ends_has_a_clean_end() {
+    on_loopback(async {
+        let vault = Vault::start(VALID, Limits::START).await;
+        let mut stream = vault.connect(&vault.client(&[b"http/1.1"])).await.unwrap();
+        let last = b"GET /nothing HTTP/1.1\r\nHost: vault.example.org\r\nConnection: close\r\n\r\n";
+        stream.write_all(last).await.unwrap();
+        stream.flush().await.unwrap();
+        let mut said = Vec::new();
+        // An error here would be an end without `close_notify`, which a cut answer has too.
+        stream.read_to_end(&mut said).await.unwrap();
+        assert!(said.ends_with(BODY.as_bytes()));
+    });
+}
+
+#[test]
+fn a_write_before_any_read_runs_the_handshake() {
+    on_loopback(async {
+        let certificate = certificate(CLIENT_KEY, VALID);
+        let config = config(private(CLIENT_KEY), certificate.clone().into()).unwrap();
+        let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = bound.local_addr().unwrap();
+        let mut tls = Tls::new(bound, config);
+        let vault = Vault {
+            address,
+            failed: tls.failed(),
+            certificate,
+        };
+        let server = tokio::spawn(async move {
+            let mut stream = tls.accept().await.unwrap();
+            stream.write_all(b"first").await.unwrap();
+            stream.flush().await.unwrap();
+            stream
+        });
+        let client = vault.client(&[b"http/1.1"]);
+        let mut stream = vault.connect(&client).await.unwrap();
+        let mut got = [0; 5];
+        stream.read_exact(&mut got).await.unwrap();
+        assert_eq!(&got, b"first");
+        drop(server.await.unwrap());
+    });
+}
+
 /// Written until the sockets and `rustls` hold all they take, while nobody reads: only a flush sends the rest.
 #[test]
 fn what_is_written_reaches_a_client_that_reads_late() {
@@ -717,7 +780,7 @@ fn input(items: &[&[u8]]) -> Vec<u8> {
 }
 
 /// `unlock_both` on a file with these bytes, which is gone when it returns.
-fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Result<PrivateKeyDer<'static>, Locked> {
+fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Result<Zeroizing<Vec<u8>>, Locked> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
     let path = env::temp_dir().join(format!("t20c5-{}-{next}", std::process::id()));
@@ -727,12 +790,30 @@ fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Result<PrivateKeyDer<'static>
     unlock_both(file, &link(), certificate)
 }
 
-fn read(items: &[&[u8]], certificate: &[u8]) -> Result<PrivateKeyDer<'static>, Locked> {
+fn read(items: &[&[u8]], certificate: &[u8]) -> Result<Zeroizing<Vec<u8>>, Locked> {
     read_bytes(&input(items), certificate)
 }
 
+/// Gives these bytes and then an error: a socket whose other end is open, and which does not wait.
+fn fails_after(bytes: &[u8]) -> (File, UnixStream) {
+    let (mut other, ours) = UnixStream::pair().unwrap();
+    other.write_all(bytes).unwrap();
+    ours.set_nonblocking(true).unwrap();
+    (File::from(OwnedFd::from(ours)), other)
+}
+
+#[test]
+fn an_input_that_cannot_be_read_to_its_end_gives_no_key() {
+    let cert = certificate(CLIENT_KEY, VALID);
+    // All that is needed has come when the read fails.
+    let (file, _open) = fails_after(&input(&[&ed25519_key(), CLIENT_KEY]));
+    assert_eq!(unlock_both(file, &link(), &cert).err(), Some(Locked::Cut));
+    let (file, _open) = fails_after(&input(&[&ed25519_key()]));
+    assert_eq!(unlock(file, &link()).err(), Some(Locked::Cut));
+}
+
 /// Each row of SCR-112, decision 3, that is found at step 6.
-fn refusals() -> Vec<(Result<PrivateKeyDer<'static>, Locked>, Locked, &'static str)> {
+fn refusals() -> Vec<(Result<Zeroizing<Vec<u8>>, Locked>, Locked, &'static str)> {
     const OVER: &str = "too many keys on standard input, or one that is too long";
     const CUT: &str = "the keys on standard input are cut off";
     const COUNT: &str = "not as many keys on standard input as the configuration needs";
@@ -795,8 +876,8 @@ fn refusals() -> Vec<(Result<PrivateKeyDer<'static>, Locked>, Locked, &'static s
 fn two_items_give_the_key_for_clients() {
     let cert = certificate(CLIENT_KEY, VALID);
     let key = read(&[&ed25519_key(), CLIENT_KEY], &cert).unwrap();
-    assert_eq!(key.secret_der(), CLIENT_KEY);
-    assert!(config(key, cert.into()).is_ok());
+    assert_eq!(&key[..], CLIENT_KEY);
+    assert!(config(private(&key), cert.into()).is_ok());
 }
 
 #[test]
@@ -857,6 +938,8 @@ fn inv_7_no_address_and_no_byte_of_a_key_is_in_a_line() {
         for (got, _, _) in refusals() {
             got.unwrap_err().log();
         }
+        // No line for the one, one line for the other.
+        assert!(mode_allows(Access::Tailnet));
         assert!(!mode_allows(Access::Public));
         return;
     }
@@ -885,7 +968,13 @@ fn inv_7_no_address_and_no_byte_of_a_key_is_in_a_line() {
             "{line}"
         );
     }
-    assert!(lines[rows.len()].contains("the listener for clients is not opened: public mode"));
+    let public = "the listener for clients is not opened: public mode needs a check of device certificates that \
+        this version does not have";
+    assert!(
+        lines[rows.len()].contains(&format!("\"{public}\"")),
+        "{}",
+        lines[rows.len()]
+    );
     let all = [log.as_bytes(), &child.stdout].concat();
     let number = &CLIENT_KEY[36..68];
     let hex = number

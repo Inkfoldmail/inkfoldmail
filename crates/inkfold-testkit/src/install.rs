@@ -782,6 +782,12 @@ mod tests {
         "0000000000000000000000000000000000000000000000000000000000",
     );
 
+    /// SHA-256 of the whole item [`CLIENT_KEY`]; `vault-core`'s tests hold the same one, so both have the same key.
+    const CLIENT_KEY_SHA256: &str = concat!(
+        "bf545ed672805934d95a661341696fd3",
+        "8076bcdcb3b8ada3dd4a4a810e488e9f"
+    );
+
     #[test]
     fn the_listener_for_clients_is_tailnet_with_a_certificate_of_its_key_which_no_log_may_have() {
         let keys = DisposableKeys::random().unwrap();
@@ -794,6 +800,7 @@ mod tests {
         assert_eq!(verified.access(), Ok(inkfold_config::Access::Tailnet));
         let shown = verified.client().unwrap().certificate.clone().unwrap();
         assert_eq!(hex(&shown), CLIENT_CERTIFICATE);
+        assert_eq!(hex(&Sha256::digest(CLIENT_KEY)), CLIENT_KEY_SHA256);
         assert!(contains(&shown, &CLIENT_KEY[73..]));
         assert!(!contains(&shown, &CLIENT_KEY[36..68]));
         let planted = planted(&keys, id);

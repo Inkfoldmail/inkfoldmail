@@ -143,7 +143,7 @@ pub fn client_certificate(config: &Verified) -> Result<Vec<u8>, Error> {
 
 /// Step 6 with the listener for clients (SCR-112, decision 1): exactly two items, the link's key and then the key for
 /// clients, ECDSA P-256. Both are of their kind before either is matched to its certificate (decision 3). Gives the
-/// key for clients, for [`config`](crate::http::tls::config).
+/// key for clients in PKCS #8, wiped when it is dropped, for [`config`](crate::http::tls::config).
 ///
 /// Not wired: it takes the place of [`unlock`] when the start has the certificate (card T20d3).
 ///
@@ -155,16 +155,16 @@ pub fn unlock_both(
     input: File,
     link: &Link,
     certificate: &[u8],
-) -> Result<PrivateKeyDer<'static>, Locked> {
+) -> Result<Zeroizing<Vec<u8>>, Locked> {
     let bytes = read(input, BUDGET)?;
     let items = items(&bytes, BUDGET)?;
-    let [link_key, client] = &*items else {
+    let [link_key, client_item] = &*items else {
         return Err(Locked::WrongCount);
     };
     let link_key =
         any_eddsa_type(&PrivatePkcs8KeyDer::from(*link_key)).map_err(|_| Locked::KeyRefused)?;
     // Each copy has its final size and goes to the library.
-    let copy = || PrivateKeyDer::from(PrivatePkcs8KeyDer::from(client.to_vec()));
+    let copy = || PrivateKeyDer::from(PrivatePkcs8KeyDer::from(client_item.to_vec()));
     let client = p256(copy()).ok_or(Locked::KeyRefused)?;
     let certified = vec![link.vault_certificate.clone().into()];
     CertifiedKey::new(certified, link_key)
@@ -173,7 +173,7 @@ pub fn unlock_both(
     CertifiedKey::new(vec![certificate.to_vec().into()], client)
         .keys_match()
         .map_err(|_| Locked::OtherClientKey)?;
-    Ok(copy())
+    Ok(Zeroizing::new(client_item.to_vec()))
 }
 
 /// What the reader of the keys may take (INV-5).

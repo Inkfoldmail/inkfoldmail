@@ -89,7 +89,8 @@ pub fn mode_allows(access: Access) -> bool {
 pub struct Tls {
     tcp: TcpListener,
     acceptor: TlsAcceptor,
-    /// Handshakes that failed, or ended without `http/1.1`. No line is written for them (INV-7).
+    /// Handshakes that failed, were given up at the deadline, or ended without `http/1.1`. No line is written for them
+    /// (INV-7).
     failed: Arc<AtomicUsize>,
 }
 
@@ -116,6 +117,7 @@ impl Listener for Tls {
         let handshake = Box::new(self.acceptor.accept(tcp));
         Ok(Lazy {
             state: State::Handshake(handshake),
+            began: false,
             failed: self.failed(),
         })
     }
@@ -124,7 +126,18 @@ impl Listener for Tls {
 /// A connection whose handshake runs when it is first read or written.
 pub struct Lazy {
     state: State,
+    /// Whether the handshake was ever run: a connection that is turned away unread is no failed one.
+    began: bool,
     failed: Arc<AtomicUsize>,
+}
+
+/// The deadline of the connection ends a handshake by dropping it.
+impl Drop for Lazy {
+    fn drop(&mut self) {
+        if self.began && matches!(self.state, State::Handshake(_)) {
+            self.failed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
 }
 
 enum State {
@@ -137,6 +150,7 @@ impl Lazy {
     /// The stream inside TLS, once the handshake is done. The error of a failed one is dropped: it can quote the peer.
     fn open(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<&mut TlsStream<TcpStream>>> {
         if let State::Handshake(handshake) = &mut self.state {
+            self.began = true;
             let done = ready!(Pin::new(handshake.as_mut()).poll(cx));
             self.state = match done {
                 // `rustls` serves a client without a list, so the listener looks at what was agreed.

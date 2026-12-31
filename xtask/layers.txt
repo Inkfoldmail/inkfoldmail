@@ -287,5 +287,7 @@ allow edge-out inkfold-evp sha2
 dev-allow edge-out inkfold-authcheck proptest
 # Card T24b (SCR-098, decision 1): the dialogue with another mail server.
 allow edge-out inkfold-smtp-codec tokio
+# Card T24f1 (SCR-098, decision 2): the outcomes are the queue's.
+allow edge-out inkfold-mta
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls

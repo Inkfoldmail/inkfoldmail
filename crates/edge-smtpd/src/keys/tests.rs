@@ -751,6 +751,13 @@ fn inv_7_a_refusal_is_told_once_and_names_no_account_key_or_version() {
         ..Bundle::of(BOB)
     });
     assert_eq!(asks(&store, BOB), Ok(version));
+    // The cause that was told last is told again after it.
+    place.put(Bundle {
+        version,
+        expires: NOW,
+        ..Bundle::of(BOB)
+    });
+    assert_eq!(asks(&store, BOB), Err(NoKey::Expired));
     fs::remove_file(place.file(BOB)).unwrap();
     assert_eq!(asks(&store, BOB), Err(NoKey::NoBundle));
     // Without a pin there is no position, and one line since the start, also after a success.
@@ -764,6 +771,7 @@ fn inv_7_a_refusal_is_told_once_and_names_no_account_key_or_version() {
         [
             told("NoBundle", " pin=\"1\""),
             told("Expired", " pin=\"1\""),
+            told("Expired", " pin=\"1\""),
             told("NoBundle", " pin=\"1\""),
             told("NoPin", ""),
         ]
@@ -771,7 +779,7 @@ fn inv_7_a_refusal_is_told_once_and_names_no_account_key_or_version() {
 
     let mut counts = String::new();
     registry.write_prometheus(&mut counts).unwrap();
-    for (cause, count) in [("NoBundle", 2), ("Expired", 1), ("NoPin", 1)] {
+    for (cause, count) in [("NoBundle", 2), ("Expired", 2), ("NoPin", 1)] {
         let series = format!("inkfoldmail_edge_no_key_total{{cause=\"{cause}\"}} {count}");
         assert!(counts.contains(&series), "{counts}");
     }

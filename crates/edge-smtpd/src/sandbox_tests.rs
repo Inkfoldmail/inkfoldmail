@@ -83,9 +83,9 @@ fn confine_with(
     unlisted: SeccompAction,
 ) -> Result<Abi, Refused> {
     let [routes, spool, keyd] = places.map(|place| root.join(place));
-    let keys = root.join(KEYS);
+    let bundles = root.join(KEYS);
     let view = View {
-        read_only: &[&routes, &keys],
+        read_only: &[&routes, &bundles],
         calls: [&spool, &keyd],
         dns_port,
     };

@@ -461,6 +461,9 @@ mod tests {
     fn inv_1_a_keys_folder_that_is_not_as_it_must_be_is_a_refusal() {
         let _host = Host::new(HIGH);
         let line = "the folder of the key bundles is not as it must be";
+        // As `Host` makes it, it is taken: the start goes on past it.
+        let taken = start(HIGH, NEEDED, false);
+        assert!(!taken.said.contains(line), "{}", taken.said);
         for (owner, group, mode) in [
             (EDGE_SMTPD, EDGE_SMTPD, 0o710),
             (0, EDGE_SMTPD, 0o710),

@@ -283,7 +283,7 @@ card's own branch and arrives here when that card merges.
 | [T32g](../plan/tasks/T32.md) | the busy timeout of a pooled connection, the failed roll-back, `login` on the reader | `455-t32g` | 328 | merged (328, in train 9); released by the CTO on 2026-12-30 ([status](../plan/status/T32g.md)) |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
-| [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd`, at `RCPT` and before sealing (SCR-004, part b) | none | none | card written, not released: waits for T12c3a (which brings the deadline on a lookup); T27c3 (merged, 295) and T33d (merged, 292) are done |
+| [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd`, at `RCPT` and before sealing (SCR-004, part b) | `516-t33c` | none | built, in review; built on T12c3a (357) |
 | [T33d](../plan/tasks/T33.md) | what a held KeyBundle still says: its expiry, and its version when it has expired (SCR-004, part b) | `416-t33d` | 292 | merged (292) |
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | `178-t34a-admin-table` | 145 | merged (145) |
 | [T34b](../plan/tasks/T34.md) | the handlers of administration | `402-t34b` | 289 | merged (289); T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |

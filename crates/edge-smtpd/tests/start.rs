@@ -33,6 +33,10 @@ mod tests {
         "/run/inkfoldmail/keyd-smtpd",
     ];
 
+    /// The folder of the key bundles, which `edge-spool` owns (card T33c).
+    const KEYS: &str = "/var/lib/inkfoldmail/keys";
+    const EDGE_SPOOL: u32 = 47_105;
+
     /// What `memory::NEEDED` is, in KiB.
     const NEEDED: &str = "-l 65536";
     const HIGH: u16 = 2525;
@@ -135,6 +139,7 @@ mod tests {
                 fs::set_permissions(directory, fs::Permissions::from_mode(0o710)).unwrap();
                 chown(directory, None, Some(EDGE_SMTPD)).unwrap();
             }
+            make_keys_folder();
             host.write("config", &config(TEST_INSTALL, port));
             host.write("owner-key", &bytes(OWNER_KEY));
             host.write("install-id", &install_id(TEST_INSTALL));
@@ -169,6 +174,16 @@ mod tests {
             fs::remove_dir_all(VAR).ok();
             fs::remove_dir_all(RUN).ok();
         }
+    }
+
+    fn make_keys_folder() {
+        fs::create_dir(KEYS).unwrap();
+        set_keys_folder(EDGE_SPOOL, EDGE_SMTPD, 0o710);
+    }
+
+    fn set_keys_folder(owner: u32, group: u32, mode: u32) {
+        chown(KEYS, Some(owner), Some(group)).unwrap();
+        fs::set_permissions(KEYS, fs::Permissions::from_mode(mode)).unwrap();
     }
 
     struct Running(Child);
@@ -438,6 +453,33 @@ mod tests {
             assert_eq!(seen.said, line, "{directory}");
             fs::create_dir(directory).unwrap();
         }
+    }
+
+    /// Card T33c. The folder of the key bundles is looked at before the sandbox, and nothing repairs it.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_1_a_keys_folder_that_is_not_as_it_must_be_is_a_refusal() {
+        let _host = Host::new(HIGH);
+        let line = "the folder of the key bundles is not as it must be";
+        for (owner, group, mode) in [
+            (EDGE_SMTPD, EDGE_SMTPD, 0o710),
+            (0, EDGE_SMTPD, 0o710),
+            (EDGE_SPOOL, EDGE_SPOOL, 0o710),
+            (EDGE_SPOOL, EDGE_SMTPD, 0o750),
+            (EDGE_SPOOL, EDGE_SMTPD, 0o770),
+        ] {
+            set_keys_folder(owner, group, mode);
+            refuses(HIGH, NEEDED, false, line);
+        }
+        fs::remove_dir(KEYS).unwrap();
+        refuses(HIGH, NEEDED, false, line);
+        // A link to a folder that is as it must be.
+        let other = format!("{VAR}/other");
+        fs::create_dir(&other).unwrap();
+        chown(&other, Some(EDGE_SPOOL), Some(EDGE_SMTPD)).unwrap();
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o710)).unwrap();
+        std::os::unix::fs::symlink(&other, KEYS).unwrap();
+        refuses(HIGH, NEEDED, false, line);
     }
 
     #[test]

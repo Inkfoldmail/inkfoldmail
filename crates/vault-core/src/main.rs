@@ -24,6 +24,8 @@ use start::{NAME, Setup};
 )]
 mod conversation;
 mod databases;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T22d4c calls it"))]
+mod devices;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T20d starts what calls it")

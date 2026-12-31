@@ -3,6 +3,7 @@
 
 use std::env;
 use std::fs::DirBuilder;
+use std::io::Seek;
 use std::os::unix::fs::{DirBuilderExt, chown, symlink};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -366,6 +367,62 @@ fn a_stored_one_that_cannot_be_read_refuses_every_new_one() {
         check(&folder);
         assert!(fs::symlink_metadata(folder.file()).unwrap().is_symlink());
     }
+
+    // A folder without the right to search it: `lstat` fails. Not for root.
+    let folder = Folder::new();
+    fs::write(folder.file(), container(says(NOW - 10))).unwrap();
+    fs::set_permissions(&folder.path, Permissions::from_mode(0o600)).unwrap();
+    assert!(
+        fs::symlink_metadata(folder.file()).is_err(),
+        "this test cannot run as root"
+    );
+    folder.take(&newer);
+    let notices = folder.notices();
+    fs::set_permissions(&folder.path, Permissions::from_mode(0o710)).unwrap();
+    assert_eq!(notices, [refused(Why::StoredUnreadable, Some(NOW))]);
+    assert_eq!(folder.stored(), Some(container(says(NOW - 10))));
+}
+
+/// A file that opens and fails in the middle of a read is not none: an older one would get in.
+#[test]
+fn a_read_of_the_stored_one_that_fails_refuses_the_new_one() {
+    let folder = Folder::new();
+    folder.take(&container(says(NOW)));
+    folder.notices();
+    let before = folder.state();
+    let routes = folder.routes(Host {
+        // Some bytes, and then the fault.
+        read: |file, into| {
+            if file.stream_position()? == 0 {
+                file.read(&mut into[..10])
+            } else {
+                Err(ErrorKind::Other.into())
+            }
+        },
+        ..FIXED
+    });
+    routes.take(Zeroizing::new(container(says(NOW - 1))));
+    assert_eq!(folder.state(), before);
+    assert_eq!(
+        folder.notices(),
+        [refused(Why::StoredUnreadable, Some(NOW - 1))]
+    );
+}
+
+#[test]
+fn a_rename_that_fails_keeps_the_old_one_and_is_reported() {
+    let folder = Folder::new();
+    folder.take(&container(says(NOW - 10)));
+    folder.notices();
+    let before = folder.state();
+    let routes = folder.routes(Host {
+        rename: |_, _| Err(ErrorKind::Other.into()),
+        ..FIXED
+    });
+    routes.take(Zeroizing::new(container(says(NOW))));
+    assert_eq!(folder.notices(), [refused(Why::WriteFailed, Some(NOW))]);
+    assert_eq!(folder.state(), before);
+    assert!(!folder.new_file().exists());
 }
 
 // Test 5: the process ends after each step of the replacement.
@@ -402,6 +459,7 @@ const DYING: Host = Host {
         });
         Ok(())
     },
+    ..HOST
 };
 
 /// What [`a_crash_at_any_step_leaves_the_old_or_the_new_one`] starts. In any other run it does nothing.
@@ -594,7 +652,7 @@ fn only_a_folder_as_the_deployment_makes_it_is_right() {
     assert!(!folder_is_right(&folder.path, owner, group + 1));
     for mode in [0o750, 0o700, 0o711, 0o730, 0o2710, 0o1710, 0o4710] {
         fs::set_permissions(&folder.path, Permissions::from_mode(mode)).unwrap();
-        // The system may drop a bit without an error, and then this would test nothing.
+        // The folder has the mode that was asked for, so the refusal below is about that mode.
         assert_eq!(mode_of(&folder.path), mode);
         assert!(!folder_is_right(&folder.path, owner, group), "{mode:o}");
     }
@@ -761,9 +819,8 @@ fn a_thousand_refusals_in_a_minute_are_one_line_and_then_the_count() {
 
 // Test 12.
 
-#[test]
-fn the_largest_directory_of_the_link_is_the_largest_of_the_reader_and_is_taken() {
-    assert_eq!(inkfold_evp::LARGEST_DIRECTORY, BUDGET.bytes);
+/// Of version [`NOW`]: 20 names of 253 bytes and 8,192 rows.
+fn largest() -> Zeroizing<Vec<u8>> {
     let domains: Vec<String> = (b'a'..b'a' + 20)
         .map(|first| {
             let mut name = String::from(char::from(first));
@@ -791,7 +848,13 @@ fn the_largest_directory_of_the_link_is_the_largest_of_the_reader_and_is_taken()
         dir_key: &DIR_KEY,
         install_id: &INSTALL,
     };
-    let largest = write(&contents, &signer()).unwrap();
+    write(&contents, &signer()).unwrap()
+}
+
+#[test]
+fn the_largest_directory_of_the_link_is_the_largest_of_the_reader_and_is_taken() {
+    assert_eq!(inkfold_evp::LARGEST_DIRECTORY, BUDGET.bytes);
+    let largest = largest();
     assert_eq!(largest.len(), BUDGET.bytes);
     let folder = Folder::new();
     folder.take(&largest);
@@ -805,4 +868,15 @@ fn the_largest_directory_of_the_link_is_the_largest_of_the_reader_and_is_taken()
             refused(Why::Older, Some(NOW - 1))
         ]
     );
+}
+
+/// Cut at the largest length it would be that Directory, and `Same`: the longer file would lie there for good.
+#[test]
+fn a_stored_file_that_is_longer_than_any_directory_is_refused_and_not_cut() {
+    let largest = largest();
+    let folder = Folder::new();
+    fs::write(folder.file(), [&largest[..], &[0]].concat()).unwrap();
+    folder.take(&largest);
+    assert_eq!(folder.notices(), [Notice::Taken { version: NOW }]);
+    assert_eq!(folder.stored().as_deref(), Some(&largest[..]));
 }

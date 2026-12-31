@@ -194,7 +194,7 @@ fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
     }
 }
 
-/// Until card T15k checks and stores it. A link that dropped it in silence would hide that nobody does.
+/// The link hands the container on as it came and reads on; the check and the store are the port's (card T15k).
 #[test]
 fn a_directory_reaches_the_port_and_the_link_stays() {
     paused(async {

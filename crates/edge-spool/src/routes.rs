@@ -125,6 +125,10 @@ pub struct Host {
     /// The time since 1970, or none. **Never zero in its place:** with that nothing expires.
     pub clock: fn() -> Option<Duration>,
     pub write: fn(&mut File, &[u8]) -> io::Result<()>,
+    /// One read of the stored file.
+    pub read: fn(&mut File, &mut [u8]) -> io::Result<usize>,
+    /// The new file takes the place of the old one.
+    pub rename: fn(&Path, &Path) -> io::Result<()>,
     /// For the new file and for the folder.
     pub sync: fn(&File) -> io::Result<()>,
 }
@@ -132,6 +136,8 @@ pub struct Host {
 pub const HOST: Host = Host {
     clock: || SystemTime::now().duration_since(UNIX_EPOCH).ok(),
     write: |file, bytes| file.write_all(bytes),
+    read: |file, into| file.read(into),
+    rename: |from, to| fs::rename(from, to),
     sync: File::sync_all,
 };
 
@@ -241,7 +247,7 @@ impl Routes {
         let mut bytes = Zeroizing::new(vec![0; BUDGET.bytes + 1]);
         let mut filled = 0;
         while let Some(room @ [_, ..]) = bytes.get_mut(filled..) {
-            match file.read(room) {
+            match (self.host.read)(&mut file, room) {
                 Ok(0) => break,
                 Ok(read) => filled += read,
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
@@ -263,7 +269,7 @@ impl Routes {
         }
         let renamed = self
             .write_new(&new, container)
-            .and_then(|()| fs::rename(&new, self.folder.join(NAME)));
+            .and_then(|()| (self.host.rename)(&new, &self.folder.join(NAME)));
         if renamed.is_err() {
             fs::remove_file(&new).ok();
             return renamed;

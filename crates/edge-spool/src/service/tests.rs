@@ -1896,3 +1896,76 @@ fn a_folder_of_the_directory_that_is_not_as_it_must_be_ends_the_start() {
     assert!(!place.is_there("s"), "it has listened");
     assert_eq!(fs::metadata(&routes).unwrap().mode() & 0o7777, 0o750);
 }
+
+const TAKEN_PANICS: &str = "T15K_TAKEN_PANICS";
+
+/// Standard error, which panics at the line of a taken Directory. The worker writes it, in its own step.
+struct PanicsAtTaken;
+
+impl Write for PanicsAtTaken {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let line = String::from_utf8_lossy(bytes);
+        assert!(
+            !line.contains("a directory is taken"),
+            "planned by the test"
+        );
+        io::stderr().write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        io::stderr().flush()
+    }
+}
+
+/// What [`a_step_of_the_directory_that_panics_stops_the_spool_and_ends_the_process`] starts.
+#[test]
+fn the_program_whose_directory_step_panics() {
+    let Some(root) = std::env::var_os(TAKEN_PANICS).map(PathBuf::from) else {
+        return;
+    };
+    inkfold_obs::log_to("edge-spool", PanicsAtTaken).unwrap();
+    let socket = || Socket::bind(root.join("s"));
+    finish(run_new(
+        settings(&root),
+        socket,
+        Vault(root.clone()),
+        pending(),
+    ));
+}
+
+#[test]
+fn a_step_of_the_directory_that_panics_stops_the_spool_and_ends_the_process() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let log = place.root.join("log");
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            &*format!("{module}::the_program_whose_directory_step_panics"),
+            "--exact",
+            "--nocapture",
+        ])
+        .env(TAKEN_PANICS, &place.root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut program = Program {
+        place: &place,
+        child,
+        log,
+    };
+    let mut edge = vault.link();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    edge.say(VaultToEdge::Directory(Directory {
+        signed: &container(says(now)),
+    }));
+    assert_eq!(program.end(), Some(1));
+    // The panic has lines of its own, so not `Program::log`.
+    let log = fs::read_to_string(&program.log).unwrap();
+    assert!(log.contains("planned by the test"), "{log}");
+    assert!(log.contains(r#"message="spool stopped""#), "{log}");
+}

@@ -492,6 +492,23 @@ impl<'a> Joining<'a> {
         Self { db, account }
     }
 
+    /// The quota of this account in bytes, which *create* of its database needs (card T37e, OP-6). `None` if there
+    /// is no such account.
+    ///
+    /// # Errors
+    ///
+    /// A failure of `SQLite`.
+    pub fn quota(&self) -> Result<Option<i64>, SystemError> {
+        let found = lock(&self.db.reader)
+            .query_row(
+                "SELECT quota_bytes FROM main.account WHERE uuid=?1",
+                [self.account.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found)
+    }
+
     /// The third write of an enrolment (SCR-070, decision 7): the first device, the account's public key, and the invite
     /// as used by the body with the SHA-256 `body`. `now` is the time at which the request was checked, in seconds
     /// since 1970.

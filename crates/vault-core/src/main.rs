@@ -18,6 +18,8 @@ use inkfold_obs::{log_written_within, refuse};
 
 use start::{NAME, Setup};
 
+#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+mod account_locks;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T20c4 has the socket that calls it")
@@ -32,6 +34,8 @@ mod devices;
 )]
 mod download;
 mod edge_link;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+mod enrol;
 #[cfg(test)]
 mod fakes;
 mod health;

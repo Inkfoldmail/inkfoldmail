@@ -4128,6 +4128,7 @@ dependencies = [
 name = "vault-core"
 version = "0.0.0"
 dependencies = [
+ "ed25519-dalek",
  "hyper",
  "inkfold-authsvc",
  "inkfold-config",
@@ -4135,6 +4136,7 @@ dependencies = [
  "inkfold-ingest",
  "inkfold-jmap",
  "inkfold-obs",
+ "inkfold-signed",
  "inkfold-store",
  "inkfold-tenancy",
  "inkfold-wire",

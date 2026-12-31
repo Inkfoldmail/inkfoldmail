@@ -17,8 +17,9 @@ use inkfold_authsvc::gate::{
 };
 use inkfold_authsvc::tokens::{InvalidToken, Judgment, Origin, Pair, Refreshed, TokenHash};
 use inkfold_evp::{
-    AccessQuestion, AuthRefusal as Code, AuthToCore as A, Budget, CoreToAuth as Q, LoginFinish,
-    LoginStart, PasswordFinish, PasswordStart, RefreshQuestion, Uuid,
+    AccessQuestion, AuthRefusal as Code, AuthToCore as A, Budget, CoreToAuth as Q, Enrol,
+    LoginFinish, LoginStart, PasswordFinish, PasswordStart, Recovery, RefreshQuestion,
+    RegisterStart, Uuid,
 };
 use inkfold_obs::{Counter, MetricRefused, Registry, metric, warn};
 use inkfold_wire::{AccountId, DeviceId};
@@ -29,12 +30,21 @@ use tokio::time::{Instant as Deadline, timeout, timeout_at};
 use zeroize::Zeroizing;
 
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 
 /// SCR-064, decision 4.
 const AT_ONCE_OF_AN_ACCOUNT: usize = 2;
+
+/// What `vault-auth` refuses of a start or an end of a registration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegisterRefusal {
+    /// The account has a record already, or what is to be stored is stored otherwise (code 7).
+    AlreadyStored,
+    Malformed,
+    Wait(u64),
+}
 
 /// There is no default for the socket or the UID.
 pub struct Settings {
@@ -212,6 +222,93 @@ impl Logins {
             | A::LoginAnswer(_)
             | A::PasswordAnswer(_)
             | A::Recovery(_)
+            | A::Wait(_) => None,
+        })
+        .await
+    }
+
+    /// The first half of a registration. `first` is an enrolment, and not a recovery. It follows a proof, so it
+    /// counts for the account.
+    pub async fn register_start(
+        &self,
+        account: AccountId,
+        request: &[u8; 32],
+        first: bool,
+    ) -> Result<Result<[u8; 64], RegisterRefusal>, Failure> {
+        let question = Q::RegisterStart(RegisterStart {
+            account: Uuid(account.0),
+            request: *request,
+            first,
+        });
+        self.ask(Some(account), question, |answer| match answer {
+            A::PasswordAnswer(response) => Some(Ok(flat(&response))),
+            A::Wait(wait) => Some(Err(RegisterRefusal::Wait(u64::from(wait.seconds)))),
+            A::Refused(Code::Malformed) => Some(Err(RegisterRefusal::Malformed)),
+            A::Refused(Code::AlreadyStored) => Some(Err(RegisterRefusal::AlreadyStored)),
+            A::Refused(
+                Code::NotKnown
+                | Code::Spent
+                | Code::Reused
+                | Code::LoginFailed
+                | Code::NotFromLogin
+                | Code::Failed,
+            )
+            | A::Access(_)
+            | A::Device(_)
+            | A::Done
+            | A::Pair(_)
+            | A::LoginAnswer(_)
+            | A::Recovery(_) => None,
+        })
+        .await
+    }
+
+    /// The first write of an enrolment (SCR-070, decision 7). The same content again is done.
+    pub async fn enrol(&self, first: Enrol) -> Result<Result<(), RegisterRefusal>, Failure> {
+        let account = AccountId(first.account.0);
+        self.ask(Some(account), Q::Enrol(first), |answer| match answer {
+            A::Done => Some(Ok(())),
+            A::Refused(Code::Malformed) => Some(Err(RegisterRefusal::Malformed)),
+            A::Refused(Code::AlreadyStored) => Some(Err(RegisterRefusal::AlreadyStored)),
+            A::Refused(
+                Code::NotKnown
+                | Code::Spent
+                | Code::Reused
+                | Code::LoginFailed
+                | Code::NotFromLogin
+                | Code::Failed,
+            )
+            | A::Access(_)
+            | A::Device(_)
+            | A::Pair(_)
+            | A::LoginAnswer(_)
+            | A::PasswordAnswer(_)
+            | A::Recovery(_)
+            | A::Wait(_) => None,
+        })
+        .await
+    }
+
+    /// The account of a recovery key, and its latest recovery. It comes before a proof.
+    pub async fn find_recovery(&self, pubkey: [u8; 32]) -> Result<Option<Recovery>, Failure> {
+        self.ask(None, Q::FindRecovery(pubkey), |answer| match answer {
+            A::Recovery(found) => Some(Some(found)),
+            A::Refused(Code::NotKnown) => Some(None),
+            A::Refused(
+                Code::Spent
+                | Code::Reused
+                | Code::Malformed
+                | Code::LoginFailed
+                | Code::NotFromLogin
+                | Code::AlreadyStored
+                | Code::Failed,
+            )
+            | A::Access(_)
+            | A::Device(_)
+            | A::Done
+            | A::Pair(_)
+            | A::LoginAnswer(_)
+            | A::PasswordAnswer(_)
             | A::Wait(_) => None,
         })
         .await

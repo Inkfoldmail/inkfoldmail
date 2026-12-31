@@ -45,6 +45,12 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn the_most_of_a_page_and_of_a_thread() {
+        assert_eq!(changes::MOST.get(), 4_096);
+        assert_eq!(list::THREAD.get(), 1_024);
+    }
+
     /// A number out of range cannot be stored without SQL, so the conversions are asked here.
     #[test]
     fn a_stored_number_without_a_form_is_our_fault() {

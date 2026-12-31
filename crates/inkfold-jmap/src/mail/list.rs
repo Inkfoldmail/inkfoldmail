@@ -16,7 +16,7 @@ use crate::{Ready, store_failed};
 /// The most ids of one page.
 const PAGE: usize = 256;
 /// The most messages of one thread.
-const THREAD: NonZeroUsize = NonZeroUsize::new(1_024).unwrap();
+pub(super) const THREAD: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1_023);
 
 pub(crate) fn query(args: Arguments) -> Result<Ready, MethodErrorType> {
     let EmailQuery {

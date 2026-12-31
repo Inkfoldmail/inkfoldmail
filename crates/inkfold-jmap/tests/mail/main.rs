@@ -122,23 +122,22 @@ fn inv_11_another_accounts_ids_are_ids_that_nobody_has() {
             "m9".to_owned(),
         ),
         ("Thread/get", r#","ids":["ID"]"#, thread(7), thread(9)),
-        (
-            "Mailbox/changes",
-            r#","sinceState":"ID""#,
-            "s4".to_owned(),
-            "s9".to_owned(),
-        ),
-        (
-            "EncryptedEmail/changes",
-            r#","sinceState":"ID""#,
-            "s2".to_owned(),
-            "s9".to_owned(),
-        ),
     ];
     for (method, more, only_theirs, nobodys) in pairs {
         let one = vault.call(1, method, &more.replace("ID", &only_theirs));
         let none = vault.call(1, method, &more.replace("ID", &nobodys));
         assert_eq!(one, none.replace(&nobodys, &only_theirs), "{method}");
+    }
+    // Both logs have s0 and s1, and the other goes on from there: it would give more ids and a later state.
+    let account = vault::id(1);
+    for (method, first) in [("Mailbox/changes", "m1"), ("EncryptedEmail/changes", "e1")] {
+        for (since, created) in [("s0", format!(r#""{first}""#)), ("s1", String::new())] {
+            let expected = format!(
+                r#"{{"accountId":"{account}","oldState":"{since}","newState":"s1","hasMoreChanges":false,"created":[{created}],"updated":[],"destroyed":[]}}"#
+            );
+            let more = format!(r#","sinceState":"{since}""#);
+            assert_eq!(vault.answer(1, method, &more), expected);
+        }
     }
     // What account 1 lists is its own one message.
     assert!(

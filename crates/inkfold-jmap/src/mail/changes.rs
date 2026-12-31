@@ -12,7 +12,7 @@ use super::{invalid, on_wire, unwritable};
 use crate::{ChangesError, LogRow, LogView, Ready, changes_since, store_failed};
 
 /// The most rows of the log, and so the most ids, of one answer.
-const MOST: NonZeroUsize = NonZeroUsize::new(4_096).unwrap();
+pub(super) const MOST: NonZeroUsize = NonZeroUsize::MIN.saturating_add(4_095);
 
 pub(crate) fn mailbox(args: Arguments) -> Result<Ready, MethodErrorType> {
     changes::<MailboxId>(args, ItemType::Mailbox, Answer::of)

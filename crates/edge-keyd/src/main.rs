@@ -44,6 +44,11 @@ mod frames;
 mod key;
 mod limits;
 #[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing makes keys yet (card T13d2b)")
+)]
+mod make;
+#[cfg_attr(
     not(any(test, target_os = "linux")),
     expect(dead_code, reason = "only Linux can do the steps")
 )]

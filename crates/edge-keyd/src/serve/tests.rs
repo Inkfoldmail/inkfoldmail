@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -37,6 +37,8 @@ pub use link::{link_frame, signs_link};
 
 /// More than any test needs. A test that waits this long has failed.
 const LONG: Duration = Duration::from_secs(10);
+/// A guard for a client's read and write, longer than anything here takes. No test waits for it to pass.
+const CLIENT_WAIT: Duration = Duration::from_secs(60);
 pub const HASH: [u8; 32] = [9; 32];
 /// The scheme of [`P256`].
 pub const SCHEME: u16 = 0x0403;
@@ -222,7 +224,8 @@ pub fn settings(mine: u32) -> Settings {
         edge_out: role(mine + 1),
         // Below, because `as_nobody` takes the number two above.
         edge_spool: role(mine.wrapping_sub(1)),
-        window: LONG,
+        // No window ever ends, however long a test takes.
+        window: Duration::MAX,
         sign_tls_requests: 1_000_000,
         sign_seal_requests: 1_000_000,
         sign_dkim_requests: 1_000_000,
@@ -251,10 +254,60 @@ pub fn runtime() -> tokio::runtime::Runtime {
     builder.enable_all().build().unwrap()
 }
 
-fn new_path() -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let next = NEXT.fetch_add(1, Ordering::SeqCst);
-    std::env::temp_dir().join(format!("keyd-{}-{next}", std::process::id()))
+/// A directory of one daemon or socket alone, removed with what is in it.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        Self::in_base(&std::env::temp_dir(), &NEXT)
+    }
+
+    fn in_base(base: &Path, next: &AtomicUsize) -> Self {
+        loop {
+            let number = next.fetch_add(1, Ordering::SeqCst);
+            let path = base.join(format!("keyd-{}-{number}", std::process::id()));
+            match fs::create_dir(&path) {
+                // A process with the same id was killed and left it.
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                made => {
+                    made.unwrap();
+                    // The callers of `uids` have other UIDs.
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+                    return Self(path);
+                }
+            }
+        }
+    }
+
+    /// One letter: the path of a socket has a limit.
+    fn socket(&self) -> PathBuf {
+        self.0.join("s")
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+#[test]
+fn a_leftover_directory_is_passed_by() {
+    let base = Dir::new();
+    let name = |number| base.0.join(format!("keyd-{}-{number}", std::process::id()));
+    fs::create_dir(name(0)).unwrap();
+    let made = Dir::in_base(&base.0, &AtomicUsize::new(0));
+    assert_eq!(made.0, name(1));
+}
+
+#[test]
+fn a_dropped_directory_is_gone_with_what_is_in_it() {
+    let dir = Dir::new();
+    let path = dir.0.clone();
+    std::os::unix::net::UnixListener::bind(dir.socket()).unwrap();
+    drop(dir);
+    assert!(!path.exists());
 }
 
 /// A daemon on a thread of its own, until the test program ends.
@@ -264,14 +317,8 @@ struct Running {
     mine: u32,
     entries: Arc<Mutex<Vec<Entry>>>,
     kept: Arc<Mutex<Vec<Entry>>>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        for path in [&self.path, &self.other(), &self.of_nobody()] {
-            fs::remove_file(path).ok();
-        }
-    }
+    /// Where the sockets are, if this process made them.
+    _dir: Option<Dir>,
 }
 
 fn no_domains() -> Domains {
@@ -309,7 +356,8 @@ fn start_linked(
     audit: FakeAudit,
     change: impl FnOnce(&mut Settings),
 ) -> Running {
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     let bind = |path: &PathBuf| {
         let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -330,6 +378,7 @@ fn start_linked(
         mine,
         entries,
         kept,
+        _dir: Some(dir),
     };
     let own = daemon.callers.role(mine).unwrap_or(Role::EdgeSmtpd);
     let second = match own {
@@ -369,6 +418,21 @@ fn start(change: impl FnOnce(&mut Settings)) -> Running {
     start_with(IpcFrames, P256.load(7), FakeAudit::default(), change)
 }
 
+#[test]
+fn a_refusal_holds_through_a_wait_shorter_than_the_window() {
+    let running = start(|settings| {
+        settings.window = Duration::from_secs(3600);
+        settings.sign_tls_requests = 1;
+    });
+    let mut client = running.connect();
+    assert!(client.signs());
+    assert_eq!(client.ask(SCHEME, &HASH), OVER_LIMIT);
+    // So that a daemon which makes the window 1,000 times shorter, 3.6 s, is seen. With the whole window the
+    // refusal holds for an hour, so a slow run cannot fail here.
+    thread::sleep(Duration::from_secs(5));
+    assert_eq!(client.ask(SCHEME, &HASH), OVER_LIMIT);
+}
+
 impl Running {
     /// The socket of the other role.
     fn other(&self) -> PathBuf {
@@ -400,8 +464,8 @@ impl Client {
     pub fn connect(path: &Path) -> Self {
         let stream = std::os::unix::net::UnixStream::connect(path).unwrap();
         for set in [
-            stream.set_read_timeout(Some(LONG)),
-            stream.set_write_timeout(Some(LONG)),
+            stream.set_read_timeout(Some(CLIENT_WAIT)),
+            stream.set_write_timeout(Some(CLIENT_WAIT)),
         ] {
             // macOS says this when the daemon has closed already. Then no read and no write waits.
             if let Err(error) = set {

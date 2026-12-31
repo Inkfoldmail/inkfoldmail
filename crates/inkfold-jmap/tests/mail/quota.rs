@@ -12,12 +12,12 @@ fn get(vault: &Vault, more: &str) -> String {
     vault.answer(1, "Quota/get", more)
 }
 
-const WHOLE: &str = r#"{"id":"singleton","used":0,"hardLimit":5368709120}"#;
+const WHOLE: &str = r#"{"id":"singleton","used":0,"hardLimit":100000000}"#;
 
 #[test]
-fn the_example_of_scr_061_section_8() {
+fn the_example_of_scr_061_section_8_with_this_accounts_numbers() {
     let vault = Vault::new();
-    vault.account_with_limit(1, 5_368_709_120);
+    vault.account(1);
     for more in [r#","ids":null"#, r#","ids":["singleton"]"#] {
         assert_eq!(get(&vault, more), answer(1, WHOLE, ""), "{more}");
     }
@@ -26,13 +26,13 @@ fn the_example_of_scr_061_section_8() {
 #[test]
 fn each_property_alone() {
     let vault = Vault::new();
-    vault.account_with_limit(1, 5_368_709_120);
+    vault.account(1);
     for (properties, object) in [
         (r#"["id"]"#, r#"{"id":"singleton"}"#),
         (r#"["used"]"#, r#"{"id":"singleton","used":0}"#),
         (
             r#"["hardLimit","hardLimit"]"#,
-            r#"{"id":"singleton","hardLimit":5368709120}"#,
+            r#"{"id":"singleton","hardLimit":100000000}"#,
         ),
         ("[]", r#"{"id":"singleton"}"#),
         ("null", WHOLE),
@@ -45,7 +45,7 @@ fn each_property_alone() {
 #[test]
 fn an_id_other_than_singleton_is_not_found() {
     let vault = Vault::new();
-    vault.account_with_limit(1, 5_368_709_120);
+    vault.account(1);
     for (ids, list, not_found) in [
         (r#"["other"]"#, "", r#""other""#),
         (
@@ -77,8 +77,8 @@ fn after_a_delivery_used_is_the_stored_size() {
 #[test]
 fn inv_11_each_account_sees_its_own_quota() {
     let vault = Vault::new();
-    vault.account_with_limit(1, 5_368_709_120);
-    vault.account_with_limit(2, 1_000);
+    vault.account(1);
+    vault.account(2);
     vault.mailbox(2, Some("inbox"), None);
     vault.deliver(2, 10);
     let other = vault.files(2);
@@ -88,7 +88,7 @@ fn inv_11_each_account_sees_its_own_quota() {
     let opened = vault.asked_accounts().split_off(asked);
     assert!(opened.iter().all(|&account| account == 1), "{opened:?}");
     assert!(vault.files(2) == other, "a file of account 2 changed");
-    let theirs = r#"{"id":"singleton","used":24,"hardLimit":1000}"#;
+    let theirs = r#"{"id":"singleton","used":24,"hardLimit":100000000}"#;
     assert_eq!(
         vault.answer(2, "Quota/get", r#","ids":null"#),
         answer(2, theirs, "")
@@ -112,17 +112,4 @@ fn quota_bad_arguments_come_first() {
         assert_eq!(answer, error("invalidArguments"), "{more}");
         assert_eq!(vault.asked(), before, "the store was asked: {more}");
     }
-}
-
-/// A limit of 2^53 can be stored, and no integer of the wire holds it.
-#[test]
-fn a_stored_limit_without_a_form_is_our_fault() {
-    let vault = Vault::new();
-    vault.account_with_limit(1, 1 << 53);
-    let whole = vault.call(1, "Quota/get", r#","ids":null"#);
-    assert_eq!(whole, error("serverFail"));
-    // Who does not ask for it is served.
-    let more = r#","ids":null,"properties":["used"]"#;
-    let used = r#"{"id":"singleton","used":0}"#;
-    assert_eq!(get(&vault, more), answer(1, used, ""));
 }

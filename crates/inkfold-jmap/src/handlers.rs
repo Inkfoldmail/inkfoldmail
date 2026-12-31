@@ -5,7 +5,7 @@
 use inkfold_store::{AccountHandle, StoreError};
 use inkfold_wire::{Answer, Arguments, MethodErrorType};
 
-use crate::{Method, keys, mail};
+use crate::{Method, mail};
 
 #[cfg(test)]
 mod tests;
@@ -24,7 +24,7 @@ pub static HANDLERS: &[(Method, Handler)] = &[
     (Method::EncryptedEmailChanges, |a| mail::changes::email(a)),
     (Method::EncryptedEmailQuery, mail::list::query),
     (Method::ThreadGet, mail::list::threads),
-    (Method::QuotaGet, keys::get),
+    (Method::QuotaGet, crate::keys::get),
 ];
 
 /// What the client hears when the store fails (SCR-060, decision 3).

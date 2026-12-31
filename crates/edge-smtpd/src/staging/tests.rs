@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 use inkfold_evp::{Stage, Staged as Back};
 use tokio::net::UnixListener;
-use tokio::task::yield_now;
 use tokio::time::sleep;
 
 use super::*;
@@ -128,15 +127,17 @@ impl Spool0 {
     }
 
     async fn all_closed(&self) {
-        loop {
+        // A sleep, so that the paused clock moves on; a bound, so that this fails and does not hang.
+        for _ in 0..1000 {
             {
                 let had = self.had();
                 if had.connections > 0 && had.closed == had.connections {
                     return;
                 }
             }
-            yield_now().await;
+            sleep(Duration::from_millis(1)).await;
         }
+        panic!("a connection was not closed");
     }
 
     async fn stage<'a>(
@@ -220,7 +221,12 @@ pub(crate) async fn read_all(staged: &mut Staged<'_>, room: usize) -> (Vec<u8>, 
     let mut text = Vec::new();
     loop {
         match staged.read_back(&mut out).await {
-            Ok(Some(count)) => text.extend_from_slice(&out[..count]),
+            Ok(Some(count)) => {
+                text.extend_from_slice(&out[..count]);
+                // A bound, so that a read that does not end fails and does not hang.
+                let in_bounds = text.len() as u64 <= staged.length();
+                assert!(in_bounds && (count > 0 || room == 0), "no end");
+            }
             Ok(None) => return (text, None),
             Err(why) => return (text, Some(why)),
         }
@@ -242,7 +248,10 @@ fn budgets() -> Budgets {
 }
 
 fn held(budgets: &Budgets) -> u64 {
-    budgets.state().held.values().sum()
+    let state = budgets.state();
+    // A network that holds nothing is not kept (INV-5).
+    assert!(state.held.values().all(|bytes| *bytes > 0));
+    state.held.values().sum()
 }
 
 fn contains(bytes: &[u8], part: &[u8]) -> bool {
@@ -622,6 +631,45 @@ fn an_answer_that_is_wrong_is_a_failure() {
             assert_eq!(budgets.state().spool, 0);
         });
     }
+    // Before `ReadBack` is sent: the file itself is a wrong answer, and `Refused` 1 is still no room.
+    for (name, early, expected) in [
+        ("the whole file", usize::MAX, NotStaged::Failed),
+        ("the first bytes of it", 3, NotStaged::Failed),
+        ("a whole `Refused`", usize::MAX, NotStaged::NoRoom),
+        ("the first bytes of a `Refused`", 3, NotStaged::NoRoom),
+    ] {
+        paused(async {
+            let place = Place::new();
+            let listener = UnixListener::bind(place.path()).unwrap();
+            let path = place.path();
+            let budgets = budgets();
+            let before = async {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                // A `Stage` of 132 bytes with its header of 7.
+                let mut sent = [0; 139];
+                stream.read_exact(&mut sent).await.unwrap();
+                let answer = if expected == NotStaged::NoRoom {
+                    NO_ROOM.to_vec()
+                } else {
+                    staged_frames(&sent[7..])
+                };
+                let (first, rest) = answer.split_at(early.min(answer.len()));
+                stream.write_all(first).await.unwrap();
+                (stream, rest.to_vec())
+            };
+            let ((mut stream, rest), staged) =
+                tokio::join!(before, stage(place.spool(&path), &budgets, &short));
+            let mut staged = staged.unwrap();
+            let after = async {
+                stream.read_exact(&mut [0; 5]).await.unwrap();
+                stream.write_all(&rest).await.unwrap();
+            };
+            let ((), result) = tokio::join!(after, read_all(&mut staged, 1000));
+            assert_eq!(result, (Vec::new(), Some(expected)), "{name}");
+            let counted = u64::from(expected == NotStaged::NoRoom);
+            assert_eq!(budgets.state().spool, counted, "{name}");
+        });
+    }
     // `Refused` 1 in place of a `Staged` is no room.
     paused(async {
         let budgets = budgets();
@@ -787,7 +835,9 @@ fn an_exact_buffer_ends_in_none() {
             let mut out = vec![0; usize::try_from(staged.length()).unwrap()];
             let mut at = 0;
             while at < out.len() {
-                at += staged.read_back(&mut out[at..]).await.unwrap().unwrap();
+                let count = staged.read_back(&mut out[at..]).await.unwrap().unwrap();
+                assert!(count > 0, "no end");
+                at += count;
             }
             assert_eq!(staged.read_back(&mut out[at..]).await, Ok(None), "{length}");
             assert_eq!(out, text);
@@ -822,5 +872,135 @@ fn an_answer_may_take_the_callers_time() {
         })
         .await;
         assert_eq!(result, Ok((text.clone(), None)));
+    });
+}
+
+/// Fault 6 of the review: what the watch of a `Stage` has read is part of the answer.
+#[test]
+fn a_refused_that_begins_while_a_stage_is_sent_is_no_room() {
+    paused(async {
+        let budgets = budgets();
+        let text = message(LONG);
+        let staged = staged_length(LONG);
+        let headers = staged / CHUNK * stage_header(CHUNK).1 + stage_header(staged % CHUNK).1;
+        let (_stream, result) = against(&budgets, &text, |mut stream| async move {
+            stream.read_exact(&mut [0; 100]).await.unwrap();
+            stream.write_all(&NO_ROOM[..3]).await.unwrap();
+            // The session is in a write that waits for us, and reads them.
+            sleep(Duration::from_secs(1)).await;
+            let mut rest = vec![0; staged + headers - 100];
+            stream.read_exact(&mut rest).await.unwrap();
+            stream.write_all(&NO_ROOM[3..]).await.unwrap();
+            stream
+        })
+        .await;
+        assert_eq!(result, Ok((Vec::new(), Some(NotStaged::NoRoom))));
+        assert_eq!(budgets.state().spool, 1);
+    });
+}
+
+/// Faults 1 and 2: the buffer of ciphertext is reserved, and the writer is fed a chunk at a time.
+#[test]
+fn the_waiting_ciphertext_never_grows() {
+    paused(async {
+        let spool = Spool0::honest();
+        let budgets = budgets();
+        let path = spool.place.path();
+        let mut staging =
+            Staging::new(spool.place.spool(&path), &budgets, PEER, DEADLINES).unwrap();
+        staging.piece(&message(3 * CHUNK)).await.unwrap();
+        let Ok(live) = &staging.live else {
+            panic!("staging ended");
+        };
+        assert_eq!(live.waiting.capacity(), WAITING);
+    });
+}
+
+/// Fault 4: R2, rule 7, in both directions.
+#[test]
+fn a_frame_that_has_begun_has_thirty_seconds() {
+    let thirty = Duration::from_secs(30);
+    paused(async {
+        let budgets = budgets();
+        let began = Instant::now();
+        let (_stream, result) = against(&budgets, &message(100), |mut stream| async move {
+            stream.read_exact(&mut [0; 144]).await.unwrap();
+            stream.write_all(&[0, 0, 0, 9, 0xa2]).await.unwrap();
+            stream
+        })
+        .await;
+        assert_eq!(result, Ok((Vec::new(), Some(NotStaged::Failed))));
+        assert_eq!(began.elapsed(), thirty);
+    });
+    paused(async {
+        let (mut out, _unread) = tokio::io::duplex(8);
+        let began = Instant::now();
+        let sent = write_frame(&mut out, &[0; 4], &[0; 100], DEADLINES.room).await;
+        assert!(matches!(sent, Err(Unsent::Late)));
+        assert_eq!(began.elapsed(), thirty);
+    });
+}
+
+/// Fault 8: the wait until the first byte of a frame is taken is the caller's.
+#[test]
+fn a_frame_of_which_no_byte_is_taken_is_late() {
+    paused(async {
+        let (mut out, _unread) = tokio::io::duplex(1);
+        out.write_all(&[0]).await.unwrap();
+        let began = Instant::now();
+        let sent = write_frame(&mut out, &[0; 4], &[0; 100], DEADLINES.room).await;
+        assert!(matches!(sent, Err(Unsent::Late)));
+        assert_eq!(began.elapsed(), DEADLINES.room);
+    });
+}
+
+/// Fault 5: a `Staged` that is shorter than the rest of the file fails at once.
+#[test]
+fn a_short_answer_fails_at_once() {
+    paused(async {
+        let budgets = budgets();
+        let began = Instant::now();
+        let (_stream, result) = against(&budgets, &message(100), |mut stream| async move {
+            stream.read_exact(&mut [0; 144]).await.unwrap();
+            stream.write_all(&staged_frames(&[0; 131])).await.unwrap();
+            stream
+        })
+        .await;
+        assert_eq!(result, Ok((Vec::new(), Some(NotStaged::Failed))));
+        assert_eq!(began.elapsed(), Duration::ZERO);
+    });
+}
+
+/// Fault 7: a write that the spool closed still waits for the answer that says why.
+// Linux only: there a stand-in that shuts down its reading end makes the next write fail.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_answer_after_a_closed_write_is_waited_for() {
+    paused(async {
+        let place = Place::new();
+        let listener = UnixListener::bind(place.path()).unwrap();
+        let path = place.path();
+        let budgets = budgets();
+        let mut staging = Staging::new(place.spool(&path), &budgets, PEER, DEADLINES).unwrap();
+        // One frame is taken whole, and then nothing more: the next write finds the connection closed, with no
+        // answer there yet.
+        let closing = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.read_exact(&mut vec![0; CHUNK + 8]).await.unwrap();
+            let stream = stream.into_std().unwrap();
+            stream.shutdown(std::net::Shutdown::Read).unwrap();
+            UnixStream::from_std(stream).unwrap()
+        };
+        let chunk = message(CHUNK);
+        let (mut stream, first) = tokio::join!(closing, staging.piece(&chunk));
+        first.unwrap();
+        let answer = async {
+            sleep(Duration::from_secs(1)).await;
+            // The session may be gone, if it did not wait.
+            stream.write_all(&NO_ROOM).await.ok();
+        };
+        let ((), second) = tokio::join!(answer, staging.piece(&chunk));
+        assert_eq!(second, Err(NotStaged::NoRoom));
+        assert_eq!(budgets.state().spool, 1);
     });
 }

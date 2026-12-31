@@ -6,7 +6,10 @@
 
 use std::collections::HashMap;
 use std::future::{Future, poll_fn};
+use std::io::Read;
 use std::net::IpAddr;
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream as StdStream;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -224,6 +227,13 @@ impl Connection<'_> {
             .write(&mut frame)
             .map_err(|_| NotStaged::Failed)?;
         if let Some(stream) = self.stream.as_mut() {
+            // What is here now came before `ReadBack`: `staged` takes none of it for a `Staged`. The system is asked,
+            // because tokio hears of bytes only when the runtime has looked (as in `handover.rs`).
+            let twin = stream.as_fd().try_clone_to_owned();
+            let mut twin = StdStream::from(twin.map_err(|_| NotStaged::Failed)?);
+            let into = self.answer.get_mut(self.have..).unwrap_or_default();
+            // Nothing there, or an error that the next read meets again.
+            self.have += twin.read(into).unwrap_or(0);
             let _the_answer_tells = write_frame(stream, &frame, &[], self.deadlines.room).await;
         }
         Ok(())
@@ -233,6 +243,7 @@ impl Connection<'_> {
     async fn staged<'f>(&mut self, frame: &'f mut [u8]) -> Result<&'f [u8], NotStaged> {
         // What came of a `Refused` while we were sending begins this answer.
         let mut have = std::mem::take(&mut self.have);
+        let early = have > 0;
         if let Some(start) = frame.get_mut(..have) {
             start.copy_from_slice(self.answer.get(..have).unwrap_or_default());
         }
@@ -251,7 +262,7 @@ impl Connection<'_> {
             return Err(NotStaged::Failed);
         }
         match decode(frame.get(..have).unwrap_or_default()) {
-            Some(SpoolToStaging::Staged(staged)) => Ok(staged.bytes),
+            Some(SpoolToStaging::Staged(staged)) if !early => Ok(staged.bytes),
             said => Err(self.why(said)),
         }
     }

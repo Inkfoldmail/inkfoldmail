@@ -12,7 +12,7 @@ mod reader;
 #[cfg(test)]
 mod testing;
 
-pub use fields::{Access, Client, Dkim, Edge, HostName, Link, Public, Vault};
+pub use fields::{Access, Client, Dkim, Edge, HostName, Link, Pin, Public, Vault};
 pub use files::{Program, installed};
 #[cfg(feature = "fuzzing")]
 pub use load::parse_unsigned;

@@ -24,7 +24,16 @@ use tokio::time::sleep;
 /// Where a test holds back what the vault writes, so that a commit has no `Ack` yet.
 #[cfg(test)]
 pub mod seam {
+    #[cfg(feature = "test-install")]
+    use std::io;
+    #[cfg(feature = "test-install")]
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    #[cfg(feature = "test-install")]
+    use std::task::{Context, Poll};
+
+    #[cfg(feature = "test-install")]
+    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
     static HELD: AtomicBool = AtomicBool::new(false);
 
@@ -32,9 +41,44 @@ pub mod seam {
         HELD.store(true, SeqCst);
     }
 
+    /// A stream whose writes wait for ever once [`hold_writes`] was called.
     #[cfg(feature = "test-install")]
-    pub fn writes_are_held() -> bool {
-        HELD.load(SeqCst)
+    pub struct Holding<S>(pub S);
+
+    #[cfg(feature = "test-install")]
+    impl<S: AsyncRead + Unpin> AsyncRead for Holding<S> {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            context: &mut Context<'_>,
+            buffer: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_read(context, buffer)
+        }
+    }
+
+    #[cfg(feature = "test-install")]
+    impl<S: AsyncWrite + Unpin> AsyncWrite for Holding<S> {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            context: &mut Context<'_>,
+            bytes: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            if HELD.load(SeqCst) {
+                return Poll::Pending;
+            }
+            Pin::new(&mut self.0).poll_write(context, bytes)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_flush(context)
+        }
+
+        fn poll_shutdown(
+            mut self: Pin<&mut Self>,
+            context: &mut Context<'_>,
+        ) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_shutdown(context)
+        }
     }
 }
 #[cfg(feature = "test-install")]

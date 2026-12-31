@@ -12,6 +12,16 @@ tokio = { version = "1.55.1", default-features = false, features = ["io-util", "
 # `time` for the clock of the limits, `thread` to give up the capability. macOS has neither.
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.6", default-features = false, features = ["thread", "time"] }
+# Card T28f (SCR-075, decision 2): the sandbox.
+landlock = { version = "0.4.8", default-features = false }
+libc = { version = "0.2.192", default-features = false }
+seccompiler = { version = "0.5.0", default-features = false }
+
+# Card T28f: the tests of the sandbox that need a process with one thread. The harness of the others has two.
+[[test]]
+name = "one_thread"
+path = "src/one_thread.rs"
+harness = false
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

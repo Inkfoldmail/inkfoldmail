@@ -140,7 +140,7 @@ impl Dir {
 
     fn spool(&self) -> PathBuf {
         let spool = self.0.join("spool");
-        for directory in ["", "tmp", "ready"] {
+        for directory in ["", "tmp", "ready", "staging"] {
             fs::create_dir_all(spool.join(directory)).unwrap();
         }
         spool
@@ -869,6 +869,7 @@ fn a_daemon_that_never_answers_holds_up_the_listener_for_s_and_no_longer() {
             message: GUARD,
             answer: GUARD,
             close: GUARD,
+            between: GUARD,
         },
         slow_call: GUARD,
     };

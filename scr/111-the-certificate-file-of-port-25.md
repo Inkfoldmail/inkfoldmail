@@ -1,16 +1,16 @@
 # SCR-111: The certificate file of port 25
 
 - Status: **proposed**, 2026-12-30. Nothing here is in force. The CTO answered yes to all six sentences as recommended on
-  2026-12-30; accepting the request is a later step, with the check that `CLAUDE.md` asks for a protected part. Not reviewed by
-  a cryptographer
+  2026-12-30, and later that day changed sentence 5: without a certificate the edge takes no incoming mail. Accepting the
+  request is a later step, with the check that `CLAUDE.md` asks for a protected part. Not reviewed by a cryptographer
 - Date: 2026-12-30
 - Author: agent for the CTO (Sonnet 5.6)
-- Spec sections changed: B5.1 (when `STARTTLS` is offered)
-- Protected parts touched (B0.9): "the SMTP state machine, extensions and smuggling rules": one extension is left out of the
-  `EHLO` reply in one state (sentence 5)
+- Spec sections changed: B5.1 (when port 25 is listened on)
+- Protected parts touched (B0.9): "the SMTP state machine, extensions and smuggling rules": no reply and no extension
+  changes; sentence 5 says when the edge does not listen
 - Human review needed: none beyond the CTO
 - Sources: SCR-029 (rows 3, 14, 15; rule 14), SCR-033 (the two certificates outside the signed file), SCR-051 (section 7),
-  SCR-058, T13 (D-5), cards T12c2a and T12c2b in `plan/tasks/T12.md`
+  SCR-058, SCR-074 (which build is a test install), T13 (D-5), cards T12c2a and T12c2b in `plan/tasks/T12.md`
 
 ## Summary
 
@@ -29,29 +29,35 @@ card T12c2b.
    Looked at again with the request for the certificate (T13, D-5), because whoever renews it must be able to write it.
 4. "It is read once, at start, before the sandbox. A new chain takes effect at the next start; the writer replaces the file by
    rename."
-5. "If the file is missing or refused, the process starts and takes mail without TLS. It writes one warning with a reason from a
-   closed list. `STARTTLS` is neither offered in the `EHLO` reply nor accepted (`454 4.7.0`)."
+5. "`edge-smtpd` does not start without a chain. If the file is missing or refused, it writes one constant line with a reason
+   from a closed list and ends with its failure code, and port 25 is never listened on."
 6. "Neither the dates nor the names nor the match with the daemon's key are checked here; `doctor` sees them by a handshake."
 
 ### Sentence 5, in full
 
 - **Now** (SCR-029, row 3 and rule 14): the `EHLO` reply before TLS has `STARTTLS`. A state without a certificate is not named.
-- **Proposed:** in that state the reply has no `STARTTLS`, and the command gets row 14. A daemon that is down is another state:
-  there is a certificate, `STARTTLS` stays in the reply and gets `454` for that session.
-- **Why start at all.** Port 25 takes mail in the clear from a sender that does not ask for TLS, with or without this request.
-  Refusing to start would stop all incoming mail, the mail that was going to arrive in the clear included, because of a file
-  that a renewal job writes. A sender retries for some days and then gives the mail back to its author (*recalled*).
-- **Why not offer it and answer `454`.** It tells every sender that TLS is there when it is not, and lasts until a restart. Some
-  senders would put the mail off instead of sending it (*recalled*).
+- **Proposed:** the state does not exist. The process ends at its start, so no reply is added and no row of SCR-029 changes. A
+  daemon that is down is another state: there is a certificate, `STARTTLS` stays in the reply and gets `454` for that session.
+- **Until card T12c2b is merged:** a test-install build may start with an empty chain, and `STARTTLS` then gets `454 4.7.0`
+  (card T12c5b1, test 5). The allowance ends with T12c2b, so that test and the swaks case for an empty chain are read again
+  there.
+- **Why not start.** Ruled by the CTO on 2026-12-30: an edge that has no certificate takes no incoming mail. A sender queues
+  the message and retries, for at least 4 to 5 days as a rule (RFC 5321, 4.5.4.1). The file is read at each start and the
+  container is restarted always (card T45), so a repaired file takes effect by itself.
+- **Why not start and answer `421`.** The process reads the file once. It would go on answering `421` after the file was
+  repaired, until somebody restarted it, and it needs a new row in a protected part.
+- **Why not start and refuse at `MAIL`.** `STARTTLS` cannot be offered without a chain, so the effect is a closed port with
+  more steps, and RFC 3207 forbids a public server to require `STARTTLS`.
 - **Why not a self-signed certificate.** `edge-keyd` has the key, the chain is public, and a self-made chain would need a new
   maker in this process. A sender that checks names refuses it all the same.
-- **What it costs.** While the file is missing or bad, mail arrives in the clear and anyone on the way can read it. A sender
-  that requires TLS (`REQUIRETLS`, an enforced MTA-STS policy, DANE) does not deliver it, which is the right outcome for that
-  sender. An attacker who can remove the file downgrades port 25; he already needs root on the edge.
-- **So that nobody misses it:** the warning at start, and `doctor` (T44) reports a port 25 without `STARTTLS` as a failure
-  before real mail.
-- **Invariants and tests:** none of INV-1 to INV-16 changes; incoming SMTP may be in the clear by the protocol. Tests are in
-  card T12c2b: each way to a bad file gives a start, no `STARTTLS` in the reply, `454` for the command, one warning.
+- **What it costs.** While the file is missing or bad, the edge takes no mail at all, mail for `postmaster` and senders that
+  would not use TLS included. A bad file is noticed at the next start, not when it is written. A sender that gives up returns
+  the message to its author. An attacker who can remove the file and restart the process stops incoming mail; he already needs
+  root on the edge.
+- **So that nobody misses it:** the line at each start and the unit that does not stay up. Owed to `doctor` (T44d4e, not
+  built): "Certificate of port 25" fails without the file.
+- **Invariants and tests:** none of INV-1 to INV-16 changes. Tests are in card T12c2b: each way to a bad file gives no
+  listener, a failure code and one line.
 
 ## What this does not change
 
@@ -59,7 +65,9 @@ The signed configuration; the frames of SCR-051; row 14 for a daemon that cannot
 
 ## Effects elsewhere
 
-Card T12c2b builds it. T13, D-5, writes the file. T45 holds the directory in a volume. T44's `doctor` does the handshake.
+Card T12c2b builds it. T13, D-5, writes the file, and has to have written it before the first start of an install. T45 holds
+the directory in a volume. Owed to T44d4e: `doctor` reads the file for its certificate line; a handshake needs a running port,
+so it says nothing without a file.
 
 ## Open questions
 

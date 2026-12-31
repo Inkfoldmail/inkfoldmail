@@ -1,6 +1,7 @@
 # SCR-104: The login records leave `/data`
 
 - Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, after reading the text whole and after an independent Fable 5.2 check and its delta check (pull request 226). For building with disposable test keys only. Not reviewed by a human cryptographer. Nothing is built; as a condition before real mail it is met only when the cards of change 6 are merged with it.
+- **Amended on 2026-12-30, accepted by the CTO under the CEO's delegation:** the CTO's reading: in test 5, "`doctor --before-start` fails while the mark is there", the mark is `restoring`. `closing` fails nothing: each process removes it at its next start (SCR-078, decision 3).
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.1 (rows `vault-core` and `vault-auth`, one sentence under the table), B5.5 (the layout), B4 (the feature `test-install`, as SCR-102 words it)

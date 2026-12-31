@@ -184,7 +184,7 @@ The rows of the TLS table, the retry schedule, the queue (SCR-005), the dialogue
 
 - `plan/tasks/T23.md`: cards T23b2 to T23b4 follow this request. T23b1 does not depend on it.
 - `plan/tasks/T15.md`: test 16 of T15g3b, ruling L-7, test 7 of T15b1, and `tls12` in the "Forbidden" lists of T15b1, T15b3 and T15g3b. Pull request 255 releases T15g3b with test 16 as "neither `tls12` nor `logging`"; changing that test later needs a ruling of its own.
-- `plan/tasks/T24.md`: T24f passes the waits, and brings the sandbox row of decision 1.
+- `plan/tasks/T24.md`: T24f2 passes the waits, and brings the sandbox row of decision 1.
 - `deny.toml`, `supply-chain/`: the crate lines of the HTTP client (G3).
 - `docs/`: the operator's firewall rule, with the runbook of the edge.
 - SCR-041 stays right for the day DANE comes.

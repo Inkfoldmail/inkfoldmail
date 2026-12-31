@@ -254,3 +254,36 @@ fn only_the_state_of_the_account_asked_for_is_read() {
     damage(&db, "UPDATE account SET state='gone' WHERE login='anna'");
     assert_eq!(db.account_state(BEN), Ok(Some(AccountState::Suspended)));
 }
+
+#[test]
+fn a_null_state_and_a_failure_of_sqlite_are_errors() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    damage(
+        &db,
+        "DROP TABLE account; CREATE TABLE account(uuid, login, state); \
+         INSERT INTO account VALUES(x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'anna', NULL);",
+    );
+    assert_eq!(db.account_state(ANNA), Err(SystemError::DamagedRow));
+    damage(&db, "DROP TABLE account; CREATE TABLE account(uuid, login)");
+    assert!(matches!(
+        db.account_state(ANNA),
+        Err(SystemError::Database(_))
+    ));
+}
+
+#[test]
+fn a_state_is_read_while_the_writer_is_taken() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let writer = lock(&db.writer);
+    let (send, receive) = mpsc::channel();
+    let found = std::thread::scope(|scope| {
+        scope.spawn(|| send.send(db.account_state(ANNA)));
+        let found = receive.recv_timeout(Duration::from_secs(10));
+        // Before the scope ends, so that a call that waits for the writer fails the test and does not hang it.
+        drop(writer);
+        found
+    });
+    assert_eq!(found, Ok(Ok(Some(AccountState::Active))));
+}

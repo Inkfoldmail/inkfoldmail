@@ -1,5 +1,5 @@
-//! Reads by account id, for code that acts for no device: every id and one login (card T32e), and one state
-//! (card T25c0b).
+//! Three reads that `vault-core` alone needs: every account's id and the login of one (card T32e), and the state of
+//! one (card T25c0b).
 
 use rusqlite::OptionalExtension;
 use rusqlite::types::ValueRef;

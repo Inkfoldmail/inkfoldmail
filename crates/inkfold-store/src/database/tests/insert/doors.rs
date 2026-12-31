@@ -1291,15 +1291,61 @@ fn inv_11_mail_of_another_account_is_not_there() {
         };
         let (ok, not_found) = (Ok(()), Err(EmailRefused::NotFound));
         let will_destroy = Err(EmailRefused::WillDestroy);
-        let forbidden = Err(EmailRefused::Forbidden);
-        assert_eq!(set(&bob), (vec![will_destroy, ok], vec![forbidden]));
-        assert_eq!(read(&bob), (2, Some(1), 1, 1));
+        assert_eq!(set(&bob), (vec![will_destroy, ok], vec![ok]));
+        assert_eq!(read(&bob), (1, Some(1), 1, 1));
         let before = everything(&data, BOB);
         let alice = doors.own(ALICE);
         let bad = Err(EmailRefused::BadMailboxes);
         assert_eq!(set(&alice), (vec![not_found, bad], vec![not_found]));
         assert_eq!(read(&alice), (1, Some(0), 0, 0));
         assert!(before == everything(&data, BOB), "another account changed");
+    });
+}
+
+#[test]
+fn inv_11_destroy_of_another_accounts_id_is_not_found() {
+    on_both(|_, source| {
+        let (data, doors, next) = three(source);
+        // Both have message 1, with a blob of the same name. Only Bob has message 2.
+        assert_eq!(deliver(&doors, &next, BOB, 2), Inserted::Committed);
+        let before = everything(&data, BOB);
+        let alice = doors.own(ALICE);
+        let set = EmailSet {
+            if_in_state: None,
+            update: &[],
+            destroy: &[2, 1],
+        };
+        let done = alice.set_emails(&set, |done| Some(done.destroyed.clone()));
+        let destroyed = vec![Err(EmailRefused::NotFound), Ok(())];
+        assert_eq!(done, Ok(Some(destroyed)));
+        assert_eq!(read(&alice, 1), Err(StoreError::NoSuchMessage));
+        assert!(before == everything(&data, BOB), "another account changed");
+        let bobs = read(&doors.own(BOB), 1);
+        assert_eq!(bobs, Ok(body(BOB, 1)));
+    });
+}
+
+#[test]
+fn a_download_that_is_open_reads_to_its_end() {
+    on_both(|_, source| {
+        let (_data, doors, _) = three(source);
+        let alice = doors.own(ALICE);
+        let (length, mut download) = alice.blob(BlobId([1; 16])).ok().unwrap();
+        let mut first = [0];
+        download.read_exact(&mut first).unwrap();
+        let set = EmailSet {
+            if_in_state: None,
+            update: &[],
+            destroy: &[1],
+        };
+        let done = alice.set_emails(&set, |done| Some(done.destroyed.clone()));
+        assert_eq!(done, Ok(Some(vec![Ok(())])));
+        let gone = alice.blob(BlobId([1; 16])).err();
+        assert_eq!(gone, Some(StoreError::NoSuchBlob));
+        let mut bytes = first.to_vec();
+        download.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, body(ALICE, 1));
+        assert_eq!(length, bytes.len() as u64);
     });
 }
 

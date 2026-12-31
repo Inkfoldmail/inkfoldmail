@@ -147,7 +147,7 @@ card's own branch and arrives here when that card merges.
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` | none | none | cut to the end: T16c1 to T16c6, and T26c1 for the push handles. T16c3 is written and not released; mail that a client sealed has no contract (T16, C6-1) |
 | [T16c1](../plan/tasks/T16.md) | mailboxes, and how a `/set` runs in the store | `286-t16c1` | 210 | merged (210) |
 | [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | `302-t16c2` | 219 | merged (219) ([status](../plan/status/T16c2.md)) |
-| [T16c3](../plan/tasks/T16.md) | destroying mail | none | none | written, not released; waits for the CTO's read and SCR-006's part on shredding (pull request 291 is merged); test installs only until the CEO approves real mail |
+| [T16c3](../plan/tasks/T16.md) | destroying mail | `495-t16c3` | 363 | in review (pull request 363) ([status](../plan/status/T16c3.md)); built on the working reading of SCR-006's part on shredding, whose acceptance is owed before the merge; test installs only until the CEO approves real mail |
 | [T16c4](../plan/tasks/T16.md) | keys, devices and alias labels | `338-t16c4` | 238 | merged (238) |
 | [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | `153-t17b1-reader` | 142 | merged (142) |
 | [T17b2](../plan/tasks/T17.md) | one record in work: the check, the body, the places | `173-t17b2-record` | 148 | merged (148) |

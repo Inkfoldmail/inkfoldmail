@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
 
+use super::limit::give_back;
 use super::mailbox::{exists, is_mailbox};
 use super::read::{ItemType, MAILBOXES, all, begin, rows, stored};
 use super::set::{Edit, Op, SetDone, last_change};
@@ -99,12 +100,25 @@ pub struct EmailPatch<'a> {
 /// Left to the caller:
 /// - which keywords are allowed, five by SCR-061, section 3. The store does not bound how many a message collects
 ///   over several calls;
-/// - that an id stands once in `update` and once in `destroy`. A second one is done, or refused, and answered again.
+/// - that an id stands once in `update` and once in `destroy`. A second one in `update` is done, or refused, and
+///   answered again; a second one in `destroy` is [`EmailRefused::NotFound`], because the first destroyed it.
 pub struct EmailSet<'a> {
     /// The call is refused if the account is in another state.
     pub if_in_state: Option<i64>,
     pub update: &'a [(i64, EmailPatch<'a>)],
-    /// Nothing is destroyed yet: see [`EmailRefused::Forbidden`].
+    /// For good, at once, from every mailbox: the row with its links and keywords, then the body file, and the room
+    /// comes back.
+    ///
+    /// The call does not fail if one of these cannot be done after the commit. A file that stayed is taken by a
+    /// sweep once it is an hour old. The old `pkesk` and envelope stay in the files of the account until a
+    /// checkpoint empties its log. That is tried at once; while another reader holds the log it is owed, every
+    /// read and write of the account answers busy (deliveries too), and it is tried again at the next use. Each
+    /// attempt waits the whole busy timeout inside the member's call. For an
+    /// account that is never used again there is no bound, if the process ends before the checkpoint or its close
+    /// while idle is blocked too.
+    ///
+    /// Copies in backups last up to 35 days, and the UI must say so. Free blocks of the disk and snapshots of the
+    /// file system are never reached.
     pub destroy: &'a [i64],
 }
 
@@ -116,8 +130,6 @@ pub enum EmailRefused {
     WillDestroy,
     /// A mailbox to be set does not exist, or the message would be in none.
     BadMailboxes,
-    /// Every message, until it is ruled how one is destroyed (card T16c3).
-    Forbidden,
 }
 
 impl AccountStore {
@@ -230,6 +242,7 @@ impl AccountStore {
         if !keywords.all(|keyword| (1..=LONGEST_KEYWORD).contains(&keyword.len())) {
             return Err(StoreError::KeywordLength);
         }
+        let mut blobs = Vec::new();
         let entries = |transaction: &mut Transaction<'_>, done: &mut SetDone<EmailRefused>| {
             for (id, patch) in set.update {
                 let will_destroy = set.destroy.contains(id);
@@ -239,24 +252,60 @@ impl AccountStore {
                 done.updated.push(updated);
             }
             for id in set.destroy {
-                let refused = self.entry(transaction, |conn| {
-                    Ok(Err(if is_email(conn, *id)? {
-                        EmailRefused::Forbidden
-                    } else {
-                        EmailRefused::NotFound
-                    }))
-                })?;
-                done.destroyed.push(refused);
+                let destroyed = self.entry(transaction, |conn| self.destroy_email(conn, *id))?;
+                done.destroyed.push(destroyed.map(|blob| blobs.push(blob)));
             }
             Ok(())
         };
-        self.set(
+        let done = self.set(
             a,
             ItemType::EncryptedEmail,
             set.if_in_state,
             entries,
             answer,
-        )
+        )?;
+        // `Some` only after the commit.
+        if done.is_some() && !blobs.is_empty() {
+            self.shred(a, &blobs);
+        }
+        Ok(done)
+    }
+
+    /// The row goes, with its links and keywords by the cascade. The file goes after the commit.
+    fn destroy_email(
+        &self,
+        conn: &Connection,
+        id: i64,
+    ) -> Result<Result<BlobId, EmailRefused>, StoreError> {
+        let sql = format!("SELECT blob_id, size_bytes FROM email WHERE id = ?1 AND {SERVED}");
+        let row = |row: &Row<'_>| Ok((BlobId(row.get(0)?), row.get(1)?));
+        let Some((blob, size)) = conn.query_row(&sql, [id], row).optional()? else {
+            return Ok(Err(EmailRefused::NotFound));
+        };
+        conn.execute("DELETE FROM email WHERE id = ?1", [id])?;
+        self.step(Step::Email, Some(conn))?;
+        give_back(conn, size)?;
+        self.step(Step::Charge, Some(conn))?;
+        let change = self.next_change(conn, ItemType::EncryptedEmail)?;
+        self.log(conn, ItemType::EncryptedEmail, change, id, Op::Destroyed)?;
+        Ok(Ok(blob))
+    }
+
+    /// What is left of a destroy that is committed. Nothing here fails the call.
+    ///
+    /// The files go first: [`drop_unnamed`](Self::drop_unnamed) settles the account before it deletes, so a
+    /// checkpoint that a reader blocks would keep every file.
+    fn shred(&self, a: AccountUuid, blobs: &[BlobId]) {
+        for blob in blobs {
+            // A sweep takes a file that stays.
+            self.drop_unnamed(a, *blob).ok();
+        }
+        // Unsettled also if there is no writer now: the next use then checkpoints.
+        let lease = self.checked_writer(a);
+        self.unsettle(a);
+        if let Ok(lease) = lease {
+            self.settle(a, &lease.0).ok();
+        }
     }
 
     /// Writes before it knows whether the entry is refused: [`entry`](Self::entry) takes that back.

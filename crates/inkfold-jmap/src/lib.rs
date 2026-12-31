@@ -8,11 +8,13 @@
 //!
 //! [`session()`] writes the Session object. What it shows and what `using` may name both come from one [`Served`].
 //!
-//! [`changes_since`] calculates one page of `/changes` from rows of the change log.
+//! [`changes_since`] calculates one page of `/changes` from rows of the change log. The methods of mail read and
+//! answer in the module `mail`.
 
 mod changes;
 mod door;
 mod handlers;
+mod mail;
 mod method;
 mod session;
 

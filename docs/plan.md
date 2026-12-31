@@ -211,7 +211,7 @@ card's own branch and arrives here when that card merges.
 | [T24f](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b1, T23b3, T23b4 and T24c to T24e |
 | [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | none | none | not released; waits for T19a1. T16c5, which it waited for, is merged (213). Its text is in T19's card |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
-| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | written on 2026-12-30, not released: waits for the CEO's yes to the words of OP-1 and OP-4 in `CLAUDE.md`, and pull request 291 |
+| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | written on 2026-12-30, not released: waits for the CEO's yes to the words of OP-1 and OP-4 in `CLAUDE.md`, the CTO's ruling on OP-9 to OP-11, and pull request 291 |
 | [T25b3](../plan/tasks/T25.md) | the row follows SCR-096 | none | none | not released; ready to release once its text is on `main` |
 | [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2, T25b3, T17 and the card that writes `outbound_store` (owed); T32c6 is merged (247) |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms | none | none | needed before real mail; not drafted |

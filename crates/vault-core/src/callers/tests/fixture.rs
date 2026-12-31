@@ -773,12 +773,11 @@ impl Vault {
     pub fn signed(&self, who: Who, seed: u8, route: Route<'_>, nonce: Option<&str>) -> Vec<u8> {
         static JTI: AtomicUsize = AtomicUsize::new(0);
         let jti = format!("jti-{}", JTI.fetch_add(1, Ordering::Relaxed));
-        self.signed_at(who, seed, route, nonce, self.now(), &jti)
+        Self::signed_at(who, seed, route, nonce, self.now(), &jti)
     }
 
     /// [`Vault::signed`] with the time and the `jti` of the proof.
     pub fn signed_at(
-        &self,
         who: Who,
         seed: u8,
         route: Route<'_>,

@@ -133,7 +133,7 @@ fn inv_4_a_proof_is_held_to_its_age_and_its_jti() {
             (now, long.as_str(), "401 invalid_dpop_proof"),
         ];
         for (iat, jti, said) in cases {
-            let request = vault.signed_at(ANNAS, 1, API, Some(&nonce), iat, jti);
+            let request = Vault::signed_at(ANNAS, 1, API, Some(&nonce), iat, jti);
             let reply = vault.send(&request).await;
             assert_eq!(
                 &reply.said()[..said.len().min(reply.said().len())],

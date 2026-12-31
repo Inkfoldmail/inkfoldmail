@@ -15,6 +15,8 @@
 allow inkfold-wire serde serde_json
 # A dev-dependency (task card T02), and it must stay one.
 dev-allow inkfold-wire proptest
+# Card T02d3: a token of `/auth/*` is wiped on drop.
+allow inkfold-wire zeroize
 allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-dalek zeroize
 # Not in B4: task card T04. hpke-rs-crypto holds the provider trait that generates a key pair;
 # getrandom is the random source on every target (card T03c; SCR-007, Change 5).
@@ -267,6 +269,8 @@ allow edge-spool rustls
 allow edge-spool tokio-rustls
 # Card T28a (SCR-075, decision 1): the sandbox.
 allow edge-spool landlock seccompiler libc
+# Card T15g4: its `main` reads the signed configuration of its host.
+allow edge-spool inkfold-config
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.

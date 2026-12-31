@@ -50,7 +50,7 @@ pub use outbound::{EdgeStore, StoreNamed};
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
-const MIGRATIONS: [Migration<'static>; 4] = [
+const MIGRATIONS: [Migration<'static>; 5] = [
     Migration {
         version: 1,
         sql: include_str!("system/001.sql"),
@@ -66,6 +66,10 @@ const MIGRATIONS: [Migration<'static>; 4] = [
     Migration {
         version: 4,
         sql: include_str!("system/004.sql"),
+    },
+    Migration {
+        version: 5,
+        sql: include_str!("system/005.sql"),
     },
 ];
 

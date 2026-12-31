@@ -1,0 +1,575 @@
+//! Submissions on the real store and the real pool, as whole requests. The expected bytes are typed from SCR-061.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use inkfold_store::{
+    AccountStore, AccountUuid, AuthContext, Budget, CreateAccount, Created, Databases, Lease,
+    LeaseError, MessageStore, database_path,
+};
+use inkfold_tenancy::{AccountDbPool, Error as PoolError};
+use inkfold_wire::{FixedBytes, write};
+
+use super::*;
+use crate::{
+    AllowedCall, Caller, DeviceStanding, HANDLERS, Handlers, Method, Role, read_request,
+    run_request,
+};
+
+/// The time of the examples of SCR-061.
+const NOW: u64 = 1_778_803_200;
+const WEEK: u64 = 604_800;
+const KEY: &str = "aHubLHClxmXOsn-yl2Hu2RaIZQhROP1uEsEzYtcR_0E";
+/// The ids of the example, and its account: the bytes 0 to 15.
+const SUB: &str = "d24d31ffb4ef5d15fba115260bc3c0e0";
+const BLOB: &str = "b9f00102030405060708090a0b0c0d0e";
+const ME: u8 = 0;
+
+fn account_bytes(account: u8) -> [u8; 16] {
+    if account == ME {
+        std::array::from_fn(|i| u8::try_from(i).unwrap())
+    } else {
+        [account; 16]
+    }
+}
+
+fn text_of(account: u8) -> String {
+    let written = write(&AccountId(account_bytes(account))).unwrap();
+    String::from_utf8(written[1..written.len() - 1].to_vec()).unwrap()
+}
+
+fn bytes(hex: &str) -> [u8; 16] {
+    std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+}
+
+fn hex(byte: u8) -> String {
+    format!("{byte:02x}").repeat(16)
+}
+
+struct Joined(AccountDbPool<AccountUuid>);
+
+fn lease_error(error: PoolError) -> LeaseError {
+    match error {
+        PoolError::Busy => LeaseError::Busy,
+        PoolError::NoDatabase => LeaseError::NoDatabase,
+        PoolError::NoSpace => LeaseError::NoSpace,
+        _ => LeaseError::Failed,
+    }
+}
+
+impl Databases for Joined {
+    fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        let lease = self.0.writer(&a, Duration::from_secs(30));
+        Ok(Lease::new(lease.map_err(lease_error)?))
+    }
+
+    fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        let lease = self.0.reader(&a, Duration::from_secs(30));
+        Ok(Lease::new(lease.map_err(lease_error)?))
+    }
+}
+
+struct Vault {
+    data: PathBuf,
+    store: Arc<AccountStore>,
+}
+
+impl Drop for Vault {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.data).ok();
+    }
+}
+
+impl Vault {
+    fn new(accounts: &[u8]) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("inkfold-submission-{}-{next}", std::process::id());
+        let data = std::env::temp_dir().join(name);
+        fs::remove_dir_all(&data).ok();
+        fs::create_dir(&data).unwrap();
+        let (root, started): (PathBuf, _) = (data.clone(), Instant::now());
+        let path = move |a: &AccountUuid| database_path(Path::new(&root), *a);
+        let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
+        let store = AccountStore::new(&data, Joined(pool)).unwrap();
+        for &account in accounts {
+            let a = AccountUuid(account_bytes(account));
+            fs::create_dir_all(database_path(&data, a).parent().unwrap()).unwrap();
+            let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
+            assert_eq!(create.create(a, 100_000_000), Created::Made);
+        }
+        Self { data, store }
+    }
+
+    fn handle(&self, account: u8) -> AccountHandle {
+        let a = AccountUuid(account_bytes(account));
+        let auth = AuthContext::made_by_vault_core(a);
+        self.store.account(a, &auth).ok().unwrap()
+    }
+
+    fn upload(&self, account: u8, blob: &str, body: &[u8], expires: u64) {
+        let blob = BlobId(bytes(blob));
+        let mut budget = Budget::new(100);
+        let expires = i64::try_from(expires).unwrap();
+        self.handle(account)
+            .add_upload(blob, &mut &body[..], &mut budget, expires)
+            .unwrap();
+    }
+
+    /// An upload that lives past every time of these tests.
+    fn blob(&self, account: u8, byte: u8) -> String {
+        let blob = hex(byte);
+        self.upload(account, &blob, b"sealed", 4_000_000_000);
+        blob
+    }
+
+    /// The one entry of the response to one call. With `now`, a `/set` runs at that time and not at the clock's.
+    fn call(&self, account: u8, method: &str, more: &str, now: Option<u64>) -> String {
+        let id = text_of(account);
+        let body = format!(
+            r#"{{"using":["urn:x-inkfoldmail:crypto"],"methodCalls":[["{method}",{{"accountId":"{id}"{more}}},"c0"]]}}"#
+        );
+        let caller = Caller {
+            account: &id,
+            role: Role::Member,
+            device: DeviceStanding::Registered,
+        };
+        let mut budget = inkfold_wire::Budget {
+            bytes: 1_048_576,
+            items: 65_536,
+            depth: 16,
+        };
+        let request = read_request(body.as_bytes(), &mut budget, &["urn:x-inkfoldmail:crypto"]);
+        let mut own = Own {
+            vault: self,
+            account,
+            now,
+        };
+        let response = run_request(caller, request.ok().unwrap(), &mut own).unwrap();
+        let written = String::from_utf8(response.finish(&FixedBytes([0; 32])).unwrap()).unwrap();
+        let entries = written.strip_prefix(r#"{"methodResponses":["#).unwrap();
+        let entries = entries.rsplit_once(r#"],"sessionState":"#).unwrap().0;
+        entries.to_owned()
+    }
+
+    /// The arguments of the answer to a call that did not fail.
+    fn answer(&self, account: u8, method: &str, more: &str, now: Option<u64>) -> String {
+        let entry = self.call(account, method, more, now);
+        let head = format!(r#"["{method}","#);
+        let entry = entry
+            .strip_prefix(&head)
+            .unwrap_or_else(|| panic!("{entry}"));
+        entry.strip_suffix(r#","c0"]"#).unwrap().to_owned()
+    }
+}
+
+/// The method table of the product on the real store.
+struct Own<'a> {
+    vault: &'a Vault,
+    account: u8,
+    now: Option<u64>,
+}
+
+impl Handlers for Own<'_> {
+    fn handle(
+        &mut self,
+        call: AllowedCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        let handle = self.vault.handle(self.account);
+        if let (Method::EmailSubmissionSet, Some(now)) = (call.method(), self.now) {
+            let set = arguments.into_type().map_err(invalid)?;
+            let now = UNIX_EPOCH + Duration::from_secs(now);
+            return apply(&handle, set, now, &|_| {});
+        }
+        let row = HANDLERS.iter().find(|row| row.0 == call.method()).unwrap();
+        row.1(arguments)?(&handle)
+    }
+}
+
+/// One entry of `create`. `hold` is empty, or the member with its comma.
+fn entry(creation: &str, id: &str, blob: &str, hold: &str) -> String {
+    format!(
+        r#""{creation}":{{"id":"{id}","blobId":"{blob}","keyId":"{KEY}","recipientCount":2{hold}}}"#
+    )
+}
+
+fn create(entries: &[String]) -> String {
+    format!(r#","create":{{{}}}"#, entries.join(","))
+}
+
+fn hold(until: u64) -> String {
+    format!(r#","holdUntil":{until}"#)
+}
+
+fn cancel(id: &str) -> String {
+    format!(r#","update":{{"{id}":{{"state":"canceled"}}}}"#)
+}
+
+/// The answer of a `/set` with these four maps.
+fn set_answer(account: u8, maps: [&str; 4]) -> String {
+    let [created, not_created, updated, not_updated] = maps;
+    format!(
+        r#"{{"accountId":"{}","created":{{{created}}},"notCreated":{{{not_created}}},"updated":{{{updated}}},"notUpdated":{{{not_updated}}}}}"#,
+        text_of(account)
+    )
+}
+
+fn exists(creation: &str, id: &str) -> String {
+    format!(r#""{creation}":{{"type":"alreadyExists","existingId":"{id}"}}"#)
+}
+
+#[test]
+fn the_examples_of_scr_061_section_5() {
+    let vault = Vault::new(&[ME]);
+    vault.upload(ME, BLOB, b"sealed", NOW + 3_600);
+    let account = "00010203-0405-0607-0809-0a0b0c0d0e0f";
+
+    let more = create(&[entry("k1", SUB, BLOB, &hold(NOW + 10))]);
+    assert_eq!(
+        vault.call(ME, "EmailSubmission/set", &more, Some(NOW)),
+        format!(
+            r#"["EmailSubmission/set",{{"accountId":"{account}","created":{{"k1":{{"id":"{SUB}","state":"held","failure":null,"updated":1778803200}}}},"notCreated":{{}},"updated":{{}},"notUpdated":{{}}}},"c0"]"#
+        )
+    );
+    let more =
+        r#","ids":null,"properties":["recipientCount","holdUntil","state","failure","updated"]"#;
+    assert_eq!(
+        vault.call(ME, "EmailSubmission/get", more, None),
+        format!(
+            r#"["EmailSubmission/get",{{"accountId":"{account}","list":[{{"id":"{SUB}","recipientCount":2,"holdUntil":1778803210,"state":"held","failure":null,"updated":1778803200}}],"notFound":[]}},"c0"]"#
+        )
+    );
+}
+
+#[test]
+fn the_same_create_through_the_door() {
+    let vault = Vault::new(&[ME]);
+    let blob = vault.blob(ME, 1);
+    let now = || UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let before = now();
+    let more = create(&[entry("k1", SUB, &blob, &hold(NOW + 10))]);
+    let answer = vault.answer(ME, "EmailSubmission/set", &more, None);
+    let updated = (before..=now())
+        .find(|t| answer.contains(&format!(r#""updated":{t}}}"#)))
+        .unwrap_or_else(|| panic!("{answer}"));
+    let object =
+        format!(r#""k1":{{"id":"{SUB}","state":"queued","failure":null,"updated":{updated}}}"#);
+    assert_eq!(answer, set_answer(ME, [&object, "", "", ""]));
+}
+
+#[test]
+fn the_first_state() {
+    let vault = Vault::new(&[ME]);
+    let cases = [
+        (String::new(), "queued", r#""holdUntil":null,"#),
+        (r#","holdUntil":null"#.to_owned(), "queued", ""),
+        (hold(NOW - 1), "queued", ""),
+        (hold(NOW), "queued", ""),
+        (hold(NOW + 1), "held", ""),
+    ];
+    for (byte, (member, state, named)) in (1..).zip(cases) {
+        let blob = vault.blob(ME, byte);
+        let more = create(&[entry("k1", &hex(byte), &blob, &member)]);
+        let object = format!(
+            r#""k1":{{"id":"{}",{named}"state":"{state}","failure":null,"updated":{NOW}}}"#,
+            hex(byte)
+        );
+        assert_eq!(
+            vault.answer(ME, "EmailSubmission/set", &more, Some(NOW)),
+            set_answer(ME, [&object, "", "", ""]),
+            "{member}"
+        );
+    }
+    // A member that is not there is `null` in `/get`.
+    let more = format!(r#","ids":["{}"],"properties":["holdUntil"]"#, hex(1));
+    let listed = vault.answer(ME, "EmailSubmission/get", &more, None);
+    assert!(
+        listed.contains(&format!(
+            r#""list":[{{"id":"{}","holdUntil":null}}]"#,
+            hex(1)
+        )),
+        "{listed}"
+    );
+}
+
+#[test]
+fn a_hold_of_7_days_passes_and_one_second_more_does_not() {
+    let vault = Vault::new(&[ME]);
+    let blob = vault.blob(ME, 1);
+    let more = create(&[entry("k1", SUB, &blob, &hold(NOW + WEEK + 1))]);
+    let refused = r#""k1":{"type":"invalidProperties","properties":["holdUntil"]}"#;
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/set", &more, Some(NOW)),
+        set_answer(ME, ["", refused, "", ""])
+    );
+    let more = create(&[entry("k1", SUB, &blob, &hold(NOW + WEEK))]);
+    let answer = vault.answer(ME, "EmailSubmission/set", &more, Some(NOW));
+    assert!(answer.contains(r#""state":"held""#), "{answer}");
+}
+
+#[test]
+fn the_same_create_twice_is_one_submission() {
+    let vault = Vault::new(&[ME]);
+    let blob = vault.blob(ME, 1);
+    let one = create(&[entry("k1", SUB, &blob, "")]);
+    vault.answer(ME, "EmailSubmission/set", &one, Some(NOW));
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/set", &one, Some(NOW)),
+        set_answer(ME, ["", &exists("k1", SUB), "", ""])
+    );
+    // Under two creation ids in one call: the first makes it.
+    let other = vault.blob(ME, 2);
+    let two = create(&[
+        entry("a", &hex(9), &other, ""),
+        entry("b", &hex(9), &other, ""),
+    ]);
+    let answer = vault.answer(ME, "EmailSubmission/set", &two, Some(NOW));
+    assert!(answer.contains(r#""created":{"a":{"#), "{answer}");
+    assert!(answer.contains(&exists("b", &hex(9))), "{answer}");
+    // After a cancel.
+    vault.answer(ME, "EmailSubmission/set", &cancel(SUB), Some(NOW));
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/set", &one, Some(NOW)),
+        set_answer(ME, ["", &exists("k1", SUB), "", ""])
+    );
+    let more = format!(r#","ids":["{SUB}"],"properties":["state"]"#);
+    let listed = vault.answer(ME, "EmailSubmission/get", &more, None);
+    assert!(listed.contains(r#""state":"canceled""#), "{listed}");
+}
+
+#[test]
+fn the_order_of_refusals() {
+    let vault = Vault::new(&[ME]);
+    let blob = vault.blob(ME, 1);
+    let first = create(&[entry("k1", SUB, &blob, "")]);
+    vault.answer(ME, "EmailSubmission/set", &first, Some(NOW));
+    let late = hold(NOW + WEEK + 1);
+    let held = r#""k1":{"type":"invalidProperties","properties":["holdUntil"]}"#.to_owned();
+    // The upload is used now, so each of these is wrong in two ways.
+    for (id, member, refused) in [
+        (SUB.to_owned(), late.clone(), exists("k1", SUB)),
+        (SUB.to_owned(), String::new(), exists("k1", SUB)),
+        (hex(9), late, held),
+    ] {
+        let more = create(&[entry("k1", &id, &blob, &member)]);
+        assert_eq!(
+            vault.answer(ME, "EmailSubmission/set", &more, Some(NOW)),
+            set_answer(ME, ["", &refused, "", ""])
+        );
+    }
+}
+
+#[test]
+fn a_blob_that_cannot_be_sent() {
+    let vault = Vault::new(&[ME, 2]);
+    let used = vault.blob(ME, 1);
+    let first = create(&[entry("k1", &hex(1), &used, "")]);
+    vault.answer(ME, "EmailSubmission/set", &first, Some(NOW));
+    vault.upload(ME, &hex(2), b"sealed", NOW);
+    vault.upload(ME, &hex(3), b"", NOW + 100);
+    let theirs = vault.blob(2, 4);
+    let refused = set_answer(ME, ["", r#""k1":{"type":"blobNotFound"}"#, "", ""]);
+    for blob in [used, hex(2), hex(3), theirs, hex(5)] {
+        let more = create(&[entry("k1", SUB, &blob, "")]);
+        assert_eq!(
+            vault.answer(ME, "EmailSubmission/set", &more, Some(NOW)),
+            refused,
+            "{blob}"
+        );
+    }
+}
+
+#[test]
+fn a_cancel() {
+    let vault = Vault::new(&[ME]);
+    let (queued, held) = (hex(1), hex(2));
+    let two = create(&[
+        entry("a", &queued, &vault.blob(ME, 1), ""),
+        entry("b", &held, &vault.blob(ME, 2), &hold(NOW + 60)),
+    ]);
+    vault.answer(ME, "EmailSubmission/set", &two, Some(NOW));
+    for id in [&queued, &held, &queued] {
+        let null = format!(r#""{id}":null"#);
+        assert_eq!(
+            vault.answer(ME, "EmailSubmission/set", &cancel(id), Some(NOW)),
+            set_answer(ME, ["", "", &null, ""])
+        );
+    }
+    let unknown = format!(r#""{SUB}":{{"type":"notFound"}}"#);
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/set", &cancel(SUB), Some(NOW)),
+        set_answer(ME, ["", "", "", &unknown])
+    );
+}
+
+/// An id that another account has is free here, and is not there for a cancel.
+#[test]
+fn inv_11_another_accounts_submission_is_not_there() {
+    let vault = Vault::new(&[ME, 2]);
+    let theirs = vault.blob(2, 1);
+    let more = create(&[entry("k1", SUB, &theirs, "")]);
+    vault.answer(2, "EmailSubmission/set", &more, Some(NOW));
+    let unknown = format!(r#""{SUB}":{{"type":"notFound"}}"#);
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/set", &cancel(SUB), Some(NOW)),
+        set_answer(ME, ["", "", "", &unknown])
+    );
+    let get = format!(r#","ids":["{SUB}"]"#);
+    let listed = vault.answer(ME, "EmailSubmission/get", &get, None);
+    assert!(
+        listed.contains(&format!(r#""list":[],"notFound":["{SUB}"]"#)),
+        "{listed}"
+    );
+    let mine = create(&[entry("k1", SUB, &vault.blob(ME, 3), "")]);
+    let answer = vault.answer(ME, "EmailSubmission/set", &mine, Some(NOW));
+    assert!(answer.contains(r#""state":"queued""#), "{answer}");
+}
+
+#[test]
+fn get_gives_each_id_once_and_in_order() {
+    let vault = Vault::new(&[ME]);
+    for byte in [3, 1] {
+        let more = create(&[entry("k1", &hex(byte), &vault.blob(ME, byte), "")]);
+        vault.answer(ME, "EmailSubmission/set", &more, Some(NOW));
+    }
+    let get = |ids: String| {
+        let more = format!(r#","ids":{ids},"properties":[]"#);
+        vault.answer(ME, "EmailSubmission/get", &more, None)
+    };
+    let expected = |list: &[u8], not_found: &[u8]| {
+        let quoted = |bytes: &[u8], head: &str, tail: &str| {
+            let all: Vec<_> = bytes
+                .iter()
+                .map(|&b| format!("{head}{}{tail}", hex(b)))
+                .collect();
+            all.join(",")
+        };
+        format!(
+            r#"{{"accountId":"{}","list":[{}],"notFound":[{}]}}"#,
+            text_of(ME),
+            quoted(list, r#"{"id":""#, r#""}"#),
+            quoted(not_found, "\"", "\"")
+        )
+    };
+    let asked = [4, 3, 2, 1, 3, 4]
+        .map(|b| format!(r#""{}""#, hex(b)))
+        .join(",");
+    assert_eq!(get(format!("[{asked}]")), expected(&[1, 3], &[2, 4]));
+    assert_eq!(get("null".to_owned()), expected(&[1, 3], &[]));
+    assert_eq!(get("[]".to_owned()), expected(&[], &[]));
+}
+
+#[test]
+fn updated_is_the_same_in_both_answers() {
+    let vault = Vault::new(&[ME]);
+    let more = create(&[entry("k1", SUB, &vault.blob(ME, 1), "")]);
+    let answer = vault.answer(ME, "EmailSubmission/set", &more, None);
+    let updated = answer.split(r#""updated":"#).nth(1).unwrap();
+    let updated = updated.split('}').next().unwrap();
+    let more = format!(r#","ids":["{SUB}"],"properties":["updated"]"#);
+    let listed = vault.answer(ME, "EmailSubmission/get", &more, None);
+    assert!(
+        listed.contains(&format!(r#""updated":{updated}}}"#)),
+        "{listed}"
+    );
+}
+
+#[test]
+fn the_port_hears_of_a_create_that_commits_and_of_nothing_else() {
+    static HEARD: Mutex<Vec<[u8; 16]>> = Mutex::new(Vec::new());
+    assert!(on_submission_created(|account| HEARD
+        .lock()
+        .unwrap()
+        .push(account.0)));
+    assert!(!on_submission_created(|_| {}));
+    // An account that no other test has: the port is one for the process.
+    let vault = Vault::new(&[77]);
+    let heard = || {
+        HEARD
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|a| **a == [77; 16])
+            .count()
+    };
+    let refused = create(&[entry("k1", SUB, &hex(5), "")]);
+    vault.answer(77, "EmailSubmission/set", &refused, None);
+    assert_eq!(heard(), 0, "refused");
+    let two = create(&[
+        entry("a", &hex(1), &vault.blob(77, 1), ""),
+        entry("b", &hex(2), &vault.blob(77, 2), ""),
+    ]);
+    vault.answer(77, "EmailSubmission/set", &two, None);
+    assert_eq!(heard(), 1, "one call for the call that committed");
+    vault.answer(77, "EmailSubmission/set", &cancel(&hex(1)), None);
+    assert_eq!(heard(), 1, "a cancel");
+}
+
+fn stored(state: &str, failure: Option<&str>) -> Submission {
+    Submission {
+        id: [1; 16],
+        recipients: 1,
+        hold_until: None,
+        state: state.to_owned(),
+        failure: failure.map(str::to_owned),
+        updated: 5,
+    }
+}
+
+#[test]
+fn each_state_has_its_word() {
+    use SubmissionFailure::{KeyExpired, Refused, Undelivered};
+    use SubmissionState as State;
+    let all = |stored| object(stored, [true; 5]);
+    for (word, state) in [
+        ("held", State::Held),
+        ("queued", State::Queued),
+        ("sending", State::Sending),
+        ("delivered", State::Delivered),
+        ("failed", State::Failed),
+        ("canceled", State::Canceled),
+        ("unknown", State::Unknown),
+    ] {
+        let object = all(stored(word, None)).unwrap();
+        assert_eq!(object.state, Some(state), "{word}");
+        assert_eq!(object.failure, Given::Null, "{word}");
+    }
+    for (word, failure) in [
+        ("keyExpired", KeyExpired),
+        ("refused", Refused),
+        ("undelivered", Undelivered),
+    ] {
+        let object = all(stored("failed", Some(word))).unwrap();
+        assert_eq!(object.failure, Given::Value(failure), "{word}");
+    }
+    let fault = Err(MethodErrorType::ServerFail);
+    assert_eq!(all(stored("lost", None)), fault);
+    assert_eq!(all(stored("failed", Some("lost"))), fault);
+    // A value that was not asked for is not looked at.
+    assert!(object(stored("lost", Some("lost")), [false; 5]).is_ok());
+}
+
+#[test]
+fn each_refusal_has_its_name() {
+    let id = SubmissionId([1; 16]);
+    let only = SetError::Only;
+    let property = |name: &str| SetError::InvalidProperties {
+        properties: vec![name.to_owned()],
+    };
+    for (why, error) in [
+        (Refused::Exists, SetError::AlreadyExists { existing_id: id }),
+        (Refused::TooMany, only(SetErrorName::OverQuota)),
+        (Refused::HoldTooLong, property("holdUntil")),
+        (Refused::KeyNotValid, property("keyId")),
+        (Refused::NoSuchUpload, only(SetErrorName::BlobNotFound)),
+        (Refused::NotFound, only(SetErrorName::NotFound)),
+        (Refused::CannotUnsend, only(SetErrorName::CannotUnsend)),
+    ] {
+        assert_eq!(refused(why, id), error);
+    }
+}

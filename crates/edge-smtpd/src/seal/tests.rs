@@ -317,6 +317,18 @@ fn a_tls_signature_of_64_bytes_is_not_a_seal() {
         assert!(why(result) == NoSeal::Broken);
         assert!(drain(&stream).1);
     });
+    // With 63 bytes it has the `len` of a seal.
+    let mut bytes = Vec::new();
+    let tls = TlsSignature {
+        signature: &EDGE_SIG[..63],
+    };
+    assert!(KeydToSession::TlsSignature(tls).write(&mut bytes).is_ok());
+    assert_eq!(bytes.len(), answer(EDGE_SIG).len());
+    paused(async {
+        let (result, stream) = served(&bytes).await;
+        assert!(why(result) == NoSeal::Broken);
+        assert!(drain(&stream).1);
+    });
 }
 
 /// The answer in `pieces` parts, the first after `first` and each other one `gap` after the one before.
@@ -357,6 +369,8 @@ fn one_deadline_for_the_whole_exchange() {
         assert!(answered_after(LIMIT + TICK, Duration::ZERO, 1).await == Some(NoSeal::Late));
         // Each part in time, and the whole of them not.
         assert!(answered_after(LIMIT / 2, LIMIT / 2 + TICK, 3).await == Some(NoSeal::Late));
+        // The same in two parts: the last read starts at the first part and alone is in time.
+        assert!(answered_after(LIMIT / 2, LIMIT / 2 + TICK, 2).await == Some(NoSeal::Late));
         // No byte at all.
         assert!(answered_after(LIMIT * 2, Duration::ZERO, 1).await == Some(NoSeal::Late));
     });
@@ -436,11 +450,11 @@ fn a_dropped_future_closes() {
         stream.set_nonblocking(true).unwrap();
         assert_eq!(drain(&stream), (Vec::new(), true));
 
-        // `seal`, before its first poll, waiting for the `len` and waiting for the body.
+        // `seal`, before its first poll, and waiting for the `len` (0 bytes sent), the type byte (4) and the body (5).
         let (keyd, stream) = place.connected().await;
         drop(keyd.seal(EPOCH, DIGEST, LIMIT));
         assert_eq!(drain(&stream), (Vec::new(), true));
-        for sent in [0, 4] {
+        for sent in [0, 4, 5] {
             let (keyd, mut stream) = place.connected().await;
             {
                 let mut asking = pin!(keyd.seal(EPOCH, DIGEST, LIMIT));

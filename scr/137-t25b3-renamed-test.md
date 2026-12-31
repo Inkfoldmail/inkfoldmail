@@ -22,9 +22,8 @@ Nothing else is allowed by this request. No other test is renamed, moved, delete
 
 The old test held that a row that is `unknown` by its 21 days only is still asked and hears every answer. SCR-096, change 1, takes the asking away, so the old assertion is now false and is not kept.
 
-| For a `sending` row, 21 days after `created` | Before | Now |
+| For a `sending` row that still has its blob, 21 days after `created` | Before | Now |
 |---|---|---|
-| `begin` | a `Submit` goes out | none does |
 | `KeyExpired`, `Refused`, `Accepted`, `Later`, `NotYet` | heard | nothing changes |
 | `Lost` | `unknown`, asked no more | `OutDone`, nothing changes |
 | `Delivered`, `Undelivered` | heard | heard |

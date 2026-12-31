@@ -182,10 +182,15 @@ fn no_row_but_a_sending_one_sends_its_bytes() {
         let row = Row { blob: true, ..row };
         let heard = hear(Some(row), IN_TIME, NOW, &STORE);
         assert_eq!(heard, reply(row, Reply::SubmitStop));
+        assert_eq!(
+            hear(Some(row), Status::Accepted(301), NOW, &STORE),
+            self::row(row)
+        );
     }
 }
 
-/// What a row hears that is unresolved for another reason than its age: the two results, and `Lost` is confirmed.
+/// What a row hears that is unresolved, for any reason: the two results, `Lost` is confirmed, and a `Send` in time gets
+/// `SubmitStop`.
 fn only_results(store: Option<u64>) -> [Heard; 10] {
     let of = |row: Row| Row { store, ..row };
     let nothing = row(of(UNKNOWN));
@@ -465,7 +470,7 @@ fn only_what_the_edge_has_not_confirmed_is_asked_again() {
         assert_eq!(SENDING.begin(NOW, &gate), (SENDING, false));
         assert_eq!(UNKNOWN.begin(NOW, &gate), (UNKNOWN, false));
     }
-    // It asked an earlier store.
+    // It was relayed to an earlier store.
     let old = Row {
         store: Some(1),
         ..UNKNOWN

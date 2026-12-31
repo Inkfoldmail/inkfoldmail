@@ -5,7 +5,7 @@ use inkfold_jmap::{
     BaseAddress, Caller, DeviceStanding, Handlers, MAX_SIZE_REQUEST, ReadRequest, RequestRefusal,
     Role, Served, WrittenSession, read_request, run_request, session,
 };
-use inkfold_wire::{AccountId, Budget, Error};
+use inkfold_wire::{AccountId, Budget, DeviceId, Error};
 
 use super::answer::{Answer, Refusal};
 use super::ceiling::MOST_ITEMS;
@@ -20,6 +20,8 @@ const MOST_LEVELS: usize = 16;
 pub trait Member {
     fn account(&self) -> AccountId;
     fn role(&self) -> Role;
+    /// The device that proved itself. It is looked up again before a call that changes state.
+    fn device(&self) -> DeviceId;
 }
 
 /// The login name could not be read.

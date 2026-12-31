@@ -6,7 +6,7 @@ use super::*;
 /// The lists that SCR-033 names, for card T27c2.
 const NAMED: Lists = Lists {
     arrays: &["edge_certificates"],
-    tables: &[&["dkim"], &["edge", "seal_keys"]],
+    tables: &[&["dkim"], &["edge", "seal_keys"], &["pins"]],
 };
 
 /// Reads any structure, so that the answer is that of the pass or of `toml`'s syntax.
@@ -27,10 +27,10 @@ fn items(count: usize) -> String {
 }
 
 #[test]
-fn the_budget_has_512_items() {
-    assert_eq!(read(&items(512)), None);
-    assert_eq!(read(&items(513)), Some(Error::Budget));
-    assert_eq!(read(&items(514)), Some(Error::Budget));
+fn the_budget_has_2048_items() {
+    assert_eq!(read(&items(2_048)), None);
+    assert_eq!(read(&items(2_049)), Some(Error::Budget));
+    assert_eq!(read(&items(2_050)), Some(Error::Budget));
 }
 
 /// SCR-033, decision 1: "330 items at its largest". Here each kind of item stands at the edge of the budget.
@@ -43,15 +43,16 @@ fn every_part_header_value_and_element_is_an_item() {
         ("[x.y]", 3),
         ("[[dkim]]", 2),
         ("[[edge.seal_keys]]\nepoch = 1\nkey = ''", 7),
+        ("[[pins]]\naccount = ''\naik = ''", 6),
         ("x = {}", 2),
         ("x = {y = 1}", 4),
         ("edge_certificates = []", 2),
         ("edge_certificates = ['', '']", 4),
         ("edge_certificates = [{}, {}]", 4),
     ] {
-        let fits = format!("{}{text}", items(512 - count));
+        let fits = format!("{}{text}", items(2_048 - count));
         assert_eq!(read(&fits), None, "{text}");
-        let over = format!("{}{text}", items(513 - count));
+        let over = format!("{}{text}", items(2_049 - count));
         assert_eq!(read(&over), Some(Error::Budget), "{text}");
     }
 }
@@ -96,7 +97,7 @@ fn four_arrays_and_inline_tables_may_be_open_at_once() {
 #[test]
 fn a_syntax_error_does_not_hide_what_is_over_the_budget() {
     for over in [
-        items(513),
+        items(2_049),
         "a.b.c.d.e = 1\n".into(),
         "x = {a={a={a={a={}}}}}\n".into(),
         "x = [[[[[]]]]]\n".into(),

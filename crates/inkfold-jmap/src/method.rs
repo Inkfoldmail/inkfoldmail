@@ -88,6 +88,37 @@ impl Method {
             .then_some(*method)
     }
 
+    /// Whether a call of it changes something, so that the device is looked up again before it (INV-4).
+    #[must_use]
+    pub fn changes_state(self) -> bool {
+        match self {
+            Self::MailboxSet
+            | Self::EncryptedEmailSet
+            | Self::EncryptedEmailImport
+            | Self::EmailSubmissionSet
+            | Self::KeySet
+            | Self::DeviceSet
+            | Self::DeviceRevoke
+            | Self::DeviceRenewCert
+            | Self::AliasSet
+            | Self::FeedbackSet
+            | Self::PushSubscriptionSet => true,
+            Self::MailboxGet
+            | Self::MailboxChanges
+            | Self::EncryptedEmailGet
+            | Self::EncryptedEmailQuery
+            | Self::EncryptedEmailChanges
+            | Self::ThreadGet
+            | Self::EmailSubmissionGet
+            | Self::KeyGet
+            | Self::DeviceGet
+            | Self::AliasGet
+            | Self::KeyLookupQuery
+            | Self::PushSubscriptionGet
+            | Self::QuotaGet => false,
+        }
+    }
+
     /// In the list, but not in version 1 (SCR-061, 3.5 and 14): no handler sees a call of it.
     pub(crate) fn is_deferred(self) -> bool {
         matches!(self, Self::EncryptedEmailImport | Self::FeedbackSet)

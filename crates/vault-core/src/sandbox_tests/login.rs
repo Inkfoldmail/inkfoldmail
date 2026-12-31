@@ -221,6 +221,7 @@ fn a_login_database_inside_the_data_folder_would_be_opened() {
 /// Card T28e1, test 5: only "not there" lets the start go on.
 #[test]
 fn only_a_missing_login_folder_lets_the_start_go_on() {
+    println!("Landlock ABI {}", abi());
     assert!(login_folder_absent(Some(libc::ENOENT)));
     for error in [
         None,

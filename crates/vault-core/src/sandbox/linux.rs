@@ -253,7 +253,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The databases.
     (libc::SYS_pread64, ANY),
     (libc::SYS_pwrite64, ANY),
-    // The limit of open files (step 7a): of this process only, and nothing is set.
+    // The limit of open files (step 7a): of this process only, and nothing is set. shortcut: the filter looks at the
+    // lower half of the new limit's pointer only; a process can change no more than its own limit.
     (libc::SYS_prlimit64, &[&[(0, WHOLE, 0), (2, WHOLE, 0)]]),
     (libc::SYS_read, ANY),
     // Resolving the data directory without links.

@@ -111,7 +111,7 @@ mod tests {
             folder(ETC, 0, 0, 0o755);
             folder(VAR, 0, 0, 0o755);
             folder(&format!("{VAR}/edge-spool"), SPOOLER, SPOOLER, 0o700);
-            folder(ROUTES, SPOOLER, SPOOLER, 0o700);
+            folder(ROUTES, SPOOLER, SMTPD, 0o710);
             folder(DATA, SPOOLER, SPOOLER, 0o700);
             for part in ["tmp", "ready", "staging"] {
                 folder(&format!("{DATA}/{part}"), SPOOLER, SPOOLER, 0o700);

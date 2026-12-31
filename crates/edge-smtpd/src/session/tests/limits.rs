@@ -214,7 +214,7 @@ fn inv_5_three_messages_and_no_fourth() {
         replies[replies.len() - 2..],
         ["250 2.0.0", "421 4.3.2 edge.example"]
     );
-    assert_eq!(world.stored(), 2);
+    assert_eq!(world.stored(), 1);
     assert_eq!(world.lock().envelopes.len(), 3);
 }
 

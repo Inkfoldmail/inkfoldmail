@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::AsFd;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use inkfold_config::{Error, Program, installed};
 use inkfold_obs::{log_written_within, refuse};
@@ -58,6 +58,7 @@ mod outbox;
 mod places;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T16c has the real store"))]
 mod ports;
+mod reserve;
 mod sandbox;
 mod start;
 mod unlock;
@@ -74,6 +75,7 @@ mod upload_store;
 const IDLE_EVERY: Duration = Duration::from_secs(60);
 const LOOK: Duration = Duration::from_secs(10);
 const BUSY_PAUSE: Duration = Duration::from_secs(1);
+const SWEEP_EVERY: Duration = Duration::from_hours(24);
 /// The group of the operator, which alone with root may connect to the health socket (ruled by the CTO, 2026-12-30).
 const OPERATOR_GROUP: u32 = 47_205;
 /// How long the end waits for the last lines of the log.
@@ -105,6 +107,9 @@ fn main() -> ExitCode {
         idle_every: IDLE_EVERY,
         look: LOOK,
         busy_pause: BUSY_PAUSE,
+        wall: SystemTime::now,
+        sweep_every: SWEEP_EVERY,
+        random: reserve::random,
     };
     let code = start::run(&setup, File::from(keys));
     // Nobody is left who could be told that the time was over.

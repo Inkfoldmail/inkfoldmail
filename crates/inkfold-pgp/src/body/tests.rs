@@ -354,12 +354,12 @@ fn inv_5_neither_the_message_nor_the_pad_is_held_whole() {
     while taken < MESSAGE {
         writer = writer.write(&piece, &mut ready).unwrap();
         taken += piece.len() as u64;
-        hand_on(&mut ready, taken);
+        hand_on(&mut ready, taken + 12);
     }
     let mut tail = Some(writer.end().unwrap());
     while let Some(next) = tail {
         tail = next.next(&mut ready).unwrap();
-        hand_on(&mut ready, MESSAGE + drawn.load(Ordering::Relaxed));
+        hand_on(&mut ready, MESSAGE + 18 + drawn.load(Ordering::Relaxed));
     }
     assert_eq!(given, 64 << 20);
     assert_eq!(

@@ -2,7 +2,7 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 15:00 UTC, not
+`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 14:10 UTC, not
 the status line inside the card on `main`; a row that an open pull request changes follows when that one merges. It is one of:
 
 - `merged`, with the pull request's number;
@@ -84,7 +84,7 @@ card's own branch and arrives here when that card merges.
 | [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c4b, T12c4c, T12c3a, T33c, T13c3 (merged, 314, in train 6); T13c2 for a real run |
 | [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c3a, T33c, T12c4b to T12c4d |
 | [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | merged (222) |
-| [T12c5b1](../plan/tasks/T12.md) | `edge-smtpd` listens: from SMTP to a committed record | none | none | card written, not released: waits for the CTO's read, T12c2a (merged, 287, in train 5), T12c3a, T33c, T12c4b to T12c4e, T13c2 and T13c3 (merged, 314, in train 6); T15g4 is merged (329, in train 11) |
+| [T12c5b1](../plan/tasks/T12.md) | `edge-smtpd` listens: from SMTP to a committed record | none | none | card written, not released: waits for the CTO's read, T12c2a (merged, 287, in train 5), T12c3a, T33c, T12c4b to T12c4e and T13c2; T13c3 (314, in train 6) and T15g4 (329, in train 11) are merged |
 | [T12c5b2](../plan/tasks/T12.md) | the proof: the binary's refusals, the swaks list, memory and stacks on Linux | none | none | card written, not released: waits for T12c5b1 and the CTO's read |
 | [T12c5c](../plan/tasks/T12.md) | a planned stop (deliverable 32) | none | none | nothing to build for test installs (a stop is a crash); the handler waits for SCR-139 (proposed) and G3; waits for T12c5b1 |
 | [T12d](../plan/tasks/T12.md) | the address parser: the path of `RCPT TO` in two halves | `364-t12d-mailbox` | 252 | merged (252). Owed beside it (the table "Owed elsewhere" in the card): no odd dots in a new address (SCR-003, part a); `501 5.1.3` in row 19 of SCR-029; the comparison with `smtp-proto`, before real mail; a cap on unknown recipients, before port 25 is open to the Internet |
@@ -135,7 +135,7 @@ card's own branch and arrives here when that card merges.
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | not released: waits for a full card; T15g3a (merged, 231), T15g3b (merged, 284) and T25e (merged, 324, in train 8) are done |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
-| [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | none | none | card written, not released: T27c3 (295), T33d (292) and T15g4 (329, in train 11), which it waited for, are merged |
+| [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | none | none | card written, not released: waits for T15k, which changes the same files; T27c3 (295), T33d (292) and T15g4 (329, in train 11), which it waited for, are merged |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
@@ -265,7 +265,7 @@ card's own branch and arrives here when that card merges.
 | [T31a1, follow-up](../plan/tasks/T31.md) (T31a1c) | the harness of a test install makes `/auth` and not `/data/auth` (SCR-104), and the folder `keys` (SCR-004, part b, K5) | `459-t31a1c` | 322 | merged (322, in train 8) |
 | [T31a1b](../plan/tasks/T31.md) | the harness of a test install starts `edge-keyd` and `edge-smtpd`; the way down when daemons depend on each other | `405-t31a1b` | 283 | merged (283) |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | written, not released; waits for T20d2 and the constant of the operator's group; T15g4 is merged (329, in train 11); T31a1b (merged, 283), T32b2 (merged, 273), T13f (merged, 281, in train 5), T15g3b (merged, 284, in train 5) and T31a1c (merged, 322, in train 8) are done |
-| [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T13c2, T12c2b (SCR-111, proposed), T12c3a, T33c, T12c4b to T12c4e, T12c5b1, T15g4; T13c3 (merged (314, in train 6)) T12c2a (merged (287, in train 5)) and T31a1c (merged (322, in train 8)) are done |
+| [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T13c2, T12c2b (SCR-111, proposed), T12c3a, T33c, T12c4b to T12c4e and T12c5b1; T15g4 (merged (329, in train 11)), T13c3 (merged (314, in train 6)), T12c2a (merged (287, in train 5)) and T31a1c (merged (322, in train 8)) are done |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | `175-t32b1-migrate-account` | 147 | merged (147) |
 | [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | `395-t32b2` | 273 | merged (273). Released by the CTO on 2026-12-30; ruled: `cargo mutants` over the files the card owns only, locally. T32b1 (147), T32c2 (178) and pull request 155, which it waited for, are merged |

@@ -1,11 +1,12 @@
 # SCR-086: What `doctor` holds up, and the first DNS records
 
-- Status: **accepted by the CTO under the CEO's delegation on 2026-12-29 at `20b5da0`,** "for building with disposable test keys only; not reviewed by a cryptographer". His read was of the whole text, "long rows cut at 520 to 800 characters". **The changes of 2026-12-30 are proposed until the CTO has read the delta,** all after the Fable 5.2 review at `5563e155`:
+- Status: **accepted by the CTO under the CEO's delegation on 2026-12-29 at `20b5da0`,** "for building with disposable test keys only; not reviewed by a cryptographer". His read was of the whole text, "long rows cut at 520 to 800 characters". **The changes of 2026-12-30 are accepted by the CTO under the CEO's delegation on 2026-12-30, after his read of the whole delta from `20b5da0`; for building with disposable test keys only; not reviewed by a cryptographer.** They all come after the Fable 5.2 review at `5563e155`:
   - *decision 1:* three rows (the Landlock floor, the port report, the version marks) with a paragraph on them; the TPM row's card;
   - *decision 4:* the selectors with the day (T13, D-8); two mail domains in one install;
   - *tests* 1, 3, 4 and 8; the names of the cards in "Effects elsewhere"; two new points under "Open questions" and one that is answered.
 
   What the CEO keeps is in "Human review needed". Nothing is built. `spec/SPEC.md` is not edited here
+- **Amended on 2026-12-30, accepted by the CTO under the CEO's delegation:** where decision 1 says `--data /data`, [SCR-104](104-the-login-records-leave-data.md), change 8 (accepted), governs: `--vault /vault`. The lines are not rewritten.
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes are worked in; a delta check at `13151b0` says "accept", its points are worked in too, and two more, at `91bfaff` and `20b5da0`, say "accept". A review of the whole pull request at `5563e155` (2026-12-30): "approve after fixes"
 - Spec sections changed: B0.6 (one line), B2.1 (A16), B5.10 ("Domains"), B5.12 (`init`, `doctor`). It changes the text that [SCR-040](040-doctor-not-checked.md) (accepted) gave B5.12
@@ -189,4 +190,5 @@ the same two names below `_domainkey.example.net.` with the keys of `example.net
 ## Open questions
 
 - **For the CTO:** block lists as advice (above); whether a household wants `rua` after all. **Before real mail:** which set the port report joins when it is a FAIL, and how `doctor` knows that the install is one for real mail. *Recommended* (*judgment*): *active*, so that it holds up a domain and stops nothing that runs. The selector names are answered (T13, D-8). **`mail-api.<domain>`,** the name under which the native apps reach the vault through the edge (B5.11), has no address record in decision 4 (*found on 2026-12-30*). *Recommended:* `A` and `AAAA` to the edge in round 1, once for the install, at the first domain.
+- **Amended on 2026-12-30, accepted by the CTO under the CEO's delegation:** no record for `mail-api.<domain>` is added to round 1 now. `init` prints the name only with the question on the access mode, and only in public mode. The question stays open. The access mode (H6) and the records of the real domain are the CEO's.
 - **For the CEO:** the mailbox outside the install for the test mail; the real records.

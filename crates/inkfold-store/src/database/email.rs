@@ -112,7 +112,8 @@ pub struct EmailSet<'a> {
     /// The call does not fail if one of these cannot be done after the commit. A file that stayed is taken by a
     /// sweep once it is an hour old. The old `pkesk` and envelope stay in the files of the account until a
     /// checkpoint empties its log. That is tried at once; while another reader holds the log it is owed, every
-    /// read and write of the account answers busy (deliveries too), and it is tried again at the next use. For an
+    /// read and write of the account answers busy (deliveries too), and it is tried again at the next use. Each
+    /// attempt waits the whole busy timeout inside the member's call. For an
     /// account that is never used again there is no bound, if the process ends before the checkpoint or its close
     /// while idle is blocked too.
     ///

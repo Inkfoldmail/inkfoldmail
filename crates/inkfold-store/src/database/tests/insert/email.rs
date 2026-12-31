@@ -1414,6 +1414,34 @@ fn an_error_after_the_commit_changes_no_answer() {
             assert!(store.is_settled(ALICE));
             assert_eq!(check(&data), 2);
         }
+        // One file that cannot be deleted does not keep the others.
+        let data = with_three();
+        let mut store = data.on(source);
+        let second = data.files().0.len() - 1;
+        let blob = emails(&store, &ids([2])).list[0].blob_id;
+        let file = AccountPaths::new(&data.0, ALICE).blob(blob).file;
+        fail_at(&mut store, &[Step::DropBlob], BROKEN);
+        assert_eq!(destroy(&store, &[1, 2]), [Ok(()); 2]);
+        assert!(!file.exists());
+        assert_eq!(data.files().0.len(), second);
+        assert_eq!(sweep(&store), done(1));
+        assert_eq!(check(&data), 1);
+    });
+}
+
+#[test]
+fn destroy_of_a_message_whose_file_is_missing_gives_the_charge_back() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 1);
+        let blob = emails(&store, &ids([1])).list[0].blob_id;
+        fs::remove_file(AccountPaths::new(&data.0, ALICE).blob(blob).file).unwrap();
+        assert!(used(data) > 0);
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        assert_eq!(used(data), 0);
+        assert!(store.is_settled(ALICE));
+        assert_eq!(sweep(&store), done(0));
+        assert_eq!(check(data), 0);
     });
 }
 
@@ -1558,6 +1586,8 @@ fn a_set_that_is_not_committed_deletes_no_file() {
         let data = with_three();
         let files = data.files();
         let mut store = data.on(source);
+        drop(store.writer(ALICE).unwrap());
+        let seen = hook(&mut store, |_, _| Ok(()));
         let set = |if_in_state| EmailSet {
             if_in_state,
             update: &[],
@@ -1567,6 +1597,10 @@ fn a_set_that_is_not_committed_deletes_no_file() {
         assert_eq!(old, Err(StoreError::StateMismatch));
         let none = store.set_emails(ALICE, &set(None), |_| None::<()>);
         assert_eq!(none, Ok(None));
+        // Nothing was committed, so there is nothing to shred.
+        let steps = take(&seen);
+        assert!(!steps.contains(&Step::DropBlob) && !steps.contains(&Step::Checkpoint));
+        assert!(store.is_settled(ALICE));
         // `Committed`: it took effect, and the store does not know it. The sweep has the file.
         for step in [Step::Commit, Step::Committed] {
             fail_at(&mut store, &[step], BROKEN);

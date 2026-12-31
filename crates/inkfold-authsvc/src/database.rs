@@ -435,6 +435,7 @@ impl AuthDb {
     /// The rows of `credential` stay, because `recovery_key` hangs on them, and so do the apps' keys. Repeated,
     /// it changes nothing. All is one transaction; then the log is emptied, so that no old record stays in the
     /// database or its log (B5.5).
+    /// A password change would reopen a closed record; deleting every token in the same transaction prevents it.
     ///
     /// The tables of SCR-082 are not in this version. **The card that adds `web_session` must extend this:** a
     /// session that forgets loses its rows in `device_key` and `web_session`; a remembered browser loses `part`

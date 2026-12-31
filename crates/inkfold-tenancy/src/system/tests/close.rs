@@ -6,6 +6,9 @@ use std::path::Path;
 use super::*;
 
 const NOW: i64 = 1_798_502_400;
+/// Of a suspended account, and of an invited one that has used its invite.
+const SUSPENDED: DeviceId = DeviceId([0xe5; 16]);
+const INVITED: DeviceId = DeviceId([0xd4; 16]);
 
 fn mark(dir: &Dir) -> SystemAfterRestore {
     fs::write(dir.0.join("closing"), "").unwrap();
@@ -25,7 +28,8 @@ fn all(db: &SystemDb) -> Vec<Vec<Value>> {
     found
 }
 
-/// Anna's and Ben's devices, Ben's revoked; an unused invite by Anna with a time to come, and a used one.
+/// Anna's and Ben's devices, Ben's revoked; an unused invite by Anna with a time to come, and a used one; a device
+/// of a suspended account and one of the invited account that used its invite.
 fn before(dir: &Dir) -> SystemDb {
     let db = dir.with_devices();
     assert_eq!(revoke(&db, BENS), Revoked::Now);
@@ -49,12 +53,24 @@ fn before(dir: &Dir) -> SystemDb {
         )
         .unwrap();
     }
+    conn.execute(
+        "INSERT INTO account VALUES(?1, 'eve', 'member', 'suspended', 1, 1, NULL, 1)",
+        [[0xe5_u8; 16]],
+    )
+    .unwrap();
+    for (DeviceId(device), account) in [(SUSPENDED, [0xe5_u8; 16]), (INVITED, [0xd4; 16])] {
+        conn.execute(
+            "INSERT INTO device_index(device_id, account_uuid) VALUES(?1, ?2)",
+            [device, account],
+        )
+        .unwrap();
+    }
     drop(conn);
     db
 }
 
 fn assert_closed(db: &SystemDb) {
-    for device in [ANNAS, ANNAS_OTHER, BENS] {
+    for device in [ANNAS, ANNAS_OTHER, BENS, SUSPENDED, INVITED] {
         assert!(revoked(db, device));
     }
     assert!(db.device(UNKNOWN).unwrap().is_none());
@@ -71,13 +87,13 @@ fn a_closing_revokes_every_device_and_ends_the_unused_invites() {
     let entries = audit::entries(&db);
     let mark = mark(&dir);
 
-    assert_eq!(db.close_all(&mark), Ok(2));
+    assert_eq!(db.close_all(&mark), Ok(4));
     assert_closed(&db);
-    // Only the flag of a device and the end of the unused invite have changed. The accounts are rows 0 to 3.
-    for row in &mut expected[4..7] {
+    // Only the flag of a device and the end of the unused invite have changed. The accounts are rows 0 to 4.
+    for row in &mut expected[5..10] {
         row[3] = Value::Integer(1);
     }
-    expected[7][3] = Value::Integer(0);
+    expected[10][3] = Value::Integer(0);
     assert_eq!(all(&db), expected);
     assert_eq!(audit::entries(&db), entries);
     assert!(dir.0.join("closing").is_file());

@@ -68,6 +68,15 @@ fn a_closing_ends_every_token_and_record_and_keeps_the_keys() {
     let kept = |db: &AuthDb| (rows_of(db, "recovery_key"), rows_of(db, "device_key"));
     let before = kept(&db);
     assert_eq!((before.0.len(), before.1.len()), (2, 2));
+    // The first and the last end that a row can have, in both tables.
+    let rows = "INSERT INTO refresh_token VALUES(?1, ?2, 'spent', 0, ?3)";
+    let access = "INSERT INTO access_token VALUES(?1, ?2, ?1, ?4, 'refresh', ?3)";
+    for (n, end) in [(0xee_u8, i64::MAX), (0xef, -5)] {
+        let row = params![[n; 32], PHONE.0, end];
+        db.conn.execute(rows, row).unwrap();
+        let row = params![[n; 32], PHONE.0, end, JKT];
+        db.conn.execute(access, row).unwrap();
+    }
     let mark = mark(&dir);
 
     db.close_all(&mark).unwrap();
@@ -85,6 +94,16 @@ fn a_closing_ends_every_token_and_record_and_keeps_the_keys() {
 
 /// A closed record is no damaged one: the login takes the path of a wrong password, and `vault-auth` counts
 /// nothing.
+#[test]
+fn only_192_zero_bytes_are_a_closed_record() {
+    let (_dir, db, _) = enrolled();
+    let mut almost = [0; 192];
+    almost[191] = 1;
+    let row = params![ACCOUNT.0, almost.as_slice()];
+    db.conn.execute(sql::REPLACE_RECORD, row).unwrap();
+    assert_eq!(db.record(ACCOUNT).unwrap().unwrap()[..], almost);
+}
+
 #[test]
 fn the_old_password_fails_like_a_wrong_one() {
     let (dir, mut db, mut vault) = enrolled();
@@ -162,6 +181,22 @@ fn the_old_record_is_not_in_the_file_or_its_log_after_a_closing() {
         .unwrap();
     settle(&db.conn).unwrap();
     assert!(holds(&dir, "auth.db", &marked));
+
+    db.close_all(&mark(&dir)).unwrap();
+    for name in ["auth.db", "auth.db-wal"] {
+        assert!(!holds(&dir, name, &marked), "{name}");
+    }
+}
+
+#[test]
+fn an_old_record_that_is_only_in_the_log_is_gone_after_a_closing() {
+    let (dir, mut db, _) = enrolled();
+    let marked = *b"canary-record-30";
+    settle(&db.conn).unwrap();
+    let row = params![ACCOUNT.0, marked.repeat(12)];
+    db.conn.execute(sql::REPLACE_RECORD, row).unwrap();
+    assert!(holds(&dir, "auth.db-wal", &marked));
+    assert!(!holds(&dir, "auth.db", &marked));
 
     db.close_all(&mark(&dir)).unwrap();
     for name in ["auth.db", "auth.db-wal"] {

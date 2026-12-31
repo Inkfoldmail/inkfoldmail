@@ -1,13 +1,23 @@
 # SCR-143: The door keeps room for a full answer, and what one answer takes of memory
 
-- Status: **proposed; the CTO's working reading, 2026-12-31.** Nothing in it is in force.
+- Status: **Accepted by the CTO under the CEO's delegation**, 2026-12-31, with amendments A1 to A7 of the Fable 5.2 check. The texts of section 3 and of section 7 are placed; the number in the code and in the tests is card T18a4's, not yet built.
 - Date: 2026-12-31
 - Author: drafted by an agent for the CTO
 - Spec sections changed: B5.6, the sentence that SCR-060 adds under "Capabilities" (the bound on the answers of a request)
-- Protected parts touched (B0.9): "JSON strictness and the error model (B5.6)", as SCR-060's header names it, because this changes when `requestTooLarge` is given. So the CTO reads it whole and a Fable 5.2 check comes before acceptance
+- Protected parts touched (B0.9): "JSON strictness and the error model (B5.6)", as SCR-060's header names it, because this changes when `requestTooLarge` is given. So the CTO read it whole and a Fable 5.2 check came before acceptance
 - Invariants: none changed. INV-5 is touched (the second part)
 - Human review needed: none beyond the CTO. Nothing here is cryptographic
 - Sources: SCR-060, SCR-061 (3.2), SCR-092; cards T18 (O-5, and point 8 of T18b2b) and T19a2 (J-6); the review of pull request 383 and the CTO's note under it; `plan/status/T19a2.md` of that pull request; `door.rs`, `envelope.rs`, `bytes.rs`, `text.rs`, `ceiling.rs`, `serve.rs` and `api.rs` on the base of this request
+
+## Amendments at acceptance (2026-12-31)
+
+- **A1.** The premise stands in the new text of SCR-060 (section 3).
+- **A2.** Section 2: 14 refused entries against the safe 15; premise 2 (a written name is the request's own text); the longest body that can be built.
+- **A3.** O-4 has its condition: T18a4 is merged before T20d3.
+- **A4.** The client text says which `requestTooLarge` means what (section 7).
+- **A5.** The row for `docs/company/decisions.md` (section 8).
+- **A6.** Section 5 says what acceptance covers and how the owed measurement is made.
+- **A7.** Card T18a4: the table of tests, "merged before T20d3", the rulings, and a raw control byte in a call id.
 
 *Observed*: read in the named file. *Worked out*: a sum or a step of logic. *Measured*: run, by the one named. *Judgment*: an opinion.
 
@@ -36,7 +46,7 @@ The body is at its longest so: `T` bytes of entries (at most 7,339,008), then on
 | start | `{"methodResponses":[` | 20 |
 | the entries before the last call that runs | | `T` |
 | the entry of that call | `,[` name `,` `A` `,` `I` `]`, the name quoted at most 24 (`"EncryptedEmail/changes"`) | 29 + `A` + `I` |
-| each refused entry, at most 15 | `,["error",{"type":"requestTooLarge"},` `I` `]` | 38 + `I` |
+| each refused entry: at most 14 when there are entries before the last call that runs; 15 is the safe count used here | `,["error",{"type":"requestTooLarge"},` `I` `]` | 38 + `I` |
 | end | `],"sessionState":"` 43 characters `"}` | 63 |
 
 Without `T`, `A` and the ids: 20 + 29 + 15 × 38 + 63 = **682**, under the 1,024. All call ids stand in one request of at most 1,048,576 bytes, so their sum is below that. With `A` at most 8,388,608:
@@ -48,10 +58,12 @@ body ≤ T + 8,388,608 + 1,048,576 + 682
 
 The largest `T` that this sum allows is 7,339,350. The number asked for is below it, so it stands.
 
+The longest body that can be built (*worked out* by the check): 16,776,577 bytes at the door with an account id of one character, 16,776,563 for administration calls and 16,776,507 for a member over HTTP, where an account id has 36 characters. With short call ids a last answer of up to 9,438,098 bytes still fits.
+
 ### What the sum rests on
 
 1. **A written call id is never longer than it was sent.** The review *measured* one id with `\u00e9`, `\^A`, `\/` and a surrogate pair. Not run for this request. The card has a test.
-2. **A name is one of ours.** A method that is not known is answered with the name `error` (*observed*, `door.rs`), so no name from the request is written back, and its length does not count.
+2. **A written name is the request's own text** (`door.rs:312`), written only when it equals a name of ours. It stands in the same request as the call ids, so the 1,048,576 covers names and ids together, and the sum does not depend on the longest name.
 3. **The answer of one call is at most 8,388,608 bytes.** No rule in code says it for every method:
 
 | Answer | Bound | How known |
@@ -79,14 +91,14 @@ A call is refused before it runs, so no `/set` that committed is ever answered a
 
 ## 3. The text: now and new
 
-`spec/SPEC.md` is not edited. The files below change when this request is accepted; this pull request changes none of them.
+`spec/SPEC.md` is not edited. The files below were changed with the acceptance; "now" is the text as it was before.
 
 **SCR-060, the header**, after `:8`: add "**Amended by SCR-143** (the bound on the answers of a request: 7,339,008)."
 
 **SCR-060, decision 2, `:154-155`.**
 
 - Now: "**When the answers so far in a request are above 8,388,608 bytes, counted as written, each later call is answered `requestTooLarge` and is not run** (*judgment*: SCR-061's number, used once more). The first call always runs, so a client that sends the refused calls again always gets on. Without it, 16 calls could be 128 MiB (*worked out*)."
-- New: "**When the answers so far in a request are above 7,339,008 bytes, counted as written with their names, call ids and commas, each later call is answered `requestTooLarge` and is not run.** 7,339,008 is the share of an answer, 16,777,216, less one full answer of SCR-061 (8,388,608), less the largest request (1,048,576, which holds every call id), less 1,024 for the names, the refused entries and the two ends of the body (SCR-143). The first call always runs, so a client that sends the refused calls again always gets on. Without it, 16 calls could be 128 MiB (*worked out*)."
+- New: "**When the answers so far in a request are above 7,339,008 bytes, counted as written with their names, call ids and commas, each later call is answered `requestTooLarge` and is not run.** 7,339,008 is the share of an answer, 16,777,216, less the largest answer of one call (8,388,608), less the largest request (1,048,576, which holds the name and the call id of every call), less 1,024 for the refused entries and the two ends of the body (SCR-143). **This keeps the body within the share only while no answer of one call passes 8,388,608 bytes.** SCR-061, 3.2, says that for an `EncryptedEmail/get` with several ids; for every other method its card states the bound and tests it, and a call with one id rests on the limit of SCR-054. An answer above the share is still `500` `serverFail`, after its calls have run. The first call always runs, so a client that sends the refused calls again always gets on. Without it, 16 calls could be 128 MiB (*worked out*)."
 
 **SCR-060, decision 2, `:162`** (SCR-092 leaves this row as it is).
 
@@ -122,6 +134,8 @@ Two merged test files hold the old number. No test is renamed, moved, deleted or
 **Why this is not weaker.** The boundary tests keep their three points (one below, at, one above) and their single point on each side over HTTP, with every assertion, at the new number, which is stricter. The two tests that count together use halves of the constant: two halves with their framing still pass it after the second call (*worked out*: 7,339,063 against 7,339,008), so the same calls run and the same are refused. Not run for this request.
 
 ## 5. Memory: the share does not say what an answer takes
+
+Accepting this request accepts sections 2 to 4 and 6. Of this section it accepts the finding, option 3 as the plan, and the owed measurement. It changes no share and no ceiling. Whether a higher ceiling is an option at all is the CTO's to rule: SCR-092, O-1, rules "Never raise the ceiling to fit it" for the hold of the values, and the same reasoning applies here.
 
 ### What the table counts
 
@@ -170,7 +184,7 @@ SCR-060, `:156-173`, as SCR-092 amends it, counts for one request: twice the bod
 
 And one account at its limits (4 bodies of 1,048,576 counted twice, one hold, one share) fits under the ceiling only with a share of at most 20,971,520. Each measured figure is above that, so option 1 with any of them needs a higher ceiling too, or a smaller hold. This adds figures that count the request twice in part, since `delta` holds the request and its values, so it is an upper estimate. Whether a higher ceiling fits B1.3 is **not worked out**.
 
-**Recommended: 3.** *Judgment*, medium confidence. Option A first (card T18a4), then a card for 2 (a) and (b), then the measurement, then the figures. **Owed measurement:** the largest request that passes after option A, one call and two, with short and long ids, in both C libraries, before and after the copies are lowered. What would change the recommendation: the measurement showing that the copies are not where the memory goes; then 1.
+**Recommended: 3.** *Judgment*, medium confidence. Option A first (card T18a4), then a card for 2 (a) and (b), then the measurement, then the figures. **Owed measurement:** the largest request that passes after option A, one call and two, with short and long ids, in both C libraries, before and after the copies are lowered, in the way of SCR-092: both musl targets that ship, each on a processor of its own kind; and once with four accounts answering at once in one vault process. **Owed before real mail and before T20d sets the ceiling.** What would change the recommendation: the measurement showing that the copies are not where the memory goes; then 1.
 
 ## 6. Tests that the card must carry
 
@@ -187,20 +201,29 @@ Card T18a4 in `plan/tasks/T18.md` has the table. In short: a first entry of 8,38
 | SCR-092, `:318` | It lists "the 8,388,608 bytes after which later calls are refused" as unchanged by it. That stays true of SCR-092; the number is changed here |
 | T18, O-5 | Answered for the bound; the memory stays open (section 5) |
 | `crates/vault-core/src/http/ceiling.rs:9` | The comment "up to 8,388,608 bytes, and then one more call of up to as many" changes with the card |
-| Client text, `docs/api/ui-endpoints.md:413` | "When the answers so far are above 8,388,608 bytes" becomes 7,339,008. `:757` (one call) does not change |
-| Client library | None: it already has to send refused calls again |
+| Client text, `docs/api/ui-endpoints.md:413` | New: "When the answers so far are above 7,339,008 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request. A call that gets `requestTooLarge` as the first call of its request is itself too large: make it smaller." `:757` (one call) does not change |
+| Client library | A refused call that was not first is sent again first; only a first call that is refused is made smaller |
+| Card T20d3 | T18a4 stands under what it waits for (O-4) |
 
 The test files of the open branches of pull requests 376, 380 and 382 were searched for the old number: they have only a bound on one `Thread/get` answer (`src/mail/list.rs:151`), which stays (*observed*, not run).
 
-## Open points for the CTO
+## Open points, ruled by the CTO on 2026-12-31
 
-| # | Point | Options | Recommendation |
-|---|---|---|---|
-| O-1 | Where the number lives. The door sees neither the share (`MOST_ANSWER`, private to `vault-core`) nor the request's budget, which its caller sets | (a) `door.rs` writes `16_777_216 - 8_388_608 - MAX_SIZE_REQUEST - 1_024`, so it follows the request size by itself, and a test in `vault-core` with the longest body fails if the share is lowered; (b) `vault-core` gives the bound to `run_request`, which changes its signature; (c) the bound is `pub` and `vault-core` checks the sum against `MOST_ANSWER` at compile time | (a). *Judgment*, medium |
-| O-2 | The cost of option B was stated as "three accounts no longer fit the ceiling". That sum (`:173`) is from before SCR-092, which counts the hold. With B a small request takes about 18 million and 4 still run at once, as today | Keep A; or take B, which refuses no request that runs today | Keep A: it raises no memory. *Judgment*, medium |
-| O-3 | No rule bounds the answer of every method (premise 3) | (a) each method card states its bound and tests it; (b) the door refuses to add an answer above 8,388,608, which for a `/set` comes too late | (a) |
-| O-4 | Does pull request 383 wait for card T18a4 to merge, or only for this request to be accepted (its J-6)? | | Accepted is enough: nothing listens before T20d3, and T18a4 is small |
-| O-5 | The store does not bound `pkesk` and `envelope` (the CTO's ruling under 383: a small card). Until it is built, premise 3 rests on the check at ingest | | Build it before import or restore, as ruled |
+| # | Point | Ruled |
+|---|---|---|
+| O-1 | Where the number lives. The door sees neither the share (`MOST_ANSWER`, private to `vault-core`) nor the request's budget, which its caller sets | (a): `door.rs` writes `16_777_216 - 8_388_608 - MAX_SIZE_REQUEST - 1_024`, so it follows the request size by itself, and a test in `vault-core` with the longest body fails if the share is lowered |
+| O-2 | The cost of option B was stated as "three accounts no longer fit the ceiling", a sum from before SCR-092. With B a small request takes about 18 million and 4 still run at once | Keep A |
+| O-3 | No rule bounds the answer of every method (premise 3) | (a): each method card states the bound of its answer and has a test of its largest answer |
+| O-4 | Does pull request 383 wait for card T18a4 to merge, or only for this request to be accepted (its J-6)? | Accepted is enough for pull request 383, **on the condition that card T18a4 is merged before T20d3**: until something listens, no network request reaches the `500`. T20d3's card names T18a4 |
+| O-5 | The store does not bound `pkesk` and `envelope` | As ruled: card T16b6 (written on branch `529-cards-t25c4`), and before any second writer of the table `email` |
+
+## Owed elsewhere
+
+- `Mailbox/get` with `ids: null` reads every row and is bounded only while at most 256 mailboxes exist; a card of its own states and tests that bound (the CTO writes it).
+
+## 8. Row for `docs/company/decisions.md`
+
+| 2026-12-31 | SCR-143 accepted: once the entries of a request are above 7,339,008 bytes (was 8,388,608), its later calls are not run and get `requestTooLarge`, so that one more full answer, the call ids and the framing fit the answer's share of 16,777,216. No share, error name or member changes. | CTO, under the CEO's delegation | Two full answers in one request gave `500` after both calls had run. | A larger share (more memory for every request); refusing a call after it ran. | Holds only while no answer of one call passes 8,388,608 bytes; no rule in code says that for every method. The share counts the written body, not the memory: measured above it. Protected part (B5.6, the error model). |
 
 ## Not checked
 

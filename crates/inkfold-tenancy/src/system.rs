@@ -4,7 +4,8 @@
 //! (SCR-070, card T32c5); a member's own aliases and devices (SCR-072, card T32c4).
 //!
 //! No caller gets a connection, and no function takes SQL. Only [`AdminScope`], [`MemberScope`], [`InviteScope`],
-//! [`Joining`] and [`Founding`] take an account id, and only a [`NewInvite`] has a login.
+//! [`Joining`], [`Founding`] and [`SystemDb::login`] take an account id. [`SystemDb::account_ids`] gives the id of
+//! every account, and only a [`NewInvite`], an [`Account`] and a [`Login`] have a login.
 
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -26,6 +27,7 @@ mod audit;
 mod budget;
 mod intent;
 mod joining;
+mod lookup;
 mod member;
 mod submission_key;
 #[cfg(test)]
@@ -41,6 +43,7 @@ pub use joining::{
     AccessMode, Founding, Install, InstallRefusal, Invite, InviteRefusal, InviteScope, JoinRefusal,
     Joining, Lifetime, NewInvite, OwnerRemoved,
 };
+pub use lookup::Login;
 pub use member::{Alias, AliasId, Kill, KillOrder, MemberScope, OwnDevice, Revocation};
 
 /// `migration.db` of this file (SCR-063, Change 1).

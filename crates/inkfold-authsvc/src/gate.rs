@@ -89,7 +89,8 @@ pub enum PasswordRefusal {
     Wait(u64),
 }
 
-/// The tokens and the open logins, as `vault-auth` answers for them (SCR-064, decision 3).
+/// The tokens and the open logins, as `vault-auth` answers for them (SCR-064, decision 3). `account` says whose
+/// question it is, for the limit of two at a time (decision 4); it is not sent.
 ///
 /// **[`use_access`](Self::use_access), [`refresh`](Self::refresh), [`log_out`](Self::log_out),
 /// [`login_finish`](Self::login_finish) and [`password_finish`](Self::password_finish) are one transaction each,
@@ -114,6 +115,7 @@ pub trait Tokens: Sync {
     /// [`tokens::Tokens::use_access`](crate::tokens::Tokens::use_access).
     fn use_access(
         &self,
+        account: AccountId,
         token: &TokenHash,
         now: u64,
     ) -> impl Future<Output = Result<Result<(), InvalidToken>, Failure>> + Send;
@@ -123,6 +125,7 @@ pub trait Tokens: Sync {
     /// gives a pair.
     fn refresh(
         &self,
+        account: AccountId,
         device: DeviceId,
         token: &TokenHash,
         now: u64,
@@ -131,6 +134,7 @@ pub trait Tokens: Sync {
     /// [`tokens::Tokens::logout`](crate::tokens::Tokens::logout).
     fn log_out(
         &self,
+        account: AccountId,
         token: &TokenHash,
         now: u64,
     ) -> impl Future<Output = Result<Result<(), InvalidToken>, Failure>> + Send;
@@ -139,6 +143,7 @@ pub trait Tokens: Sync {
     /// waits with a clock of its own.
     fn login_start(
         &self,
+        account: AccountId,
         device: DeviceId,
         ke1: &[u8; KE1_LEN],
     ) -> impl Future<Output = Result<Result<[u8; KE2_LEN], LoginStartRefusal>, Failure>> + Send;
@@ -149,6 +154,7 @@ pub trait Tokens: Sync {
     /// [`LoginFailed`]. Without that a login with the old password survives a password change.
     fn login_finish(
         &self,
+        account: AccountId,
         device: DeviceId,
         ke3: &[u8; KE3_LEN],
         now: u64,
@@ -157,6 +163,7 @@ pub trait Tokens: Sync {
     /// Counts and waits like a login start of the token's device.
     fn password_start(
         &self,
+        account: AccountId,
         token: &TokenHash,
         request: &[u8; REGISTRATION_REQUEST_LEN],
         now: u64,
@@ -168,6 +175,7 @@ pub trait Tokens: Sync {
     /// login: another device's change may have come before.
     fn password_finish(
         &self,
+        account: AccountId,
         token: &TokenHash,
         upload: &[u8; RECORD_LEN],
         now: u64,
@@ -372,6 +380,14 @@ pub struct Token {
     found: Access,
 }
 
+impl Token {
+    /// The first second in which the token is refused.
+    #[must_use]
+    pub fn ends(&self) -> u64 {
+        self.found.end
+    }
+}
+
 /// What a request with an access token is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purpose {
@@ -421,6 +437,8 @@ pub struct Caller {
     token: TokenHash,
     /// The time of the second step.
     time: u64,
+    /// [`Token::ends`] of the token, as it was stored at the step that made this.
+    ends: u64,
     proofs: Arc<AccountProofs>,
 }
 
@@ -444,6 +462,12 @@ impl Caller {
     pub fn origin(&self) -> Origin {
         self.origin
     }
+
+    /// The first second in which the token of this request is refused.
+    #[must_use]
+    pub fn ends(&self) -> u64 {
+        self.ends
+    }
 }
 
 /// The proof of a call without an access token, and what it must be for.
@@ -460,6 +484,7 @@ pub struct Signed<'a> {
 
 /// Both steps of a proof without a token have passed.
 struct Proven {
+    account: AccountId,
     state: AccountState,
     /// The time with which the proof was judged.
     time: u64,
@@ -571,7 +596,8 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         let device = in_order(device)?;
         allowed(device.state, found.origin, step.purpose)?;
         if found.first_use {
-            self.tokens.use_access(&step.token, time).await??;
+            let used = self.tokens.use_access(found.account, &step.token, time);
+            used.await??;
         }
         Ok(caller(&found, &device, step.token, time, step.proofs))
     }
@@ -604,7 +630,10 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
     /// `InvalidToken`, or a failure.
     pub async fn log_out(&self, caller: Caller) -> Result<Answer<()>, Refused> {
         let nonce = caller.proofs.nonce(caller.time)?;
-        let done = self.tokens.log_out(&caller.token, caller.time).await;
+        let done = self
+            .tokens
+            .log_out(caller.account, &caller.token, caller.time);
+        let done = done.await;
         with_nonce(nonce, flat(done))
     }
 
@@ -620,8 +649,14 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         let nonce = caller.proofs.nonce(caller.time)?;
         let work = async {
             from_login(caller.origin)?;
-            let Caller { token, time, .. } = &caller;
-            flat(self.tokens.password_start(token, request, *time).await)
+            let Caller {
+                account,
+                token,
+                time,
+                ..
+            } = &caller;
+            let start = self.tokens.password_start(*account, token, request, *time);
+            flat(start.await)
         };
         with_nonce(nonce, work.await)
     }
@@ -638,8 +673,14 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         let nonce = caller.proofs.nonce(caller.time)?;
         let work = async {
             from_login(caller.origin)?;
-            let Caller { token, time, .. } = &caller;
-            flat(self.tokens.password_finish(token, upload, *time).await)
+            let Caller {
+                account,
+                token,
+                time,
+                ..
+            } = &caller;
+            let finish = self.tokens.password_finish(*account, token, upload, *time);
+            flat(finish.await)
         };
         with_nonce(nonce, work.await)
     }
@@ -661,7 +702,12 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         if found == Judgment::Unknown {
             return Err(Refusal::InvalidToken.into());
         }
-        let Proven { state, time, nonce } = self.prove(device, signed, now).await?;
+        let Proven {
+            account,
+            state,
+            time,
+            nonce,
+        } = self.prove(device, signed, now).await?;
         let work = async {
             // Reuse comes before the state of the account: a suspension must not hide it. What was found with
             // the clock says only that the token is *spent*. The refresh judges it with the time of the proof,
@@ -669,7 +715,7 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
             if found == Judgment::Live {
                 active(state)?;
             }
-            match self.tokens.refresh(device, &token, time).await? {
+            match self.tokens.refresh(account, device, &token, time).await? {
                 Refreshed::Pair(pair) => Ok(pair),
                 Refreshed::InvalidToken => Err(Refusal::InvalidToken),
                 Refreshed::Reused => Err(Refusal::Reused),
@@ -693,7 +739,7 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         let proven = self.prove(device, signed, now).await.map_err(hidden)?;
         let work = async {
             active(proven.state)?;
-            flat(self.tokens.login_start(device, ke1).await)
+            flat(self.tokens.login_start(proven.account, device, ke1).await)
         };
         with_nonce(proven.nonce, work.await)
     }
@@ -712,7 +758,10 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         let proven = self.prove(device, signed, now).await.map_err(hidden)?;
         let work = async {
             active(proven.state)?;
-            flat(self.tokens.login_finish(device, ke3, proven.time).await)
+            let finish = self
+                .tokens
+                .login_finish(proven.account, device, ke3, proven.time);
+            flat(finish.await)
         };
         with_nonce(proven.nonce, work.await)
     }
@@ -736,6 +785,7 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         let accepted = checked.finish(standing, &signed.body_sha256);
         let Answer { nonce, .. } = with_nonce(nonce, accepted.map_err(Refusal::from))?;
         Ok(Proven {
+            account: device.account,
             state: device.state,
             time,
             nonce,
@@ -829,6 +879,7 @@ fn caller(
         origin: found.origin,
         token,
         time,
+        ends: found.end,
         proofs,
     }
 }

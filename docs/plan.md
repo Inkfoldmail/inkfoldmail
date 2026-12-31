@@ -135,7 +135,7 @@ card's own branch and arrives here when that card merges.
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | merged (115) |
 | [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | `268-t16c5` | 213 | merged (213). Its contract lines are on `main` (203, 209). The migration `004.sql` for `outbound_store` is not in its pull request: T32c6. The module that writes the table is a card of its own, owed by the CTO |
-| [T16c6](../plan/tasks/T16.md) | open a message's blob by its id | none | none | written; released by the CTO when this pull request merges |
+| [T16c6](../plan/tasks/T16.md) | open a message's blob by its id | `414-t16c6` | 291 | built, waits for its review |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` | none | none | cut to the end: T16c1 to T16c6, and T26c1 for the push handles. T16c3 is held; mail that a client sealed has no contract (T16, C6-1) |
 | [T16c1](../plan/tasks/T16.md) | mailboxes, and how a `/set` runs in the store | `286-t16c1` | 210 | merged (210) |
 | [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | `302-t16c2` | 219 | merged (219) ([status](../plan/status/T16c2.md)) |
@@ -187,7 +187,7 @@ card's own branch and arrives here when that card merges.
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | `394-t22d3b` | 271 | released by the CTO on 2026-12-30, in review. A test install only: a release refuses until the CEO answers O-33. Its database is `/auth/auth.db` (SCR-104) |
-| [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | none | none | written, not released; waits for the CTO's release alone |
+| [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | `412-t22d4a` | 300 | released by the CTO on 2026-12-30, open (300) ([status](../plan/status/T22d4a.md)). Never run against a real `vault-auth` |
 | [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | none | none | written, not released; waits for T22d4a |
 | [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for T22d4b. D4-9 is open (where the key is compared, the `500`/`503` answers, `Caller::key` in `gate.rs`): not released until the CTO rules it |
 | [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | none | none | written, not released; waits for T22d4c |
@@ -258,7 +258,7 @@ card's own branch and arrives here when that card merges.
 | [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (proposed, pull request 236) and for the CEO's answer on its sentence for INV-11 |
 | [T32c8](../plan/tasks/T32.md) | version 5 of `system.db`, domains, and the address of every account (SCR-003, part a) | none | none | card written, not released; built before T32c7; waits for the contract lines of version 5, for one layer line (the CTO, G3) and for T02i |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
-| [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | none | none | written; released by the CTO when this pull request merges |
+| [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | `411-t32e` | 290 | built, in review |
 | [T32f](../plan/tasks/T32.md) | the pool closes a connection that the store would refuse | `425-t32f` | 297 | released by the CTO on 2026-12-30, built in pull request 297 ([status](../plan/status/T32f.md)) |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |

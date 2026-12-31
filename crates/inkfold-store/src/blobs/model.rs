@@ -233,11 +233,13 @@ impl Disk for ModelDisk {
         }))
     }
 
-    fn open(&self, file: &Path) -> io::Result<Box<dyn Read>> {
+    fn open(&self, file: &Path) -> io::Result<(u64, Box<dyn Read + Send>)> {
         let (state, result) = self.step("open");
         result?;
         match &state.nodes[state.find(file)?] {
-            Node::File { data, .. } => Ok(Box::new(io::Cursor::new(data.clone()))),
+            Node::File { data, .. } => {
+                Ok((data.len() as u64, Box::new(io::Cursor::new(data.clone()))))
+            }
             Node::Dir(_) => Err(ErrorKind::IsADirectory.into()),
         }
     }

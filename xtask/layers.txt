@@ -235,6 +235,10 @@ dev-allow vault-core proptest
 dev-allow vault-core inkfold-tenancy
 # Card T20d1a: the start of the process; rustls for the two checks of the link's key (SCR-074, part 2, rule 7).
 allow vault-core inkfold-config inkfold-tenancy rustix rustls
+# Card T22d4a (D4-1, ruled 2026-12-30): the client of vault-auth. Only its two ends name the frames.
+allow vault-core inkfold-authsvc inkfold-evp
+names inkfold-evp CoreToAuth vault-auth vault-core
+names inkfold-evp AuthToCore vault-auth vault-core
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

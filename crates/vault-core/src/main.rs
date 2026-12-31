@@ -42,6 +42,8 @@ mod health;
 mod http;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T37f calls it"))]
 mod links;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T22d4c calls it"))]
+mod logins;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 joins it"))]
 mod methods;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T25c has the sender"))]

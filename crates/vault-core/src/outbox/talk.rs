@@ -196,6 +196,8 @@ impl Talk {
         now: u64,
     ) {
         self.settle(now);
+        // Read before the status drops what held this submission.
+        let earlier = self.held.get(&(account, id)).map_or(0, |held| held.named);
         let named = self
             .open
             .as_mut()
@@ -227,19 +229,22 @@ impl Talk {
             self.held.remove(&(account, id));
         }
         let until = match wait {
-            // The later end stands: a shorter `Later` cuts no wait, of the account or of the one that heard it.
             Some(Wait::Account(until)) => {
                 let end = self.accounts.entry(account).or_default();
                 *end = (*end).max(until);
-                *end
+                until
             }
             Some(Wait::Submission(until)) => until,
             None => return,
         };
-        self.held.entry((account, id)).or_default().named = until;
+        // A shorter wait cuts no longer one, of the account or of this submission. An end that only another submission
+        // heard holds this one through `account_from` alone.
+        self.held.entry((account, id)).or_default().named = earlier.max(until);
     }
 
-    /// The next frame of the conversation, if any. The same until `wrote`.
+    /// The next frame of the conversation, if any. The same answer until `wrote`, or until the time or a status makes a
+    /// `Stop` owed. **`wrote` is for the `Do` given last,** so this is not asked from the moment a frame is handed to the
+    /// link until the link says that it is written: a frame is given up before its write begins, or written.
     pub fn next_do(&mut self, now: u64) -> Option<Do> {
         self.settle(now);
         self.handed = self.open.as_ref().and_then(|open| match open.phase {

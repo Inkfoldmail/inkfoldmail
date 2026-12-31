@@ -372,6 +372,18 @@ fn a_send_judged_after_the_next_submit_starts_no_body() {
     assert!(is_quiet(&mut talk, 125), "and no `Stop`");
 }
 
+/// The mark is not enough: the caller says `in_time: false` for an account that is not active, and nothing goes.
+#[test]
+fn a_marked_send_judged_not_in_time_starts_nothing() {
+    for reply in [Reply::Pieces, Reply::SubmitStop] {
+        let mut talk = linked();
+        let ask = talk.submitted(A, X, 10, NOW);
+        assert!(talk.in_time(A, X, ask, NOW));
+        talk.judged(A, X, LATE, Some(reply), None, NOW);
+        assert!(is_quiet(&mut talk, NOW));
+    }
+}
+
 /// Ruling 1: no piece before `store_heard`, whatever `judged` is told.
 #[test]
 fn a_send_judged_before_any_store_starts_no_body() {
@@ -396,6 +408,51 @@ fn a_shorter_later_cuts_no_longer_one() {
         assert!(!talk.may_go(A, X, 39_999));
         assert!(talk.may_go(A, X, 40_000));
     }
+}
+
+/// A `sending` row goes whatever the account's end is, so each waits for what it heard itself.
+#[test]
+fn a_hearer_waits_for_its_own_end_and_not_for_the_accounts() {
+    const Z: SubmissionId = SubmissionId([3; 16]);
+    let mut talk = linked();
+    hears_wait(
+        &mut talk,
+        X,
+        Status::Later(40_000),
+        Wait::Account(40_000),
+        0,
+    );
+    hears_wait(&mut talk, Y, Status::Later(600), Wait::Account(601), 1);
+    assert_eq!(talk.account_from(A), 40_000);
+    assert!(!talk.may_go(A, Y, 600));
+    assert!(talk.may_go(A, Y, 601));
+    assert!(!talk.may_go(A, X, 39_999));
+    assert!(talk.may_go(A, Z, 1), "it heard nothing");
+}
+
+#[test]
+fn a_shorter_wait_cuts_no_longer_one_of_the_same_submission() {
+    for wait in [Wait::Account, Wait::Submission] {
+        let mut talk = linked();
+        hears_wait(&mut talk, X, Status::Later(1), wait(40_000), 0);
+        hears_wait(&mut talk, X, Status::Later(1), wait(601), 1);
+        assert!(!talk.may_go(A, X, 39_999));
+        assert!(talk.may_go(A, X, 40_000));
+    }
+}
+
+/// **The cost of a broken rule, and not a wanted behaviour.** `next_do` is asked while the last piece is being written:
+/// the `Stop` takes the piece's place, `wrote` is taken for the `Stop`, and a whole body is asked about again.
+#[test]
+fn next_do_asked_during_a_write_costs_a_backoff() {
+    let mut talk = last_piece_out();
+    assert!(matches!(talk.next_do(120), Some(Do::Stop)));
+    // The link says that the piece is written.
+    talk.wrote(121);
+    assert!(!talk.is_open(121));
+    assert!(is_quiet(&mut talk, 121));
+    assert!(!talk.may_go(A, X, 124));
+    assert!(talk.may_go(A, X, 125));
 }
 
 /// A body of one piece, handed out at 0.

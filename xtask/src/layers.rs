@@ -1294,6 +1294,8 @@ mod tests {
             ("SetQuotaLimit", "vault-core", "inkfoldmail-admin"),
             ("AuthContext", "inkfold-jmap", "inkfold-ingest"),
             ("AccountDbPool", "vault-core", "inkfold-jmap"),
+            // The third exception to the account-data rule: `inkfold-ingest` hands the handles on and cannot open them.
+            ("PushHandles", "vault-core", "inkfold-ingest"),
         ] {
             let text = format!("fn f() {{ {word} }}");
             assert_eq!(found(allowed, &text), [""; 0], "{word}");

@@ -332,9 +332,27 @@ fn allows_compares_whole_labels() {
     }
     let host = |label: usize| format!("{}.example.net", "a".repeat(label));
     assert_eq!(host(243).len(), 255);
-    assert!(star.allows(&host(243)));
-    assert!(star.allows(&format!("{}.", host(243))));
-    assert!(!star.allows(&host(244)));
+    assert!(!star.allows(&host(243)));
+}
+
+#[test]
+fn allows_under_a_star_only_a_name_of_the_grammar() {
+    let star = with_mx("*.example.net").unwrap();
+    let longest = format!("{}.example.net", "a".repeat(63));
+    assert!(star.allows(&longest));
+    assert!(star.allows(&format!("{longest}.")));
+    for host in [
+        "a b.example.net",
+        "*.example.net",
+        "a\\.example.net",
+        "a\0.example.net",
+        "a\n.example.net",
+        "a_b.example.net",
+        "-a-.example.net",
+        &format!("{}.example.net", "a".repeat(64)),
+    ] {
+        assert!(!star.allows(host), "{host:?}");
+    }
 }
 
 #[test]

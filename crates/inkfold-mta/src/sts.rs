@@ -95,7 +95,8 @@ impl Policy {
     #[must_use]
     pub fn allows(&self, host: &str) -> bool {
         let host = host.strip_suffix('.').unwrap_or(host);
-        if host.is_empty() || !host.is_ascii() || host.len() > DOMAIN {
+        // Under `*.` too, only a name of the grammar is a host: the first label comes from DNS, which holds any byte.
+        if !is_domain(host) {
             return false;
         }
         self.patterns
@@ -202,13 +203,10 @@ pub fn read_policy(body: &[u8], budget: &mut Budget) -> Result<Policy, PolicyErr
     let (mut version, mut mode, mut max_age) = (false, None, None);
     let mut patterns = Vec::new();
     for line in body.split_inclusive('\n') {
-        // A CR belongs to the end of a line only before its LF.
+        // A CR belongs to the end of a line only before its LF. Any other stays, and fails the checks below.
         let line = line
             .strip_suffix('\n')
             .map_or(line, |line| line.strip_suffix('\r').unwrap_or(line));
-        if line.contains('\r') {
-            return Err(PolicyError::Line);
-        }
         if line.bytes().all(is_wsp) {
             continue;
         }

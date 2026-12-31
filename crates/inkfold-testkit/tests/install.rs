@@ -947,7 +947,10 @@ mod tests {
             let shown = installed(Program::VaultCore, |c| {
                 Ok(c.link()?.vault_certificate.clone())
             });
-            let seed = input.last_chunk().unwrap();
+            // The link's key, of 48 bytes, and then the key for clients (SCR-112).
+            let (link, client) = input.split_at(52);
+            assert_eq!(client, items(&[CLIENT_KEY.to_vec()]).unwrap());
+            let seed = link.last_chunk().unwrap();
             assert_eq!(input[..4], [0, 0, 0, 48]);
             let public = SigningKey::from_bytes(seed).verifying_key();
             assert!(contains(&shown.unwrap(), public.as_bytes()));

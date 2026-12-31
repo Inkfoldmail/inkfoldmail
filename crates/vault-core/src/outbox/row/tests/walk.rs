@@ -36,6 +36,8 @@ enum ToVault {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ToEdge {
     Submit,
+    /// Numbered only: a `Submit` that the vault has written another behind. Its `Send` carries an older `ask`.
+    OlderSubmit,
     Pieces,
     SubmitStop,
     OutDone,
@@ -79,6 +81,8 @@ struct World {
     /// Lost, put back or damaged.
     faults: u8,
     put_back: bool,
+    /// A `Send` names the `Submit` that it answers (SCR-126).
+    numbered: bool,
 }
 
 impl World {
@@ -109,6 +113,7 @@ impl World {
             stops: 0,
             faults: 0,
             put_back: false,
+            numbered: false,
         }
     }
 
@@ -132,6 +137,24 @@ impl World {
 
     fn say(&mut self, status: Status) {
         self.to_vault.push(ToVault::Status(status));
+    }
+
+    /// Writes a `Submit`. Numbered, its `ask` is greater than every earlier one, so no `Send` under way is in time.
+    fn submit(&mut self) {
+        if self.numbered {
+            for frame in &mut self.to_vault {
+                if *frame == ToVault::Status(IN_TIME) {
+                    *frame = ToVault::Status(LATE);
+                }
+            }
+            for frame in &mut self.to_edge {
+                if *frame == ToEdge::Submit {
+                    *frame = ToEdge::OlderSubmit;
+                }
+            }
+        }
+        self.to_edge.push(ToEdge::Submit);
+        self.asked = true;
     }
 
     /// A new link, or a new start of either side. What was under way is gone.
@@ -168,10 +191,7 @@ impl World {
             && !self.asked
             && matches!(self.row.state, State::Unknown)
         {
-            steps.push(self.with(|next| {
-                next.to_edge.push(ToEdge::Submit);
-                next.asked = true;
-            }));
+            steps.push(self.with(Self::submit));
         }
         steps.push(self.with(|next| {
             let gate = Gate {
@@ -185,8 +205,7 @@ impl World {
             let (row, submit) = self.row.begin(now, &gate);
             next.row = row;
             if submit {
-                next.to_edge.push(ToEdge::Submit);
-                next.asked = true;
+                next.submit();
             }
         }));
         if !self.to_vault.is_empty() {
@@ -205,9 +224,11 @@ impl World {
     }
 
     fn vault_hears(&mut self, status: Status, broken: Broken) {
+        // Numbered, a `Send` with an older `ask` leaves the vault waiting for the one of its last `Submit`.
+        let older = self.numbered && status == LATE;
         let status = match status {
             Status::Send { .. } => Status::Send {
-                in_time: self.asked,
+                in_time: self.asked && !older,
             },
             Status::Accepted(number) => {
                 self.store = self.store.accepted(number);
@@ -215,7 +236,7 @@ impl World {
             }
             _ => status,
         };
-        self.asked = false;
+        self.asked &= older;
         let was = self.row.at(self.now(), Some(&self.store)).state;
         let heard = hear(Some(self.row), status, self.now(), &self.store);
         self.row = heard.row.unwrap();
@@ -250,7 +271,7 @@ impl World {
                     journal.done = journal.end.is_some();
                 }
             })),
-            ToEdge::Submit => {
+            ToEdge::Submit | ToEdge::OlderSubmit => {
                 // From the journal, before every other line.
                 let known = self
                     .journal
@@ -262,7 +283,8 @@ impl World {
                 });
                 steps.push(next.with(|next| {
                     next.body = answer == IN_TIME;
-                    next.say(answer);
+                    let older = self.to_edge[0] == ToEdge::OlderSubmit && answer == IN_TIME;
+                    next.say(if older { LATE } else { answer });
                 }));
             }
             ToEdge::Pieces if !self.body => steps.push(next),
@@ -417,8 +439,12 @@ struct Found {
 
 /// Every state that some order of steps reaches.
 fn walk(broken: Broken, faults: bool) -> Found {
-    let mut numbers = HashMap::from([(World::new(), 0)]);
-    let mut worlds = vec![World::new()];
+    walk_from(World::new(), broken, faults)
+}
+
+fn walk_from(start: World, broken: Broken, faults: bool) -> Found {
+    let mut numbers = HashMap::from([(start.clone(), 0)]);
+    let mut worlds = vec![start];
     let mut before: Vec<Vec<usize>> = vec![Vec::new()];
     let mut here = 0;
     while here < worlds.len() {
@@ -509,4 +535,18 @@ fn a_refusal_that_the_edge_takes_back_can_be_false() {
     let found = walk(Broken::VerdictChanges, false);
     assert!(found.false_no > 0, "{found:?}");
     assert_eq!(found.too_many_copies, 0, "{found:?}");
+}
+
+/// SCR-126: with the number in `Submit` and `Send` the verdict may change and no answer is false. Without it, the test
+/// above still finds one.
+#[test]
+fn numbered_no_refusal_is_false_also_when_the_verdict_changes() {
+    let numbered = World {
+        numbered: true,
+        ..World::new()
+    };
+    let found = walk_from(numbered, Broken::VerdictChanges, false);
+    assert_eq!((found.false_no, found.too_many_copies), (0, 0), "{found:?}");
+    // Measured: 2,834. Fewer than unnumbered, because no second body goes.
+    assert!(found.states >= 2_800, "{found:?}");
 }

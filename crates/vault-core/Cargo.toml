@@ -6,13 +6,14 @@ publish.workspace = true
 
 [features]
 # For a test install only, never for a release: the link's key comes on standard input (SCR-074, part 2).
-test-install = ["inkfold-config/test-install", "dep:rustls"]
+test-install = ["inkfold-config/test-install", "dep:rustls", "dep:tokio-rustls", "inkfold-evp/tls"]
 
 [dependencies]
 hyper = { version = "1.13.1", default-features = false, features = ["http1", "server"] }
 inkfold-authsvc = { path = "../inkfold-authsvc" }
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }
+inkfold-ingest = { path = "../inkfold-ingest" }
 inkfold-jmap = { path = "../inkfold-jmap" }
 inkfold-obs = { path = "../inkfold-obs" }
 inkfold-store = { path = "../inkfold-store" }
@@ -22,11 +23,14 @@ rustix = { version = "=1.1.6", default-features = false, features = ["fs", "proc
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"], optional = true }
 sha2 = { version = "0.11.3", default-features = false }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, optional = true }
 zeroize = "1"
 
 [dev-dependencies]
 ed25519-dalek = { version = "3.0.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# For the paused clock under which the deadlines of the link are tested.
+tokio = { version = "1.55.1", default-features = false, features = ["test-util"] }
 
 [lints]
 workspace = true

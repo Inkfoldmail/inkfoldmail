@@ -1,6 +1,6 @@
 //! Step 6 of the start: the link's private key (SCR-074, part 2). Only a test install has a way to get it, from standard
 //! input, and only a build with the feature `test-install` contains it. **This is no format for keys at rest.** The key
-//! is checked and dropped: card T20d2 has the link that uses it.
+//! is checked and handed to the link (card T20d2).
 //!
 //! Not reviewed by a cryptographer. For disposable test keys only.
 
@@ -10,6 +10,8 @@ use std::io::{ErrorKind, Read};
 
 use inkfold_config::{Link, TEST_MARKER};
 use inkfold_obs::{error, warn};
+
+use crate::edge_link::Key;
 #[cfg(feature = "test-install")]
 use rustls::crypto::aws_lc_rs::sign::any_eddsa_type;
 #[cfg(feature = "test-install")]
@@ -92,7 +94,7 @@ pub fn log_marker() {
 
 /// Refuses, and does not read `input`.
 #[cfg(not(feature = "test-install"))]
-pub fn unlock(_input: File, _link: &Link) -> Result<(), Locked> {
+pub fn unlock(_input: File, _link: &Link) -> Result<Key, Locked> {
     Err(Locked::NoWay)
 }
 
@@ -101,7 +103,7 @@ pub fn unlock(_input: File, _link: &Link) -> Result<(), Locked> {
 /// `input` is a copy of the descriptor of standard input, and never `std::io::stdin()`, which reads into a buffer of
 /// its own that nobody wipes.
 #[cfg(feature = "test-install")]
-pub fn unlock(input: File, link: &Link) -> Result<(), Locked> {
+pub fn unlock(input: File, link: &Link) -> Result<Key, Locked> {
     let bytes = read(input, BUDGET)?;
     let items = items(&bytes, BUDGET)?;
     let [key] = &*items else {
@@ -111,9 +113,9 @@ pub fn unlock(input: File, link: &Link) -> Result<(), Locked> {
     let key = any_eddsa_type(&PrivatePkcs8KeyDer::from(*key)).map_err(|_| Locked::KeyRefused)?;
     let certificate = vec![link.vault_certificate.clone().into()];
     // An answer that says "unknown" is a refusal too.
-    CertifiedKey::new(certificate, key)
-        .keys_match()
-        .map_err(|_| Locked::OtherLinkKey)
+    let key = CertifiedKey::new(certificate, key);
+    key.keys_match().map_err(|_| Locked::OtherLinkKey)?;
+    Ok(std::sync::Arc::new(key))
 }
 
 /// What the reader of the keys may take (INV-5).

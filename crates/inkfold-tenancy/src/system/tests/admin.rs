@@ -8,6 +8,8 @@ use super::super::admin::*;
 use super::intents::states;
 use super::*;
 
+mod offboard;
+
 const CARA: AccountId = AccountId([0xc3; 16]);
 const DORA: AccountId = AccountId([0xd4; 16]);
 const EDDA: AccountId = AccountId([0xe5; 16]);

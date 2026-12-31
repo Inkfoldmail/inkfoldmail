@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, SystemTime};
 
 use inkfold_evp::{AuditHead, FRAME, HANDSHAKE, PING_EVERY, SILENT};
-use inkfold_ingest::{Ingest, Links, Listen, Port, Terms, Times};
+use inkfold_ingest::{Ingest, Links, Listen, Own, OwnLink, Port, Terms, Times};
 use inkfold_store::{AccountUuid, InsertDelivery, LimitSet, SetQuotaLimit};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Builder;
@@ -51,6 +51,26 @@ impl Port for Heard {
     fn audit_head(&self, head: AuditHead) {
         println!("GOT audit {} {:?}", head.seq, head.hash);
     }
+}
+
+/// The vault has nothing of its own to say here.
+struct Quiet;
+
+impl Own for Quiet {
+    type Link = Self;
+    fn start(&self, _: usize) -> Self {
+        Quiet
+    }
+}
+
+impl OwnLink for Quiet {
+    fn ready(&self) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
+    fn ask(&self) -> impl Future<Output = Option<Vec<u8>>> + Send {
+        std::future::ready(None)
+    }
+    fn written(&self) {}
 }
 
 /// The child's end of the two pipes: `raise` sets the quota limit. When the parent is gone, so is the child.
@@ -106,7 +126,7 @@ fn the_vault_process() {
         let runs = migration.subscribe();
         let mut links = Links::new(1);
         match links
-            .serve(&socket, &take, &Heard, &|_| {}, &runs, terms)
+            .serve(&socket, &take, &Heard, &Quiet, &|_| {}, &runs, terms)
             .await {}
     });
 }

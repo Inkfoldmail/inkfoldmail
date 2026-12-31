@@ -13,6 +13,7 @@ use crate::blobs::FsBlobStore;
 use crate::names::database_path;
 use crate::{AccountUuid, StoreError};
 
+mod blob;
 mod create;
 mod email;
 mod insert;

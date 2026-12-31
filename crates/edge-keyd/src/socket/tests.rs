@@ -21,8 +21,8 @@ use crate::dkim::tests::example_domain;
 use crate::frames::IpcFrames;
 use crate::key::tests::P256;
 use crate::serve::tests::{
-    Client, HASH, NOT_ALLOWED, Reply, SCHEME, dkim_example, frame, largest_dkim, read_answer,
-    runtime, seal_key, serve_all, settings, shakes,
+    Client, HASH, NOT_ALLOWED, Reply, SCHEME, dkim_example, frame, largest_dkim, link_frame,
+    link_key, read_answer, runtime, seal_key, serve_all, settings, shakes, signs_link,
 };
 use crate::serve::{Audit, AuditFailed, Daemon, Entry};
 
@@ -49,7 +49,7 @@ pub fn until(what: &str, mut met: impl FnMut() -> bool) {
 
 /// The parent of the three directories.
 const PARENT: &str = "KEYD_TEST_RUN";
-/// Owner and groups of the directories, then the UIDs of `edge-smtpd` and `edge-out`.
+/// Owner and groups of the directories, then the UIDs of `edge-smtpd`, `edge-out` and `edge-spool`.
 const IDS: &str = "KEYD_TEST_IDS";
 /// The daemon locks its memory first.
 const LOCKS: &str = "KEYD_TEST_LOCKS";
@@ -62,6 +62,8 @@ const FINDS: &str = "KEYD_TEST_FINDS";
 /// `edge-out` that no text gives.
 pub const FROM_SMTPD: usize = 300;
 pub const FROM_OUT: usize = 64;
+/// And for `edge-spool` (SCR-084, decision 5).
+pub const FROM_SPOOL: usize = 2;
 
 struct NoAudit;
 
@@ -101,6 +103,8 @@ fn the_program() {
     settings.edge_out.uid = ids[5];
     settings.edge_smtpd.connections = FROM_SMTPD;
     settings.edge_out.connections = FROM_OUT;
+    settings.edge_spool.uid = ids[6];
+    settings.edge_spool.connections = FROM_SPOOL;
     // As many domains as a configuration may have (card T13d1).
     let domains = (0..7).map(|number| match number {
         0 => example_domain(crate::dkim::tests::DOMAIN),
@@ -110,6 +114,7 @@ fn the_program() {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        link_key(),
         seal_key(),
         domains,
         IpcFrames,
@@ -126,6 +131,7 @@ fn the_program() {
 fn call(run: &Path, directory: &str, finds: &str) {
     let path = run.join(directory).join("socket");
     let out = directory == "keyd-out";
+    let spool = directory == "keyd-spool";
     let ask = |request: &[u8]| {
         let mut client = Client::connect(&path);
         client.send(request);
@@ -137,7 +143,13 @@ fn call(run: &Path, directory: &str, finds: &str) {
             // The two fields, and no refusal, which has 6 bytes.
             assert!(answer.unwrap().unwrap().len() > 1000);
         }
+        // The key of [`link_key`].
+        "a signature" if spool => assert!(signs_link(&mut Client::connect(&path), &[11; 32])),
         "a signature" => assert!(Client::connect(&path).signs()),
+        "a signature of the test install" => {
+            let seed = crate::unlock::tests::LINK_SEED;
+            assert!(signs_link(&mut Client::connect(&path), seed));
+        }
         "a handshake" => assert!(shakes(&path)),
         // The right frames of another role.
         "a refusal" => {
@@ -154,6 +166,7 @@ fn call(run: &Path, directory: &str, finds: &str) {
             assert_eq!(refused.kind(), ErrorKind::PermissionDenied);
         }
         "a full load" if out => load(&path, FROM_OUT, &largest_dkim()),
+        "a full load" if spool => load(&path, FROM_SPOOL, &link_frame(&HASH)),
         "a full load" => load(&path, FROM_SMTPD, &frame(SCHEME, &HASH)),
         other => panic!("{other}"),
     }
@@ -227,8 +240,13 @@ pub fn caller(run: &Path, (uid, gid): (u32, u32), directory: &str, finds: &str) 
 }
 
 /// A process of each role that takes all its places.
-pub fn full_load(run: &Path) -> [Load; 2] {
-    [(EDGE_SMTPD, "keyd-smtpd"), (EDGE_OUT, "keyd-out")].map(|(id, directory)| {
+pub fn full_load(run: &Path) -> [Load; 3] {
+    [
+        (EDGE_SMTPD, "keyd-smtpd"),
+        (EDGE_OUT, "keyd-out"),
+        (EDGE_SPOOL, "keyd-spool"),
+    ]
+    .map(|(id, directory)| {
         let mut command = caller(run, (id, id), directory, "a full load");
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = command.stderr(Stdio::inherit()).spawn().unwrap();
@@ -330,7 +348,7 @@ impl Edge {
     fn start_with(&self, mut command: Command) -> Running {
         let made = fs::metadata(&self.root).unwrap();
         let (uid, gid) = (made.uid(), made.gid());
-        let ids = format!("{uid} {gid} {gid} {gid} {uid} {}", uid + 1);
+        let ids = format!("{uid} {gid} {gid} {gid} {uid} {} {}", uid + 1, uid + 2);
         command.env(IDS, ids);
         self.spawn(command)
     }
@@ -360,8 +378,9 @@ impl Edge {
     /// The daemon for the real UIDs. The caller of this sets the one that it runs under.
     pub fn real(&self) -> Command {
         let mut command = program(&self.run());
-        let ids =
-            format!("{EDGE_KEYD} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL} {EDGE_SMTPD} {EDGE_OUT}");
+        let ids = format!(
+            "{EDGE_KEYD} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL}"
+        );
         command.env(IDS, ids);
         command
     }
@@ -386,7 +405,7 @@ impl Edge {
     }
 
     /// A process of each role that takes all its places.
-    pub fn full_load(&self) -> [Load; 2] {
+    pub fn full_load(&self) -> [Load; 3] {
         full_load(&self.run())
     }
 }
@@ -717,7 +736,7 @@ fn each_caller_has_its_directory_its_group_and_its_role() {
         [
             (path("keyd-smtpd"), 47_101, Some(Role::EdgeSmtpd)),
             (path("keyd-out"), 47_102, Some(Role::EdgeOut)),
-            (path("keyd-spool"), 47_105, None),
+            (path("keyd-spool"), 47_105, Some(Role::EdgeSpool)),
         ]
     );
 }
@@ -797,8 +816,9 @@ fn each_real_uid_is_served_on_its_own_socket_only() {
         ((EDGE_OUT, EDGE_SMTPD), "keyd-smtpd", "nothing"),
         ((OTHER, EDGE_OUT), "keyd-out", "nothing"),
         ((EDGE_SMTPD, EDGE_OUT), "keyd-out", "nothing"),
-        (itself(EDGE_SPOOL), "keyd-spool", "nothing"),
+        (itself(EDGE_SPOOL), "keyd-spool", "a signature"),
         ((EDGE_SMTPD, EDGE_SPOOL), "keyd-spool", "nothing"),
+        ((OTHER, EDGE_SPOOL), "keyd-spool", "nothing"),
         (itself(OTHER), "keyd-smtpd", "a wall"),
         (itself(EDGE_OUT), "keyd-smtpd", "a wall"),
         (itself(EDGE_SMTPD), "keyd-out", "a wall"),
@@ -806,6 +826,7 @@ fn each_real_uid_is_served_on_its_own_socket_only() {
         // Again at the end: the strangers have not hurt the daemon.
         (itself(EDGE_SMTPD), "keyd-smtpd", "a signature"),
         (itself(EDGE_OUT), "keyd-out", "a signature"),
+        (itself(EDGE_SPOOL), "keyd-spool", "a signature"),
     ] {
         let caller = edge.caller(ids, directory, finds).output().unwrap();
         assert!(

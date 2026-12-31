@@ -19,9 +19,12 @@ use tokio::time::{sleep, timeout};
 use crate::callers::{Caller, Callers, Operation, Role, UidsRefused};
 use crate::dkim::Domains;
 use crate::frames::largest_request;
-use crate::key::{SignRefused, TlsKey};
+use crate::key::{LinkKey, SignRefused, TlsKey};
 use crate::limits::{Budget, LogGate, OverBudget, Window};
 use crate::refusals::Refusals;
+
+/// An Ed25519 `SubjectPublicKeyInfo` is these bytes and then the key.
+const ED25519_SPKI: &[u8] = b"\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00";
 
 /// The rest between two rounds of entries for refused connections.
 const ROUND: Duration = Duration::from_secs(1);
@@ -31,11 +34,13 @@ const ROUND: Duration = Duration::from_secs(1);
 pub struct Settings {
     pub edge_smtpd: RoleSettings,
     pub edge_out: RoleSettings,
-    /// The time in which each operation may be asked for as often as the next three say.
+    pub edge_spool: RoleSettings,
+    /// The time in which each operation may be asked for as often as the next four say.
     pub window: Duration,
     pub sign_tls_requests: u32,
     pub sign_seal_requests: u32,
     pub sign_dkim_requests: u32,
+    pub sign_link_requests: u32,
     /// The install that each edge seal names. Nothing here can tell a wrong one.
     pub install_id: [u8; 16],
     /// The public keys of the edge seal. The epoch of the last one is the daemon's: a request that names another one
@@ -46,6 +51,8 @@ pub struct Settings {
     pub write_deadline: Duration,
     /// For the audit entry of a request. One for refused connections is late after it, and still waited for.
     pub audit_deadline: Duration,
+    /// How long `edge-spool` waits for a signature. The three deadlines above have to be below it (SCR-084, decision 6).
+    pub sign_link_wait: Duration,
     /// The wait after an `accept` that failed.
     pub accept_pause: Duration,
 }
@@ -71,6 +78,10 @@ pub enum SettingsRefused {
     NoSealKeys,
     /// The private seal key is not that of the last epoch, so nobody could check a seal.
     OtherSealKey,
+    /// The key of the link is also another key of the daemon, or an old seal key.
+    LinkKeyShared,
+    /// Reading, auditing and writing do not end before `edge-spool` gives up.
+    AuditTooSlow,
 }
 
 impl fmt::Display for SettingsRefused {
@@ -83,6 +94,10 @@ impl fmt::Display for SettingsRefused {
             Self::NoSealKeys => f.write_str("there is a private seal key and no public one"),
             Self::OtherSealKey => {
                 f.write_str("the private seal key does not belong to the last public one")
+            }
+            Self::LinkKeyShared => f.write_str("the key of the link serves something else too"),
+            Self::AuditTooSlow => {
+                f.write_str("the time for the audit does not fit into the wait of edge-spool")
             }
         }
     }
@@ -100,6 +115,9 @@ impl From<UidsRefused> for SettingsRefused {
 #[expect(clippy::enum_variant_names, reason = "the names of the frames")]
 #[derive(Debug)]
 pub enum Request {
+    SignLink {
+        transcript_hash: Redacted<Vec<u8>>,
+    },
     SignTls {
         scheme: u16,
         transcript_hash: Redacted<Vec<u8>>,
@@ -123,6 +141,7 @@ impl Request {
             Self::SignTls { .. } => Operation::SignTls,
             Self::SignSeal { .. } => Operation::SignSeal,
             Self::SignDkim { .. } => Operation::SignDkim,
+            Self::SignLink { .. } => Operation::SignLink,
         }
     }
 }
@@ -133,6 +152,7 @@ pub enum Answer {
     SealSignature(Redacted<[u8; SIGNATURE_LEN]>),
     /// Both fields, whole.
     DkimSignatures(Redacted<Vec<u8>>),
+    LinkSignature(Redacted<[u8; SIGNATURE_LEN]>),
     Refused(Refusal),
 }
 
@@ -227,6 +247,7 @@ pub trait Audit: Send + Sync + 'static {
 /// The keys, who may use them, and what is counted.
 pub struct Daemon<F, A> {
     key: TlsKey,
+    link: LinkKey,
     /// The key of the edge seal and its epoch.
     seal: Option<(Box<SigningKey>, NonZeroU32)>,
     domains: Domains,
@@ -239,9 +260,11 @@ pub struct Daemon<F, A> {
     /// For each role one reference here, and one for each open connection.
     edge_smtpd: Arc<()>,
     edge_out: Arc<()>,
+    edge_spool: Arc<()>,
     sign_tls: Mutex<Window>,
     sign_seal: Mutex<Window>,
     sign_dkim: Mutex<Window>,
+    sign_link: Mutex<Window>,
     /// The refused connections that no entry has been begun for.
     refusals: Mutex<Refusals>,
     log: Mutex<LogGate>,
@@ -253,10 +276,11 @@ pub struct Daemon<F, A> {
 
 impl<F: Frames, A: Audit> Daemon<F, A> {
     /// `seal_key` comes in its box, so that it has one place in memory, which is wiped when it is dropped. It must
-    /// belong to the last of [`Settings::seal_keys`], or both must be missing.
+    /// belong to the last of [`Settings::seal_keys`], or both must be missing. `link` must be no other of the keys.
     pub fn new(
         settings: Settings,
         key: TlsKey,
+        link: LinkKey,
         seal_key: Option<Box<SigningKey>>,
         domains: Domains,
         frames: F,
@@ -268,6 +292,11 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         if settings.accept_pause.is_zero() {
             return Err(SettingsRefused::ZeroAcceptPause);
         }
+        let sum = settings.read_deadline.checked_add(settings.audit_deadline);
+        let sum = sum.and_then(|sum| sum.checked_add(settings.write_deadline));
+        if sum.is_none_or(|sum| sum >= settings.sign_link_wait) {
+            return Err(SettingsRefused::AuditTooSlow);
+        }
         let seal = match (seal_key, settings.seal_keys.current()) {
             (None, None) => None,
             (None, Some(_)) => return Err(SettingsRefused::NoSealKey),
@@ -277,20 +306,39 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
             }
             (Some(_), Some(_)) => return Err(SettingsRefused::OtherSealKey),
         };
+        // Public halves only, so `==` is right. The private seal key is that of the last entry of the list.
+        let public = link.public_half();
+        let sealing = public.strip_prefix(ED25519_SPKI);
+        if public == key.public_half()
+            || domains.public_halves().any(|other| other == public)
+            || settings
+                .seal_keys
+                .public_keys()
+                .any(|other| sealing == Some(other.as_slice()))
+        {
+            return Err(SettingsRefused::LinkKeyShared);
+        }
         Ok(Self {
             key,
+            link,
             seal,
             domains,
             clock: SystemTime::now,
             frames,
             audit,
-            callers: Callers::new(settings.edge_smtpd.uid, settings.edge_out.uid)?,
+            callers: Callers::new(
+                settings.edge_smtpd.uid,
+                settings.edge_out.uid,
+                settings.edge_spool.uid,
+            )?,
             settings,
             edge_smtpd: Arc::default(),
             edge_out: Arc::default(),
+            edge_spool: Arc::default(),
             sign_tls: Mutex::default(),
             sign_seal: Mutex::default(),
             sign_dkim: Mutex::default(),
+            sign_link: Mutex::default(),
             refusals: Mutex::default(),
             log: Mutex::default(),
             refusals_log: Mutex::default(),
@@ -311,6 +359,7 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         let (settings, connections) = match role {
             Role::EdgeSmtpd => (&self.settings.edge_smtpd, &self.edge_smtpd),
             Role::EdgeOut => (&self.settings.edge_out, &self.edge_out),
+            Role::EdgeSpool => (&self.settings.edge_spool, &self.edge_spool),
         };
         if Arc::strong_count(connections) > settings.connections {
             self.refuse(Caller::Known(role), Outcome::TooManyConnections);
@@ -428,12 +477,17 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
             Operation::SignTls => (&self.sign_tls, self.settings.sign_tls_requests),
             Operation::SignSeal => (&self.sign_seal, self.settings.sign_seal_requests),
             Operation::SignDkim => (&self.sign_dkim, self.settings.sign_dkim_requests),
+            Operation::SignLink => (&self.sign_link, self.settings.sign_link_requests),
         };
         lock(window).count(Instant::now(), self.settings.window, most)
     }
 
     fn sign(&self, request: &Request) -> Result<Answer, Outcome> {
         let signed = match request {
+            Request::SignLink { transcript_hash } => self
+                .link
+                .sign(transcript_hash.expose_redacted())
+                .map(Answer::LinkSignature),
             Request::SignTls {
                 scheme,
                 transcript_hash,

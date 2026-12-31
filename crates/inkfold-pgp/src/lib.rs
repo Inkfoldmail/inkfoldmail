@@ -10,6 +10,12 @@
 //! are skipped, **not verified**. Packet headers of the legacy form are accepted as well as the current
 //! one, in messages and in keys.
 //!
+//! # Staging
+//!
+//! [`StagingWriter`] and [`StagingReader`] use the chunks of the same body with no packet around them
+//! and no recipient, for a message that one process holds back while it arrives (SCR-107). **Not
+//! reviewed by a cryptographer.**
+//!
 //! # Randomness
 //!
 //! Sealing draws from the operating system. [`seal_message`] draws once before it starts and returns
@@ -24,8 +30,10 @@ mod error;
 mod key;
 mod message;
 mod packets;
+mod staging;
 
 pub use budget::Budget;
 pub use error::Error;
 pub use key::{Certificate, SecretKey, Subkey};
 pub use message::{open_message, seal_message, split_pkesk};
+pub use staging::{StagedMessage, StagingReader, StagingWriter};

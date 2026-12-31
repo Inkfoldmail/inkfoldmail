@@ -46,6 +46,10 @@ allow inkfold-pgp rand
 dev-allow inkfold-pgp proptest
 # SCR-017: log only for its feature that compiles out the log calls of pgp, which print user ids.
 allow inkfold-pgp log
+# Card T06b: our buffers for the key, the salt and the plaintext of staging are wiped.
+allow inkfold-pgp zeroize
+# Card T06b, for its tests: the expected bytes are given as hashes.
+dev-allow inkfold-pgp sha2
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 # Card T22c1: sha2, for the hash of a device list (SCR-069, decision 4).
 allow inkfold-keybundle sha2
@@ -123,6 +127,10 @@ names inkfold-tenancy MemberScope vault-core inkfold-jmap
 # Card T32b1: only the start of vault-core migrates an account database or asks for its version.
 names inkfold-tenancy migrate_account vault-core
 names inkfold-tenancy account_version vault-core
+# Card T32b2; SCR-072, changes 6 and 7: only the start of vault-core opens every database, copies and migrates it.
+names inkfold-tenancy upgrade_all vault-core
+# It deletes the kept sets of every account. The admin tool leaves them alone (SCR-078; card T30, S5).
+names inkfold-tenancy remove_old_sets vault-core
 # B4 has axum here too. SCR-060 takes it out: vault-core owns every path (card T18b1).
 allow inkfold-jmap inkfold-store inkfold-tenancy
 # SCR-037, part 1: the strict JSON of a request (card T18a2).
@@ -230,6 +238,10 @@ dev-allow vault-core proptest
 dev-allow vault-core inkfold-tenancy
 # Card T20d1a: the start of the process; rustls for the two checks of the link's key (SCR-074, part 2, rule 7).
 allow vault-core inkfold-config inkfold-tenancy rustix rustls
+# Card T22d4a (D4-1, ruled 2026-12-30): the client of vault-auth. Only its two ends name the frames.
+allow vault-core inkfold-authsvc inkfold-evp
+names inkfold-evp CoreToAuth vault-auth vault-core
+names inkfold-evp AuthToCore vault-auth vault-core
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
@@ -248,6 +260,8 @@ allow edge-smtpd landlock seccompiler libc
 allow edge-spool inkfold-evp inkfold-spool inkfold-obs tokio
 # Card T15b3 (SCR-084): the signer that asks edge-keyd for the link's signature.
 allow edge-spool rustls
+# Card T15g3b (P1): the connector to the vault.
+allow edge-spool tokio-rustls
 # Card T28a (SCR-075, decision 1): the sandbox.
 allow edge-spool landlock seccompiler libc
 # Not in B4: dev-dependencies of task card T10.
@@ -276,3 +290,5 @@ allow edge-out inkfold-evp sha2
 dev-allow edge-out inkfold-authcheck proptest
 # Card T24b (SCR-098, decision 1): the dialogue with another mail server.
 allow edge-out inkfold-smtp-codec tokio
+# Card T12c2a: STARTTLS on port 25.
+allow edge-smtpd rustls tokio-rustls

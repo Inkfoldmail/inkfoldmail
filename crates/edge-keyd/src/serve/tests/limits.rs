@@ -31,6 +31,7 @@ fn inv_5_a_full_role_does_not_stop_the_other() {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,
@@ -165,6 +166,7 @@ fn inv_5_only_the_first_byte_is_taken_before_the_budget() {
     let daemon = Daemon::new(
         settings(71),
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         ReadsNothing,
@@ -206,6 +208,7 @@ fn inv_5_edge_out_does_not_use_up_a_limit_of_edge_smtpd() {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,

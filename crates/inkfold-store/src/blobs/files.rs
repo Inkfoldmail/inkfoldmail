@@ -60,7 +60,9 @@ impl Vault {
 
     fn read(&self, a: AccountUuid, b: BlobId) -> Result<Vec<u8>, StoreError> {
         let mut data = Vec::new();
-        self.store.get(a, b)?.read_to_end(&mut data).unwrap();
+        let (length, mut open) = self.store.get(a, b)?;
+        open.read_to_end(&mut data).unwrap();
+        assert_eq!(length, data.len() as u64);
         Ok(data)
     }
 
@@ -529,7 +531,7 @@ fn a_large_blob_is_not_held_in_memory() {
         .unwrap();
     vault.store.commit(ALICE, BLOB).unwrap();
 
-    let mut reader = vault.store.get(ALICE, BLOB).unwrap();
+    let mut reader = vault.store.get(ALICE, BLOB).unwrap().1;
     let (mut at, mut buffer) = (0, vec![0; 1 << 20]);
     loop {
         let length = reader.read(&mut buffer).unwrap();
@@ -620,7 +622,7 @@ fn a_reader_of_a_blob_that_is_deleted_gets_all_of_it_or_an_error() {
     let vault = Vault::new("delete");
     for n in 0..30 {
         vault.save(ALICE, number(n), &body(n)).unwrap();
-        let mut open = vault.store.get(ALICE, number(n)).unwrap();
+        let mut open = vault.store.get(ALICE, number(n)).unwrap().1;
         let start = Barrier::new(2);
         thread::scope(|scope| {
             scope.spawn(|| {

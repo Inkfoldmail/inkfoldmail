@@ -477,3 +477,12 @@ fn inv_7_the_refusals_have_texts_of_their_own() {
         assert_eq!(refusal.to_string(), text);
     }
 }
+
+#[test]
+fn public_keys_gives_the_key_of_every_entry_in_the_order_of_the_list() {
+    // Not in the order of their bytes.
+    let list = SealKeys::new(&[(1, [9; 32]), (4, [2; 32]), (7, [5; 32])]).unwrap();
+    let keys: Vec<_> = list.public_keys().collect();
+    assert_eq!(keys, [&[9; 32], &[2; 32], &[5; 32]]);
+    assert_eq!(SealKeys::new(&[]).unwrap().public_keys().next(), None);
+}

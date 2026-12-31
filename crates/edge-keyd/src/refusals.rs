@@ -9,6 +9,7 @@ const UIDS: usize = 16;
 pub struct Refusals {
     edge_smtpd: u64,
     edge_out: u64,
+    edge_spool: u64,
     /// Filled from the front. A place is free while its count is zero.
     uids: [(u32, u64); UIDS],
     other_uid: u64,
@@ -20,6 +21,7 @@ impl Refusals {
         let total = match caller {
             Caller::Known(Role::EdgeSmtpd) => &mut self.edge_smtpd,
             Caller::Known(Role::EdgeOut) => &mut self.edge_out,
+            Caller::Known(Role::EdgeSpool) => &mut self.edge_spool,
             Caller::Uid(uid) => {
                 let mut places = self.uids.iter_mut();
                 match places.find(|(taken, total)| *total == 0 || *taken == uid) {
@@ -40,6 +42,7 @@ impl Refusals {
         let roles = [
             (Caller::Known(Role::EdgeSmtpd), self.edge_smtpd),
             (Caller::Known(Role::EdgeOut), self.edge_out),
+            (Caller::Known(Role::EdgeSpool), self.edge_spool),
         ];
         let uids = self.uids.map(|(uid, count)| (Caller::Uid(uid), count));
         roles
@@ -84,6 +87,14 @@ mod tests {
         ];
         assert_eq!(counts(added), expected);
         assert_eq!(counts([]), []);
+    }
+
+    #[test]
+    fn inv_5_refused_connections_of_the_link_and_of_edge_smtpd_are_counted_apart() {
+        let smtpd = Caller::Known(Role::EdgeSmtpd);
+        let spool = Caller::Known(Role::EdgeSpool);
+        let added = [(spool, 2), (smtpd, 1), (spool, 1)];
+        assert_eq!(counts(added), [(smtpd, 1), (spool, 3)]);
     }
 
     #[test]

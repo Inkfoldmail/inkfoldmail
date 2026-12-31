@@ -15,12 +15,14 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
 use crate::frames::IpcFrames;
-use crate::key::tests::P256;
+use crate::key::LinkKey;
+use crate::key::tests::{ED25519, P256};
 
 mod dkim;
 mod frames;
 mod handshake;
 mod limits;
+mod link;
 pub mod log;
 mod order;
 mod properties;
@@ -31,6 +33,7 @@ mod uids;
 
 pub use dkim::{example as dkim_example, largest as largest_dkim};
 pub use handshake::shakes;
+pub use link::{link_frame, signs_link};
 
 /// More than any test needs. A test that waits this long has failed.
 const LONG: Duration = Duration::from_secs(10);
@@ -42,6 +45,14 @@ const EPOCH: u32 = 5;
 /// The install and the disposable seal key of SCR-089, "Worked example".
 const INSTALL: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 const SEAL_SEED: [u8; 32] = [5; 32];
+/// The link's key of [`link_key`] is made from 32 of these. Not SCR-084's example: its key is also the DKIM key of
+/// RFC 8463, which the daemon refuses.
+const LINK_SEED: u8 = 11;
+
+/// The key of the link that the daemons of these tests have.
+pub fn link_key() -> LinkKey {
+    LinkKey::load(ED25519.pkcs8(LINK_SEED)).unwrap()
+}
 
 /// The private seal key that fits [`settings`].
 #[expect(clippy::unnecessary_wraps, reason = "as `Daemon::new` takes it")]
@@ -209,15 +220,20 @@ pub fn settings(mine: u32) -> Settings {
     Settings {
         edge_smtpd: role(mine),
         edge_out: role(mine + 1),
+        // Below, because `as_nobody` takes the number two above.
+        edge_spool: role(mine.wrapping_sub(1)),
         window: LONG,
         sign_tls_requests: 1_000_000,
         sign_seal_requests: 1_000_000,
         sign_dkim_requests: 1_000_000,
+        sign_link_requests: 1_000_000,
         install_id: INSTALL,
         seal_keys: seal_keys(&[(EPOCH, SEAL_SEED)]),
         read_deadline: LONG * 10,
         write_deadline: LONG * 10,
         audit_deadline: LONG * 10,
+        // Above the three deadlines together.
+        sign_link_wait: LONG * 40,
         accept_pause: Duration::from_millis(1),
     }
 }
@@ -280,6 +296,19 @@ fn start_at(
     audit: FakeAudit,
     change: impl FnOnce(&mut Settings),
 ) -> Running {
+    start_linked(clock, frames, key, link_key(), domains, audit, change)
+}
+
+/// [`start_at`] with another key of the link.
+fn start_linked(
+    clock: fn() -> SystemTime,
+    frames: impl Frames,
+    key: TlsKey,
+    link: LinkKey,
+    domains: Domains,
+    audit: FakeAudit,
+    change: impl FnOnce(&mut Settings),
+) -> Running {
     let path = new_path();
     let bind = |path: &PathBuf| {
         let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
@@ -293,7 +322,7 @@ fn start_at(
     change(&mut settings);
     let (entries, kept) = (Arc::clone(&audit.entries), Arc::clone(&audit.kept));
     let seal_key = settings.seal_keys.current().and_then(|_| seal_key());
-    let mut daemon = Daemon::new(settings, key, seal_key, domains, frames, audit).unwrap();
+    let mut daemon = Daemon::new(settings, key, link, seal_key, domains, frames, audit).unwrap();
     daemon.clock = clock;
     let daemon = Arc::new(daemon);
     let running = Running {
@@ -302,10 +331,12 @@ fn start_at(
         entries,
         kept,
     };
-    let mut roles = [Role::EdgeSmtpd, Role::EdgeOut];
-    if daemon.callers.role(mine) == Some(Role::EdgeOut) {
-        roles.reverse();
-    }
+    let own = daemon.callers.role(mine).unwrap_or(Role::EdgeSmtpd);
+    let second = match own {
+        Role::EdgeSmtpd => Role::EdgeOut,
+        _ => Role::EdgeSmtpd,
+    };
+    let roles = [own, second];
     let sockets = [
         (listener, Some(roles[0])),
         (bind(&running.other()), Some(roles[1])),

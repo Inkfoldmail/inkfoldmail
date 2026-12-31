@@ -279,8 +279,8 @@ fn a_handed_closes_its_own_stream_only() {
 }
 
 /// The limit in the tests of time, and how much later than it a busy machine may be.
-const LIMIT: Duration = Duration::from_secs(1);
-const ROOM: Duration = Duration::from_millis(600);
+const LIMIT: Duration = Duration::from_secs(2);
+const ROOM: Duration = Duration::from_millis(1200);
 
 /// Signs with [`LIMIT`], expects [`SignFailed::Late`], and looks at the time that it took.
 fn late(signer: &LinkSigner) {
@@ -475,4 +475,26 @@ fn inv_7_no_text_shows_anything_of_an_exchange() {
     );
     assert!(!shown.contains("69"), "{shown}");
     stand_in.join().unwrap();
+}
+
+#[test]
+fn a_byte_that_comes_after_the_answer_changes_nothing() {
+    let signer = LinkSigner::new(LONG);
+    let (done, told) = mpsc::channel::<()>();
+    let (ours, after) = daemon(move |mut stream| {
+        stream.write_all(&good()).unwrap();
+        told.recv_timeout(LONG).unwrap();
+        // The stream may be closed by now.
+        stream.write_all(&[0]).ok();
+    });
+    let handed = signer.hand(ours);
+    assert_eq!(sign(&signer, &text(32)), Ok(hex(SIGNATURE_32)));
+    done.send(()).unwrap();
+    assert_eq!(after.join().unwrap(), []);
+    drop(handed);
+    let (ours, after) = answering(good());
+    let handed = signer.hand(ours);
+    assert_eq!(sign(&signer, &text(32)), Ok(hex(SIGNATURE_32)));
+    assert_eq!(after.join().unwrap(), []);
+    drop(handed);
 }

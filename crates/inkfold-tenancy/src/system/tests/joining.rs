@@ -412,7 +412,8 @@ fn an_entry_of_an_invite_has_one_form() {
         (9, &[], Some("inviteWithdrawn")),
         (9, &[1], None),
         (5, &[], None),
-        (7, &[], None),
+        (7, &[], Some("offboardingStarted")),
+        (7, &[1], None),
     ] {
         assert_eq!(name(number, detail), expected, "{number} {detail:?}");
     }

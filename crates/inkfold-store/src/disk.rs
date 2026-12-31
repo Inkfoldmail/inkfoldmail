@@ -16,7 +16,8 @@ pub(crate) trait Disk: Send + Sync {
     fn sync_dir(&self, dir: &Path) -> io::Result<()>;
     /// Fails if the name is taken.
     fn create(&self, file: &Path) -> io::Result<Box<dyn NewFile>>;
-    fn open(&self, file: &Path) -> io::Result<Box<dyn Read>>;
+    /// The length and the bytes of one open file.
+    fn open(&self, file: &Path) -> io::Result<(u64, Box<dyn Read + Send>)>;
     /// Replaces a file named `to`.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn remove(&self, file: &Path) -> io::Result<()>;
@@ -58,8 +59,10 @@ impl Disk for OsDisk {
         Ok(Box::new(file))
     }
 
-    fn open(&self, file: &Path) -> io::Result<Box<dyn Read>> {
-        Ok(Box::new(File::open(file)?))
+    fn open(&self, file: &Path) -> io::Result<(u64, Box<dyn Read + Send>)> {
+        let file = File::open(file)?;
+        // From the open file and not from its name, so length and bytes are of one file.
+        Ok((file.metadata()?.len(), Box::new(file)))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {

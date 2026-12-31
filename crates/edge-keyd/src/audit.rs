@@ -59,6 +59,7 @@ fn log(entry: Entry) {
         Some(Operation::SignTls) => "SignTls",
         Some(Operation::SignSeal) => "SignSeal",
         Some(Operation::SignDkim) => "SignDkim",
+        Some(Operation::SignLink) => "SignLink",
         None => "none",
     };
     match entry.caller {

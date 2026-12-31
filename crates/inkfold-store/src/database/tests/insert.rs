@@ -39,6 +39,8 @@ mod keys;
 mod limit;
 #[path = "insert/mailbox.rs"]
 mod mailbox;
+#[path = "insert/outbound.rs"]
+mod outbound;
 mod submission;
 mod sweep;
 

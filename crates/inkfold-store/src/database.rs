@@ -21,6 +21,7 @@ mod keys;
 mod label;
 mod limit;
 mod mailbox;
+mod outbound;
 mod read;
 mod set;
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub use keys::{Device, FirstKeys, Joined, Keys, KeysNow, KeysPatch, NewDevice};
 pub use label::AliasLabel;
 pub use limit::LimitSet;
 pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
+pub use outbound::{Begin, OutboundRow, OutboundState, Settle};
 pub use read::{Change, Changes, ItemType, Message, Usage};
 pub use set::{Edit, SetDone};
 pub use submission::{

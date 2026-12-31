@@ -471,7 +471,8 @@ async fn exchange(stream: &mut UnixStream, request: &[u8]) -> Vec<u8> {
 /// One request with the times as they ship, behind entries that take `queued`, while another connection of the link
 /// is open and idle.
 fn late(link: Option<Duration>, queued: Duration, flooded: bool) -> LinkReply {
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     let audit = Turns {
         free: Arc::new(Mutex::new(Instant::now())),
         link,
@@ -517,7 +518,6 @@ fn late(link: Option<Duration>, queued: Duration, flooded: bool) -> LinkReply {
         let answer = exchange(&mut client, &request);
         let answer = timeout(SIGN_LINK_WAIT, answer).await.expect("after S");
         assert!(begun.elapsed() < SIGN_LINK_WAIT);
-        fs::remove_file(&path).unwrap();
         parsed(&answer)
     })
 }

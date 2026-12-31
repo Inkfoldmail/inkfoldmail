@@ -58,6 +58,8 @@ pub fn leaf() -> CertificateDer<'static> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Does {
     Signs,
+    /// It answers that it has had too many requests.
+    Refuses,
     /// It reads the request and never answers.
     Silent,
 }
@@ -93,7 +95,7 @@ impl Daemon {
     }
 
     fn serve(&self, mut stream: DaemonStream, does: Does) {
-        // macOS refuses it once the other side is closed, and every read ends at once then.
+        // The other side may have closed already, and then the reads end at once.
         drop(stream.set_read_timeout(Some(LONG)));
         let mut connection = Connection::default();
         // Whatever came, also less than a header: no byte is lost.
@@ -108,6 +110,8 @@ impl Daemon {
             self.asked.fetch_add(1, Ordering::SeqCst);
             if does == Does::Signs {
                 stream.write_all(&signature(&body)).unwrap();
+            } else if does == Does::Refuses {
+                stream.write_all(&[0, 0, 0, 2, 0x9f, 2]).unwrap();
             }
         } else {
             connection.after = head;
@@ -134,7 +138,7 @@ impl Daemon {
     }
 
     /// Waits for so many connections to end. None of them brought a second request.
-    async fn ended(&self, connections: usize) -> Vec<Vec<u8>> {
+    pub async fn ended(&self, connections: usize) -> Vec<Vec<u8>> {
         let start = Clock::now();
         loop {
             let ended = self.ended.lock().unwrap().clone();
@@ -309,7 +313,7 @@ async fn pass(server: &mut (impl AsyncWrite + Unpin), client: &mut (impl AsyncRe
     assert_eq!(client.read_u8().await.unwrap(), b'x');
 }
 
-fn runtime() -> tokio::runtime::Runtime {
+pub fn runtime() -> tokio::runtime::Runtime {
     // One thread: the stricter case.
     let mut builder = tokio::runtime::Builder::new_current_thread();
     builder.enable_all().build().unwrap()
@@ -629,11 +633,25 @@ fn a_client_that_stops_or_leaves_ends_the_thread_of_its_handshake() {
                 .unwrap();
             let stays = (!leaves).then_some(ours);
             let start = Clock::now();
-            assert!(tls.upgrade(theirs).await.is_none());
+            // A handshake with no end fails here, and does not hang.
+            let upgraded = timeout(Duration::from_secs(10), tls.upgrade(theirs)).await;
+            assert!(upgraded.expect("the handshake has no end").is_none());
             assert!(start.elapsed() < Duration::from_secs(5));
             drop(stays);
         }
         assert_eq!(daemon.ended(2).await, [Vec::<u8>::new(), Vec::new()]);
+    });
+}
+
+#[test]
+fn a_refused_signature_ends_the_handshake() {
+    let place = Place::new();
+    let daemon = Daemon::start(&place.socket(), &[Does::Refuses]);
+    let setup = Arc::new(setup(place.socket(), place.uid()));
+    runtime().block_on(async {
+        let (server, client) = shake(&setup, &Arc::new(client_config(None, None))).await;
+        assert!(server.is_none() && client.is_err());
+        assert!(!daemon.ended(1).await[0].is_empty(), "not asked");
     });
 }
 

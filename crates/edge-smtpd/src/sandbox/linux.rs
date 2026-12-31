@@ -193,8 +193,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // glibc looks at a file with it, and so does musl on aarch64: the TLS provider, once, at its first random number,
-    // for `/dev/sysgenid` (aws-lc, `vm_ube_detect.c`). The path is in memory, so no argument rule is possible.
+    // glibc looks at a file with it, and so does musl on aarch64: the TLS provider makes one metadata call at its first
+    // random number. The path is in memory, so no argument rule is possible. Test 13 guards a change of the provider in CI.
     #[cfg(any(target_env = "gnu", target_arch = "aarch64"))]
     (libc::SYS_newfstatat, ANY),
     // The same with musl on x86-64.

@@ -31,7 +31,7 @@ use crate::ports::Outcome;
 use crate::session::Settings;
 use crate::session::tests::fakes::{FakeRecipients, NoTls, World};
 use crate::tls::Tls;
-use crate::tls::tests::{Daemon as Keyd, client_config, setup};
+use crate::tls::tests::{Daemon as Keyd, Does, client_config, runtime, setup};
 
 const DNS_PORT: &str = "T28C_DNS_PORT";
 const SPOOL_UID: &str = "T28C_SPOOL_UID";
@@ -730,25 +730,71 @@ fn a_confined_edge_starts_tls() {
     let _asked = serve_dns(udp, Some(tcp));
     serve_spool(&place);
     let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS]);
+    let mut secure = secured(&mut edge);
+    let offered = EHLO.1.replace("250 STARTTLS", "250 REQUIRETLS");
+    secure.say(EHLO.0, &offered);
+    for (bytes, reply) in [MAIL, RCPT, DATA, HI, QUIT] {
+        secure.say(bytes, reply);
+    }
+    secure.expect_end();
+    edge.still_runs();
+}
+
+/// `STARTTLS` and its reply, then the client's side of the handshake.
+fn starttls(edge: &mut Daemon<'_>) -> (rustls::ClientConnection, TcpStream) {
     let mut plain = edge.greeted();
     plain.say(EHLO.0, EHLO.1);
     plain.say("STARTTLS\r\n", "220 Ready to start TLS\r\n");
     let name = "edge.test".try_into().unwrap();
     let config = Arc::new(client_config(None, None));
-    let mut tls = rustls::ClientConnection::new(config, name).unwrap();
-    let mut stream = plain.0;
+    let tls = rustls::ClientConnection::new(config, name).unwrap();
+    (tls, plain.0)
+}
+
+/// A handshake that must succeed.
+fn secured(
+    edge: &mut Daemon<'_>,
+) -> Client<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
+    let (mut tls, mut stream) = starttls(edge);
     if let Err(error) = tls.complete_io(&mut stream) {
         // A call that the filter ends it for shows here, with its number.
         thread::sleep(Duration::from_millis(500));
         edge.still_runs();
         panic!("no handshake: {error}\n{}", edge.read("log"));
     }
-    let mut secure = Client(rustls::StreamOwned::new(tls, stream));
-    let offered = EHLO.1.replace("250 STARTTLS", "250 REQUIRETLS");
-    secure.say(EHLO.0, &offered);
-    for (bytes, reply) in [MAIL, RCPT, DATA, HI, QUIT] {
-        secure.say(bytes, reply);
-    }
+    Client(rustls::StreamOwned::new(tls, stream))
+}
+
+/// Beside test 13: what only a failure of TLS reaches, confined. No daemon, then a refused signature.
+#[test]
+fn a_confined_edge_outlives_a_tls_that_fails() {
+    let place = Place::new();
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS]);
+    let no_tls = ("STARTTLS\r\n", "454 4.7.0\r\n");
+    let noop = ("NOOP\r\n", "250 2.0.0\r\n");
+    edge.talk(&[EHLO, no_tls, noop, MAIL, RCPT, DATA, HI, QUIT]);
+
+    let keyd = Keyd::start(&place.root().join(KEYD).join("socket"), &[Does::Refuses]);
+    let (mut tls, mut stream) = starttls(&mut edge);
+    let error = tls.complete_io(&mut stream).unwrap_err();
+    // Ended by the edge, not by the client's own limit on a read.
+    assert!(
+        !matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ),
+        "{error}"
+    );
+    let requests = runtime().block_on(keyd.ended(1));
+    assert!(!requests[0].is_empty(), "not asked");
+    edge.still_runs();
+
+    // The next connection to the daemon signs.
+    let mut secure = secured(&mut edge);
+    secure.say(QUIT.0, QUIT.1);
     secure.expect_end();
     edge.still_runs();
 }

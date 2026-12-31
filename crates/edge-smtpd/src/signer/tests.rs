@@ -150,6 +150,40 @@ fn a_wrong_answer_gives_no_signature() {
     assert_eq!(answered(good()), Ok(vec![0x5a; 70]));
 }
 
+/// The largest frame is taken whole, and one byte behind it is still seen.
+#[test]
+fn the_largest_answer_is_taken_and_no_byte_more() {
+    // `len`, the type, then 512 as a postcard length and 512 bytes.
+    let largest = frame(0x91, &[&[0x80, 0x04][..], &[0x5a; 512]].concat());
+    assert_eq!(largest.len(), KeydToSession::LARGEST_FRAME);
+    let more = [&largest[..], &[0]].concat();
+    assert_eq!(answered(largest), Ok(vec![0x5a; 512]));
+    assert_eq!(answered(more), Err(SignFailed::Answer));
+}
+
+#[test]
+fn each_reason_has_its_text() {
+    for (failed, text) in [
+        (SignFailed::NoStream, "no connection to the key daemon"),
+        (SignFailed::Message, "not the text of a server"),
+        (
+            SignFailed::NotAllowed,
+            "the key daemon does not allow this request",
+        ),
+        (
+            SignFailed::OverLimit,
+            "the key daemon has had too many requests",
+        ),
+        (SignFailed::WrongValue, "the key daemon refused the hash"),
+        (SignFailed::DaemonFailed, "the key daemon failed"),
+        (SignFailed::Answer, "a wrong answer from the key daemon"),
+        (SignFailed::Closed, "the key daemon closed the connection"),
+        (SignFailed::Late, "the key daemon took too long"),
+    ] {
+        assert_eq!(failed.to_string(), text);
+    }
+}
+
 #[test]
 fn an_answer_in_pieces_is_taken() {
     let (ours, after) = daemon(|mut stream| {

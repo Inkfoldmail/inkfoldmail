@@ -109,6 +109,8 @@ sealed inkfold-store InsertDelivery CreateAccount SweepAccount SetQuotaLimit Out
 allow inkfold-tenancy rusqlite
 # SCR-037, part 1: the hash chain of the table audit (card T32c2).
 allow inkfold-tenancy inkfold-audit
+# SCR-003, part a: the check of a domain's name and the keyed hash of a row (card T32c8, which adds the two).
+allow inkfold-tenancy inkfold-signed zeroize
 # SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.

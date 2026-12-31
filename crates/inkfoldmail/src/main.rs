@@ -10,6 +10,7 @@
 //! and with `--web-name` at the DNS records of the web page (card T44c1, module `web`).
 
 mod facts;
+mod ids;
 mod options;
 mod report;
 mod sandbox;

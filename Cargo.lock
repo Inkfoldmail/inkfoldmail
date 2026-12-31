@@ -1122,6 +1122,7 @@ version = "0.0.0"
 dependencies = [
  "inkfold-config",
  "inkfold-evp",
+ "inkfold-keybundle",
  "inkfold-obs",
  "inkfold-signed",
  "inkfold-spool",

@@ -279,12 +279,12 @@ impl Edge {
         self.calls.longer_than(Duration::ZERO).0
     }
 
-    /// Runs `work` beside this, as the process does.
     fn sealing_to(mut self, keys: Arc<crate::keys::Keys>) -> Self {
         self.port = self.port.with_keys(keys);
         self
     }
 
+    /// Runs `work` beside this, as the process does.
     async fn beside_work<T>(&self, run: impl Future<Output = T>) -> T {
         let mut work = std::pin::pin!(self.port.work());
         let mut ended = false;

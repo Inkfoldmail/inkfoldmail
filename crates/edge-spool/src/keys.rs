@@ -288,7 +288,7 @@ impl Keys {
         }
         let mut file = File::open(&path)?;
         let opened = file.metadata()?;
-        // No link was followed: what is open is what `lstat` saw.
+        // `open` follows a link, so what is open is compared with what `lstat` saw: a link in its place is refused.
         if (opened.dev(), opened.ino()) != (found.dev(), found.ino()) {
             return Err(ErrorKind::InvalidInput.into());
         }

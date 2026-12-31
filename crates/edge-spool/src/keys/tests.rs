@@ -248,7 +248,18 @@ fn the_hint_chooses_a_pin_and_proves_nothing() {
         (vec![9; BUDGET.bytes + 1], Cause::OverBudget, None),
     ] {
         let fresh = folder.keys(FIXED);
-        send(&fresh, &signed);
+        fresh.put(&signed);
+        // All but the signature's row are refused by `put` itself: nothing waits for the worker.
+        let waits = fresh.waiting();
+        assert_eq!(
+            waits.is_some(),
+            cause == Cause::NotSigned,
+            "{} bytes",
+            signed.len()
+        );
+        if let Some((at, new)) = waits {
+            fresh.take(at, &new);
+        }
         assert_eq!(folder.told(), [(cause, pin)], "{} bytes", signed.len());
         assert_eq!(folder.stored(ANN), Some(held.clone()));
         assert_eq!(folder.names(), [ANN.name()]);
@@ -606,6 +617,26 @@ fn a_held_file_that_is_too_long_a_link_or_unreadable_refuses_every_version() {
     send(&folder.keys(FIXED), &bundle(says(ANN, 6)));
     assert_eq!(folder.told(), []);
     assert_eq!(folder.stored(ANN), Some(bundle(says(ANN, 6))));
+}
+
+/// Opening a FIFO waits for a writer, which would hold the one worker for ever. So the work is on a thread of its own,
+/// and a hang fails the test.
+#[test]
+fn a_fifo_under_an_accounts_name_is_damage_and_holds_nothing_up() {
+    let folder = Folder::new();
+    let made = Command::new("mkfifo").arg(folder.file(ANN)).status();
+    assert!(made.unwrap().success());
+    let keys = folder.keys_of(&[ANN], FIXED, &Registry::default());
+    let again = folder.keys_of(&[ANN], FIXED, &Registry::default());
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        send(&keys, &bundle(says(ANN, 8)));
+        again.look();
+        done.send(()).unwrap();
+    });
+    wait.recv_timeout(GUARD)
+        .expect("the turn or the look hangs on the FIFO");
+    assert_eq!(folder.told(), [(Cause::Damaged, Some(0)); 2]);
 }
 
 /// A file that begins with a bundle of the largest size and goes on is not that bundle.

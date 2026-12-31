@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use inkfold_evp::{FRAME, FrameError, HANDSHAKE, PING_EVERY, SILENT};
-use inkfold_obs::{error, info, warn};
+use inkfold_obs::{Registry, error, info, warn};
 use inkfold_spool::{Error, Spool, VspHeader};
 use tokio::net::UnixListener;
 use tokio::runtime::Builder;
@@ -25,6 +25,7 @@ use crate::attempts::{self, Connect, keep_up};
 use crate::link::{self, Link, Times};
 use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
+use crate::routes::{self, Routes, Why};
 use crate::staging::{self, Disk, START, Space, Stages, Staging, Start, Unnamed};
 use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
@@ -60,6 +61,13 @@ pub struct Settings {
     pub listener: receive::Settings,
     /// A call into the spool that takes longer is reported. Nothing else happens to it.
     pub slow_call: Duration,
+    /// The folder of the Directory, which the deployment makes (SCR-088, decision 7).
+    pub routes: PathBuf,
+    /// The UID of this daemon and the GID of `edge-smtpd`, which the folder has to have.
+    pub routes_owner: (u32, u32),
+    /// `vault.directory_key` of the signed configuration.
+    pub directory_key: [u8; 32],
+    pub install_id: [u8; 16],
 }
 
 /// How [`run`] ended. [`finish`] is what the process does with it.
@@ -79,13 +87,16 @@ pub enum End {
 ///
 /// From the moment the listener stands, `connect` is asked for connections to the vault. **What the vault has
 /// acknowledged is deleted.** A record that is on its way at the end goes again at the next start.
+///
+/// A folder of the Directory that is not as it must be is a failed start. `registry` gets the counters.
 pub fn run(
     settings: Settings,
+    registry: &Registry,
     socket: impl FnOnce() -> io::Result<Socket>,
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
-    run_with(settings, Files, PACE, socket, connect, quit)
+    run_with(settings, registry, Files, PACE, socket, connect, quit)
 }
 
 /// Ends the process. The caller does not return from `main` instead.
@@ -99,6 +110,7 @@ pub fn finish(end: End) -> ! {
 /// [`run`] with the store and the times, which the tests choose.
 fn run_with<S: Store>(
     settings: Settings,
+    registry: &Registry,
     store: impl FnOnce(&'static Spool) -> S,
     pace: Pace,
     socket: impl FnOnce() -> io::Result<Socket>,
@@ -108,12 +120,22 @@ fn run_with<S: Store>(
     let Some(spool) = open(&settings, pace.start) else {
         return End::NotStarted;
     };
+    let Some(routes) = routes_of(&settings, registry) else {
+        return End::NotStarted;
+    };
     let stop = Stop::new();
     let calls = Arc::<Calls>::default();
     let port = SpoolPort::new(spool, stop.clone(), Arc::clone(&calls), log_port);
     let port = Arc::new(port);
     let listed = Arc::clone(&port);
-    let work = async move { listed.work().await };
+    let directories = port.directories();
+    let work = async move {
+        // Neither ends before the spool has stopped, but for a fault.
+        select! {
+            _ = listed.work() => {}
+            () = routes::work(routes, directories) => {}
+        }
+    };
     let stored = Arc::clone(&port);
     let store = Timed {
         store: store(spool),
@@ -133,6 +155,60 @@ fn run_with<S: Store>(
         socket,
         quit,
     ))
+}
+
+/// The check of the folder, and what stores a Directory into it.
+fn routes_of(settings: &Settings, registry: &Registry) -> Option<Arc<Routes>> {
+    let (owner, group) = settings.routes_owner;
+    if !routes::folder_is_right(&settings.routes, owner, group) {
+        error!("the folder of the directory is not as it must be");
+        return None;
+    }
+    let routes = Routes::new(
+        settings.routes.clone(),
+        settings.directory_key,
+        settings.install_id,
+        routes::HOST,
+        registry,
+        log_routes,
+    );
+    let Ok(routes) = routes else {
+        error!("the counter of the directory cannot be registered");
+        return None;
+    };
+    Some(Arc::new(routes))
+}
+
+/// For the operator. Must not block or panic, as [`log_port`].
+fn log_routes(notice: routes::Notice) {
+    match notice {
+        routes::Notice::Taken { version } => info!("a directory is taken", version = version),
+        routes::Notice::Refused {
+            why: why @ Why::WriteFailed,
+            version: Some(version),
+            left_out,
+        } => error!(
+            "a directory is not safely stored",
+            refusal = why,
+            version = version,
+            left_out = left_out
+        ),
+        routes::Notice::Refused {
+            why,
+            version: Some(version),
+            left_out,
+        } => error!(
+            "a directory is refused",
+            refusal = why,
+            version = version,
+            left_out = left_out
+        ),
+        routes::Notice::Refused {
+            why,
+            version: None,
+            left_out,
+        } => error!("a directory is refused", refusal = why, left_out = left_out),
+    }
 }
 
 fn end(served: io::Result<Ended>) -> End {

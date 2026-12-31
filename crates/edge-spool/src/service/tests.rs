@@ -18,6 +18,7 @@ use inkfold_evp::{
     Ack, Budget, Deliver, DeliverPiece, EdgeSig, EdgeToVault, LARGEST_FRAME, LARGEST_PIECE, PROTO,
     Piece, Record, SessionToSpool, Stage, StagingToSpool, Uuid, VaultToEdge, Welcome,
 };
+use inkfold_obs::Registry;
 use inkfold_spool::Name;
 use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
@@ -75,7 +76,7 @@ fn the_program() {
         }
     };
     finish(match &*std::env::var(PROGRAM).unwrap() {
-        "run" => run(settings, socket, vault, quit),
+        "run" => run(settings, &Registry::default(), socket, vault, quit),
         "held" => {
             let held = |spool| Held {
                 files: Files(spool),
@@ -83,11 +84,19 @@ fn the_program() {
                 holds: AtomicBool::new(false),
             };
             settings.slow_call = SLOW;
-            run_with(settings, held, LOOKS, socket, vault, quit)
+            run_with(
+                settings,
+                &Registry::default(),
+                held,
+                LOOKS,
+                socket,
+                vault,
+                quit,
+            )
         }
         "nowhere" => {
             settings.root = root.join("nowhere");
-            run(settings, socket, vault, quit)
+            run(settings, &Registry::default(), socket, vault, quit)
         }
         "unnamed" => {
             let start = Start {
@@ -95,7 +104,15 @@ fn the_program() {
                 ..START
             };
             let pace = Pace { start, ..PACE };
-            run_with(settings, Files, pace, socket, vault, quit)
+            run_with(
+                settings,
+                &Registry::default(),
+                Files,
+                pace,
+                socket,
+                vault,
+                quit,
+            )
         }
         "marked" => {
             let start = Start {
@@ -103,7 +120,15 @@ fn the_program() {
                 ..START
             };
             let pace = Pace { start, ..PACE };
-            run_with(settings, Files, pace, socket, vault, quit)
+            run_with(
+                settings,
+                &Registry::default(),
+                Files,
+                pace,
+                socket,
+                vault,
+                quit,
+            )
         }
         "other disk" => {
             let start = Start {
@@ -122,24 +147,50 @@ fn the_program() {
         "swept" => swept_by(settings, START, &root, vault, quit),
         "no socket" => {
             let socket = || Err(io::Error::from_raw_os_error(13));
-            run(settings, socket, vault, quit)
+            run(settings, &Registry::default(), socket, vault, quit)
         }
         "twice" => {
-            let first = run(settings, socket, vault.clone(), std::future::ready(()));
+            let first = run(
+                settings,
+                &Registry::default(),
+                socket,
+                vault.clone(),
+                std::future::ready(()),
+            );
             assert_eq!(first, End::Quit);
             fs::remove_file(root.join("s")).unwrap();
-            run(self::settings(&root.join("other")), socket, vault, quit)
+            run(
+                self::settings(&root.join("other")),
+                &Registry::default(),
+                socket,
+                vault,
+                quit,
+            )
         }
         "again" => {
             settings.root = root.join("nowhere");
-            let first = run(settings, socket, vault.clone(), quit);
+            let first = run(settings, &Registry::default(), socket, vault.clone(), quit);
             assert_eq!(first, End::NotStarted);
-            run(self::settings(&root), socket, vault, std::future::ready(()))
+            run(
+                self::settings(&root),
+                &Registry::default(),
+                socket,
+                vault,
+                std::future::ready(()),
+            )
         }
         "slow" => {
             settings.slow_call = Duration::ZERO;
             let pace = Pace { look: MS, ..PACE };
-            run_with(settings, Files, pace, socket, vault, quit)
+            run_with(
+                settings,
+                &Registry::default(),
+                Files,
+                pace,
+                socket,
+                vault,
+                quit,
+            )
         }
         "seed" => {
             fs::write(root.join("seed"), seed().to_string()).unwrap();
@@ -170,7 +221,15 @@ fn swept_by(
         Socket::bind(root.join("s"))
     };
     let pace = Pace { start, ..PACE };
-    run_with(settings, Files, pace, socket, vault, quit)
+    run_with(
+        settings,
+        &Registry::default(),
+        Files,
+        pace,
+        socket,
+        vault,
+        quit,
+    )
 }
 
 /// The real disk, but no call to remove a name ever comes back.
@@ -302,7 +361,14 @@ impl Connect for Vault {
 }
 
 fn settings(root: &Path) -> Settings {
+    let routes = root.join("routes");
+    // Not there for a root that no test made, which the spool refuses first.
+    let routes_owner = fs::metadata(&routes).map_or((0, 0), |made| (made.uid(), made.gid()));
     Settings {
+        routes,
+        routes_owner,
+        directory_key: [0; 32],
+        install_id: [0; 16],
         root: root.to_owned(),
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -395,9 +461,10 @@ impl Place {
                 }
             }
         };
-        for dir in ["tmp", "ready", "staging"] {
+        for dir in ["tmp", "ready", "staging", "routes"] {
             fs::create_dir(root.join(dir)).unwrap();
         }
+        fs::set_permissions(root.join("routes"), Permissions::from_mode(0o710)).unwrap();
         let started = AtomicUsize::new(0);
         Self { root, started }
     }
@@ -1683,7 +1750,15 @@ fn the_program_that_panics() {
     let socket = || Socket::bind(root.join("s"));
     let store = |spool| Panicking(Files(spool));
     let settings = settings(&root);
-    finish(run_with(settings, store, PACE, socket, NoVault, pending()));
+    finish(run_with(
+        settings,
+        &Registry::default(),
+        store,
+        PACE,
+        socket,
+        NoVault,
+        pending(),
+    ));
 }
 
 #[test]

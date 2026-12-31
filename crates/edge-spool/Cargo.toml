@@ -8,11 +8,14 @@ publish.workspace = true
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp", features = ["tls"] }
 inkfold-obs = { path = "../inkfold-obs" }
+# Card T15k: the Directory is read, and the buffers with `dir_key` in them are wiped.
+inkfold-signed = { path = "../inkfold-signed" }
 inkfold-spool = { path = "../inkfold-spool" }
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 # Card T15g3b (P1): the default features are off; among them are `tls12` and `logging`.
 tokio-rustls = { version = "=0.26.6", default-features = false }
+zeroize = "1.9.2"
 
 # Card T28a (SCR-075, decision 1): the sandbox.
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -18,6 +18,7 @@ use inkfold_evp::{
 use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::select;
 use tokio::time::{Instant, timeout_at};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::attempts::Notice;
 
@@ -72,6 +73,10 @@ pub trait Port: Sync {
 
     /// The `signed` of a `KeyBundle`, which nobody has checked. It must not block either.
     fn key_bundle(&self, signed: &[u8]);
+
+    /// The `signed` of a `Directory`, which nobody has checked. It must not block either: what it takes to check and
+    /// to store it happens elsewhere. **`dir_key` is in it.**
+    fn directory(&self, signed: &[u8]);
 }
 
 /// Why a record was not read.
@@ -200,7 +205,9 @@ impl Link {
         let (mut input, output) = io::split(stream);
         let output = Watched::new(output, &notes, self.start);
         let mut incoming = Incoming::new();
-        let mut buffer = [0; READ];
+        // A whole small `Directory`, `dir_key` included, fits in it, so each read is wiped once it is handled
+        // (card T15k, deliverable 9), and the whole array when the link ends.
+        let mut buffer = Zeroizing::new([0; READ]);
         // When the last byte arrived.
         let mut heard = up;
         let mut ping_due = up.saturating_add(times.ping_every);
@@ -263,10 +270,10 @@ impl Link {
                 .silent_at(heard, times.silent)
                 .min(stalled.unwrap_or(Duration::MAX));
             select! {
-                arrived = within(self.start, Some(late), input.read(&mut buffer)), if !stuck => {
+                arrived = within(self.start, Some(late), input.read(&mut buffer[..])), if !stuck => {
                     let now = self.start.elapsed();
-                    let unread = match arrived {
-                        Some(Ok(length @ 1..)) => buffer.get(..length).unwrap_or_default(),
+                    let length = match arrived {
+                        Some(Ok(length @ 1..)) => length,
                         Some(_) => return Err(End::Closed),
                         None => match look(&notes).late(heard, stalled, times.silent, now) {
                             Some(end) => return Err(end),
@@ -274,7 +281,11 @@ impl Link {
                         },
                     };
                     heard = now;
+                    let unread = buffer.get(..length).unwrap_or_default();
                     self.arrived(unread, now, &mut incoming, &mut sent, port, notice)?;
+                    if let Some(handled) = buffer.get_mut(..length) {
+                        handled.zeroize();
+                    }
                 }
                 key = port.next(), if room && !stuck => self.offer(key),
                 (key, done) = turn(reading.as_mut()), if !stuck => {
@@ -371,12 +382,14 @@ impl Link {
                 port.key_bundle(bundle.signed);
                 return Ok(());
             }
+            VaultToEdge::Directory(directory) => {
+                port.directory(directory.signed);
+                return Ok(());
+            }
             VaultToEdge::Pong => return Ok(()),
             VaultToEdge::Welcome(_) => return Err(End::SecondWelcome),
-            // Their way to `edge-out` is card T15i, and the check and the store of a Directory are card T15k. Until
-            // then the link takes none, as before it knew them.
-            VaultToEdge::Directory(_)
-            | VaultToEdge::Submit(_)
+            // Their way to `edge-out` is card T15i. Until then the link takes none, as before it knew them.
+            VaultToEdge::Submit(_)
             | VaultToEdge::SubmitPiece(_)
             | VaultToEdge::SubmitStop
             | VaultToEdge::OutDone(_) => return Err(End::Refused(FrameError::UnknownType)),

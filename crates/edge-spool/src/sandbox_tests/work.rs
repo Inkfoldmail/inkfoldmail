@@ -35,7 +35,12 @@ pub fn service(place: &Place) {
     if let Some(abi) = abi {
         abi.log();
     }
+    let made = fs::metadata(place.routes()).unwrap();
     let settings = service::Settings {
+        routes: place.routes(),
+        routes_owner: (made.uid(), made.gid()),
+        directory_key: [0; 32],
+        install_id: [0; 16],
         root: place.spool(),
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -51,7 +56,14 @@ pub fn service(place: &Place) {
     };
     let directory = place.socket();
     let socket = || socket::bind(&directory, uid, gid);
-    service::finish(service::run(settings, socket, Tcp, std::future::pending()));
+    let registry = inkfold_obs::Registry::default();
+    service::finish(service::run(
+        settings,
+        &registry,
+        socket,
+        Tcp,
+        std::future::pending(),
+    ));
 }
 
 struct Tcp;

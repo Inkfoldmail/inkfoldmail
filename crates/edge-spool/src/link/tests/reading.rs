@@ -196,13 +196,20 @@ fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
 
 /// Until card T15k checks and stores it. A link that dropped it in silence would hide that nobody does.
 #[test]
-fn a_directory_ends_the_link_as_an_unknown_type() {
+fn a_directory_reaches_the_port_and_the_link_stays() {
     paused(async {
         let mut vault = start([], PIPE);
-        let frame = VaultToEdge::Directory(Directory { signed: b"abc" });
+        // Every byte value, and more than one read of the link holds.
+        let signed: Vec<u8> = (0..10_000_u32).map(|at| at.to_le_bytes()[0]).collect();
+        let frame = VaultToEdge::Directory(Directory { signed: &signed });
         vault.say(&bytes(frame)).await;
-        let refused = End::Refused(FrameError::UnknownType);
-        assert_eq!(vault.ended().await.1, quietly(refused));
+        // What comes behind it is still read, and the link is up.
+        vault.say(&pong()).await;
+        sleep(TICK).await;
+        assert_eq!(vault.port.directories(), [signed]);
+        let port = vault.port.clone();
+        assert_eq!(vault.close().await.1, quietly(End::Closed));
+        assert_eq!(port.directories().len(), 1);
     });
 }
 

@@ -1424,10 +1424,10 @@ fn an_account_suspended_after_the_submit_gets_no_piece() {
     vault.set_state(1, "suspended");
     edge.run(&mut sender);
     assert_eq!((edge.pieces, edge.stops), (0, 0));
-    // The wait for the answer ends, and the edge is told to drop it.
+    // Nor later: the wait for the answer ends without one.
     pass(120);
     edge.run(&mut sender);
-    assert_eq!((edge.pieces, edge.stops), (0, 1));
+    assert_eq!((edge.pieces, edge.stops, edge.asked.len()), (0, 0, 1));
 }
 
 /// A number that cannot be kept: nothing is written, and nothing is sent on that link, also if an earlier

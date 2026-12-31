@@ -1,9 +1,10 @@
 //! The push handles get past the insert to the sink, and to nothing else (card T26c2a; SCR-077, decision 3(a)).
 
 use std::fs;
+use std::sync::Arc;
 
 use inkfold_ingest::{Outcome, Why};
-use inkfold_store::{AccountUuid, LeaseError, database_path};
+use inkfold_store::{AccountUuid, LeaseError, PushHandles, PushSink, database_path};
 
 use crate::vault::*;
 
@@ -125,6 +126,29 @@ fn inv_11_a_delivery_to_one_account_gives_no_handle_of_another() {
         Outcome::Stored
     );
     assert_eq!(vault.pushed(), [of_a()]);
+}
+
+/// A sink that breaks its promise.
+struct Panics;
+
+impl PushSink for Panics {
+    fn committed(&self, _: AccountUuid, _: PushHandles) {
+        panic!("the sink");
+    }
+}
+
+/// What the code does then, not what it should: the message is committed, the edge gets `Failure` and sends it again,
+/// and the repeat is `Stored` without a call. No mail is lost; that push is.
+#[test]
+fn a_sink_that_panics_costs_one_answer_and_the_push_and_no_mail() {
+    let (_data, vault) = vault_with_handles();
+    let record = Record::new(D, A, b"body");
+    let panics = vault.ingest_with(Arc::new(Panics));
+    let failure = Outcome::Refused(Why::Failure);
+    assert_eq!(record.arrive(&panics, record.len()), Ok(failure));
+    assert_eq!(vault.messages(A), [1]);
+    assert_eq!(record.arrive(&panics, record.len()), Ok(Outcome::Stored));
+    assert_eq!(vault.messages(A), [1]);
 }
 
 /// The answer to the edge is all that this crate says of a delivery: it has no logger (`xtask/layers.txt`), and

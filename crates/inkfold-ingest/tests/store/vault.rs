@@ -196,6 +196,12 @@ impl Vault {
         set.ok().unwrap();
     }
 
+    /// A second [`Ingest`] on the same store, with another sink.
+    pub fn ingest_with(&self, sink: Arc<dyn PushSink>) -> Arc<Ingest> {
+        let insert = InsertDelivery::made_by_vault_core(Arc::clone(&self.store), || Some([9; 16]));
+        Arc::new(Ingest::new(insert, sink))
+    }
+
     /// The calls of the sink since the last time.
     pub fn pushed(&self) -> Vec<Call> {
         std::mem::take(&mut *self.sink.0.lock().unwrap())

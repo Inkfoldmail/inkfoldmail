@@ -294,7 +294,7 @@ card's own branch and arrives here when that card merges.
 | [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | merged (193); the bytes of `sealed` are not in it and wait for a sentence in an SCR ([status](../plan/status/T37a.md)) |
 | [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | merged (205) |
 | [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | merged (221): the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
-| [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | not released; T22d7 (245), T16c4 (238), T22d6 (218) and the library part of T37d (221), which it waited for, are merged |
+| [T37e](../plan/tasks/T37.md) | the enrolment calls | `518-t37e` | none | part A (the writes) in review (pull request 387, branch `518-t37e`, stacked on 373); parts B (T37e2) and C (T37e3) not released |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |

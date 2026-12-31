@@ -245,6 +245,8 @@ allow vault-core inkfold-config inkfold-tenancy rustix rustls
 allow vault-core inkfold-authsvc inkfold-evp
 names inkfold-evp CoreToAuth vault-auth vault-core
 names inkfold-evp AuthToCore vault-auth vault-core
+# Card T22d4c, for its tests: a client that signs its proofs, as in the gate's tests.
+dev-allow vault-core ed25519-dalek
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

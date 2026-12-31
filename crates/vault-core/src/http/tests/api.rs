@@ -13,7 +13,7 @@ use inkfold_wire::{
 use tokio::net::TcpSocket;
 
 use super::bodies::{
-    DONE, announced, chunked, endings, fault, is_second_step, of, password, problem, unavailable,
+    DONE, announced, chunked, endings, fault, is_second_step, of, problem, unavailable,
 };
 use super::fakes::{Accepted, ME, World};
 use super::limits::logged;
@@ -762,19 +762,11 @@ fn inv_7_nothing_of_a_request_or_a_login_is_in_the_log_or_in_another_answer() {
 
 #[test]
 fn routes_of_later_cards_are_a_fault() {
-    let finish = Request::new("POST", "/auth/password/finish");
-    let finish = finish.with("Content-Type", "application/json");
     on_loopback(async {
         let behind = Behind::new();
         let vault = behind.vault().await;
-        for request in [
-            Request::new("POST", "/auth/logout"),
-            password().body("{}"),
-            finish.body("{}"),
-            Request::new("GET", "/jmap/ws"),
-        ] {
-            assert_eq!(vault.ask(&request).await, fault());
-            assert_eq!(behind.calls(), [""; 0]);
-        }
+        let request = Request::new("GET", "/jmap/ws");
+        assert_eq!(vault.ask(&request).await, fault());
+        assert_eq!(behind.calls(), [""; 0]);
     });
 }

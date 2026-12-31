@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use inkfold_authsvc::gate::Purpose;
 use inkfold_jmap::{Capability, Handler, Method, Ready, Role, Served, store_failed};
 use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
@@ -22,9 +23,11 @@ use super::bodies::{announced, of};
 use super::fakes::{NONCE, World};
 use super::limits::logged;
 use super::*;
-use crate::http::answer::Nonce;
+use crate::http::answer::{Nonce, Refusal};
 use crate::http::api::{Api, Logins, Member, NoLogin};
-use crate::http::serve::{Caller, Checks, Ended, FirstStep};
+use crate::http::serve::{Caller, Checks, Ended, FirstStep, Looked, Told};
+use zeroize::Zeroizing;
+
 use crate::methods::{NotKnown, Standing, StoreMethods};
 
 /// The files below `src` that hold `text`, but for the tests.
@@ -259,8 +262,8 @@ impl Checks for Gate {
         ready(true)
     }
 
-    fn token(&self, text: &str) -> impl Future<Output = Option<String>> + Send {
-        ready(text.strip_prefix("of-").map(str::to_owned))
+    fn token(&self, text: &str) -> impl Future<Output = Result<Option<String>, Ended>> + Send {
+        ready(Ok(text.strip_prefix("of-").map(str::to_owned)))
     }
 
     fn first_step(
@@ -269,6 +272,7 @@ impl Checks for Gate {
         proof: &str,
         _: &str,
         _: &str,
+        _: Purpose,
     ) -> impl Future<Output = FirstStep<String>> + Send {
         let caller = Caller {
             account,
@@ -282,21 +286,39 @@ impl Checks for Gate {
         &self,
         caller: Caller<String>,
         _: [u8; 32],
-    ) -> impl Future<Output = Result<Who, Ended>> + Send {
+    ) -> impl Future<Output = Looked<Who>> + Send {
         let mut budget = inkfold_wire::Budget {
             bytes: 36,
             items: 0,
             depth: 0,
         };
-        ready(Ok(Who {
+        let who = Who {
             account: AccountId::from_text(&caller.account, &mut budget).unwrap(),
             proof: caller.step,
-        }))
+        };
+        ready((Ok(who), None))
     }
 
-    fn still_allowed(&self, caller: Who) -> impl Future<Output = Result<Who, Ended>> + Send {
-        ready(Ok(caller))
+    fn still_allowed(&self, caller: Who) -> impl Future<Output = Looked<Who>> + Send {
+        ready((Ok(caller), None))
     }
+
+    // No test of this file sends a logout or a password.
+    fn log_out(&self, _: Who) -> impl Future<Output = Told> + Send {
+        ready(not_here())
+    }
+
+    fn password_start(&self, _: Who, _: Vec<u8>) -> impl Future<Output = Told> + Send {
+        ready(not_here())
+    }
+
+    fn password_finish(&self, _: Who, _: Zeroizing<Vec<u8>>) -> impl Future<Output = Told> + Send {
+        ready(not_here())
+    }
+}
+
+fn not_here() -> Told {
+    (crate::http::answer::Answer::Refused(Refusal::Fault), None)
 }
 
 struct Alice;

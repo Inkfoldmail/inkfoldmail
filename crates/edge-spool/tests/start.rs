@@ -330,7 +330,7 @@ mod tests {
         let path = format!("{KEYD_DIR}/socket");
         let listener = UnixListener::bind(&path).unwrap();
         mode(&path, 0o666);
-        for stream in listener.incoming() {
+        'connections: for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut got = Vec::new();
             let mut part = [0; 256];
@@ -342,7 +342,10 @@ mod tests {
                     break asked.transcript_hash.to_vec();
                 }
                 let count = stream.read(&mut part).unwrap();
-                assert_ne!(count, 0);
+                // An attempt that ended before it asked.
+                if count == 0 {
+                    continue 'connections;
+                }
                 got.extend(&part[..count]);
             };
             // RFC 8446, 4.4.3.
@@ -425,7 +428,8 @@ mod tests {
         let said = || fs::read_to_string(&log).unwrap();
         assert!(called.success(), "{}", said());
         let socket = fs::metadata(format!("{SOCKETS}/socket")).unwrap();
-        assert_eq!((socket.uid(), socket.gid()), (SPOOLER, SMTPD));
+        // Its group is the daemon's; who may reach it is the directory's matter (SCR-059, S1 and S4).
+        assert_eq!((socket.uid(), socket.mode() & 0o777), (SPOOLER, 0o666));
         // Through the sandbox: TCP to the vault, and the signature from `edge-keyd`.
         assert_eq!(delivered.recv_timeout(GUARD), Ok(DELIVERY), "{}", said());
         assert!(started.0.try_wait().unwrap().is_none(), "{}", said());

@@ -18,11 +18,11 @@ use rand::rngs::SysRng;
 use crate::packets::{Metered, at_end, next_packet};
 use crate::{Budget, Certificate, Error, SecretKey, Subkey};
 
-const CIPHER: SymmetricKeyAlgorithm = SymmetricKeyAlgorithm::AES256;
-const MODE: AeadAlgorithm = AeadAlgorithm::Ocb;
+pub(crate) const CIPHER: SymmetricKeyAlgorithm = SymmetricKeyAlgorithm::AES256;
+pub(crate) const MODE: AeadAlgorithm = AeadAlgorithm::Ocb;
 const SESSION_KEY_BYTES: usize = 32;
 /// Both the encryption chunk and the packet part that is held in memory.
-const CHUNK: ChunkSize = ChunkSize::C64KiB;
+pub(crate) const CHUNK: ChunkSize = ChunkSize::C64KiB;
 
 /// Encrypts `plaintext` to the ML-KEM-768+X25519 subkey of `certificate`, and with `compat_x25519` also
 /// to its X25519 subkey. Writes the encrypted body to `seipd` and returns the session-key packets.

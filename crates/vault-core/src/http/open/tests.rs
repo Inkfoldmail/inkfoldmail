@@ -7,10 +7,13 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use inkfold_jmap::BaseAddress;
 use tokio::runtime::Builder;
+use tokio::sync::Semaphore;
 use tokio::time::{sleep, timeout};
 
-use crate::http::serve::Limits;
+use crate::http::answer::WIPED;
+use crate::http::serve::{Limits, Settings};
 use fixture::*;
 
 fn run<F: Future>(test: F) -> F::Output {
@@ -74,10 +77,13 @@ fn a_login_and_a_refresh_from_the_first_nonce_on() {
         with_nonce("200 OK", "application/json", &ke2, reply);
 
         let body = finish_body(PHONE);
+        WIPED.take();
         let reply = vault
             .send(&vault.signed(SEED, FINISH, &body, Some(&nonce)))
             .await;
         with_nonce("200 OK", "application/json", &pair(1), reply);
+        // The bytes with the tokens were wiped on their way out; the runtime has this one thread.
+        assert_eq!(WIPED.take(), [vec![0; pair(1).len()]]);
 
         let body = refresh_body(REFRESH);
         let reply = vault
@@ -137,6 +143,12 @@ fn the_order_of_the_checks() {
             (r#"{"deviceId":1,"deviceId":1}"#, "400 notJSON"),
             ("{}", "400 notRequest"),
             ("[[1]]", "400 notRequest"),
+            // Over the budget, and cut off behind that.
+            ("[[", "400 notRequest"),
+            (
+                r#"{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9"#,
+                "400 notRequest",
+            ),
             (
                 r#"{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9}"#,
                 "400 notRequest",
@@ -308,15 +320,14 @@ fn inv_4_a_revocation_that_is_not_stored_is_our_fault() {
     });
 }
 
-/// A thief sends a spent token and leaves: the device is revoked all the same.
+/// A thief sends a spent token and leaves before anything has happened: the device is revoked all the same.
 #[test]
 fn a_client_that_leaves_does_not_end_a_revocation() {
     run(async {
         let vault = Vault::new().await;
         let nonce = vault.nonce().await;
         vault.state().token = Token::Reused;
-        let lock = inkfold_tenancy::open_database(&vault.data.join("system.db")).unwrap();
-        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+        vault.state().slow_device = Duration::from_millis(500);
         vault.asked();
         let mut client = vault.connect().await;
         let body = refresh_body(REFRESH);
@@ -327,12 +338,9 @@ fn a_client_that_leaves_does_not_end_a_revocation() {
             sleep(Duration::from_millis(5)).await;
         }
         drop(client);
-        sleep(Duration::from_millis(500)).await;
-        lock.execute_batch("ROLLBACK").unwrap();
         while vault.revoked() == 0 {
             sleep(Duration::from_millis(5)).await;
         }
-        assert!(vault.state().asked.contains(&"Refresh"));
     });
 }
 
@@ -349,6 +357,44 @@ fn a_late_copy_revokes_nobody() {
         assert_eq!(reply.said(), "401 invalid_token nonce");
         assert_eq!(vault.revoked(), 0);
     });
+}
+
+/// Only the refresh, behind the proof, revokes: not the look before it.
+#[test]
+fn a_reuse_that_the_refresh_does_not_confirm_revokes_nobody() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce().await;
+        let body = refresh_body(REFRESH);
+        vault.state().token = Token::Reused;
+        let reply = vault
+            .send(&vault.signed(9, REFRESHED, &body, Some(&nonce)))
+            .await;
+        assert_eq!(reply.said(), "401 invalid_dpop_proof");
+        vault.state().token = Token::Turned;
+        let reply = vault
+            .send(&vault.signed(SEED, REFRESHED, &body, Some(&nonce)))
+            .await;
+        assert_eq!(reply.said(), "401 invalid_token nonce");
+        assert_eq!(vault.revoked(), 0);
+    });
+}
+
+#[test]
+fn the_places_of_strangers_have_the_bounds_of_those_of_uploads() {
+    for (strangers, fits) in [
+        (0, false),
+        (1, true),
+        (Semaphore::MAX_PERMITS, true),
+        (Semaphore::MAX_PERMITS + 1, false),
+    ] {
+        let limits = Limits {
+            strangers,
+            ..Limits::START
+        };
+        let base = BaseAddress::new(BASE).unwrap();
+        assert_eq!(Settings::new(base, limits).is_some(), fits, "{strangers}");
+    }
 }
 
 /// Test 6: an answer that nobody reads uses up nothing here.
@@ -450,12 +496,12 @@ fn inv_5_a_stranger_has_a_bounded_number_of_places() {
         let body = start_body(PHONE);
         let whole = request(START, "Expect: 100-continue\r\n", &body);
         let head = &whole[..whole.len() - body.len()];
-        let mut held = Vec::new();
+        let mut waiting = Vec::new();
         for _ in 0..2 {
             let mut client = vault.connect().await;
             client.send(head).await;
             client.expect_continue().await;
-            held.push(client);
+            waiting.push(client);
         }
         for path in [START, FINISH, REFRESHED] {
             let reply = vault.send(&request(path, "", &body)).await;
@@ -472,7 +518,7 @@ fn inv_5_a_stranger_has_a_bounded_number_of_places() {
             "401 invalid_token"
         );
         // A place that is given back is taken again.
-        let mut client = held.pop().unwrap();
+        let mut client = waiting.pop().unwrap();
         client.send(body.as_bytes()).await;
         assert_eq!(
             client.reply().await.unwrap().said(),

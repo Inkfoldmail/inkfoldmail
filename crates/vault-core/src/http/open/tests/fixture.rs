@@ -56,7 +56,7 @@ fn key(seed: u8) -> SigningKey {
 }
 
 pub fn hex(device: [u8; 16]) -> String {
-    device.iter().map(|byte| format!("{byte:02x}")).collect()
+    format!("{:032x}", u128::from_be_bytes(device))
 }
 
 pub fn start_body(device: [u8; 16]) -> String {
@@ -87,6 +87,8 @@ pub enum Token {
     Unknown,
     LateCopy,
     Reused,
+    /// The look says a reuse, and the refresh itself a late copy.
+    Turned,
     Wait(u16),
 }
 
@@ -106,6 +108,8 @@ pub struct State {
     pub finishes: bool,
     /// The clock moves on by so much while a pair is made.
     pub slow: u64,
+    /// The answer about a device comes after so long.
+    pub slow_device: Duration,
     pub asked: Vec<&'static str>,
     pairs: u8,
 }
@@ -147,7 +151,7 @@ fn says(state: &Mutex<State>, clock: &AtomicU64, question: &Q) -> Says {
                 Token::Live | Token::Wait(_) => answers(&A::Done),
                 Token::Unknown => refused(AuthRefusal::NotKnown),
                 Token::LateCopy => refused(AuthRefusal::Spent),
-                Token::Reused => refused(AuthRefusal::Reused),
+                Token::Reused | Token::Turned => refused(AuthRefusal::Reused),
             },
         ),
         Q::Refresh(_) => (
@@ -155,7 +159,7 @@ fn says(state: &Mutex<State>, clock: &AtomicU64, question: &Q) -> Says {
             match state.token {
                 Token::Live => pair(&mut state),
                 Token::Unknown => refused(AuthRefusal::NotKnown),
-                Token::LateCopy => refused(AuthRefusal::Spent),
+                Token::LateCopy | Token::Turned => refused(AuthRefusal::Spent),
                 Token::Reused => refused(AuthRefusal::Reused),
                 Token::Wait(seconds) => answers(&A::Wait(inkfold_evp::Wait { seconds })),
             },
@@ -178,7 +182,12 @@ fn says(state: &Mutex<State>, clock: &AtomicU64, question: &Q) -> Says {
         _ => ("another", refused(AuthRefusal::Failed)),
     };
     state.asked.push(kind);
-    says
+    match says {
+        Says::Bytes(answer) if kind == "FindDevice" && !state.slow_device.is_zero() => {
+            Says::Parts(vec![(state.slow_device, answer)])
+        }
+        other => other,
+    }
 }
 
 /// These calls open no account.
@@ -380,6 +389,7 @@ impl Vault {
             start: Start::Ke2(3),
             finishes: true,
             slow: 0,
+            slow_device: Duration::ZERO,
             asked: Vec::new(),
             pairs: 0,
         }));

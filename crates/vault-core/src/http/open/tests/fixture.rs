@@ -351,6 +351,7 @@ pub struct Vault {
     pub data: PathBuf,
     address: SocketAddr,
     pub state: Arc<Mutex<State>>,
+    pub serving: Arc<AtomicBool>,
     clock: Arc<AtomicU64>,
     registry: Arc<Registry>,
     _fake: Fake,
@@ -413,7 +414,8 @@ impl Vault {
         let serving = Arc::new(AtomicBool::new(true));
         let read = Arc::clone(&clock);
         let read = move || read.load(Ordering::SeqCst);
-        let callers = Callers::new(db, logins, Arc::clone(&store), serving, read, &registry);
+        let flag = Arc::clone(&serving);
+        let callers = Callers::new(db, logins, Arc::clone(&store), flag, read, &registry);
 
         let base = BaseAddress::new(BASE).unwrap();
         let api = Api::new(base, Served::new(&[]), Nobody, Nobody);
@@ -428,6 +430,7 @@ impl Vault {
             data,
             address,
             state,
+            serving,
             clock,
             registry,
             _fake: fake,

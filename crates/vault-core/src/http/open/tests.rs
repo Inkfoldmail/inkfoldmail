@@ -5,6 +5,7 @@ mod fixture;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use inkfold_jmap::BaseAddress;
@@ -57,13 +58,11 @@ fn pair(n: u8) -> String {
     )
 }
 
-/// Tests 1 and 15: a login and a refresh from the first nonce on.
+/// Test 1: a login and a refresh from the first nonce on.
 #[test]
 fn a_login_and_a_refresh_from_the_first_nonce_on() {
     run(async {
         let vault = Vault::new().await;
-        // The clock moves on while `vault-auth` makes a pair: `expires_in` stays.
-        vault.state().slow = 7;
         let body = start_body(PHONE);
         let first = vault.send(&vault.signed(SEED, START, &body, None)).await;
         let nonce = first.field("dpop-nonce").unwrap().to_owned();
@@ -102,6 +101,70 @@ fn a_login_and_a_refresh_from_the_first_nonce_on() {
                 "Refresh"
             ]
         );
+    });
+}
+
+/// Test 15: the clock moves on between the question and the answer, and the number does not.
+#[test]
+fn expires_in_is_900() {
+    run(async {
+        let vault = Vault::new().await;
+        vault.state().slow = 7;
+        let reply = vault.call(FINISH, &finish_body(PHONE)).await;
+        assert_eq!(reply.body, pair(1));
+        let reply = vault.call(REFRESHED, &refresh_body(REFRESH)).await;
+        assert_eq!(reply.body, pair(2));
+    });
+}
+
+/// Rows 1b and 2 stand in front of these paths too.
+#[test]
+fn a_vault_that_serves_no_account_takes_none_of_the_three() {
+    run(async {
+        let vault = Vault::new().await;
+        vault.serving.store(false, Ordering::SeqCst);
+        for path in [START, FINISH, REFRESHED] {
+            let good = String::from_utf8(request(path, "", "{}")).unwrap();
+            // Before the method too.
+            for bytes in [good.clone(), good.replacen("POST", "GET", 1)] {
+                let reply = vault.send(bytes.as_bytes()).await;
+                assert_eq!(reply.said(), "503 serverUnavailable", "{path}");
+            }
+            let old = good.replacen("HTTP/1.1", "HTTP/1.0", 1);
+            assert_eq!(vault.send(old.as_bytes()).await.status, "400 Bad Request");
+        }
+        assert_eq!(vault.asked(), [] as [&str; 0]);
+    });
+}
+
+/// A call has the deadline of a check, the revocation in it too: `500`, the place is free again, and the revocation that
+/// has begun is stored.
+#[test]
+fn inv_5_a_revocation_that_hangs_ends_at_the_deadline() {
+    run(async {
+        let limits = Limits {
+            check: Duration::from_millis(500),
+            strangers: 1,
+            ..Limits::START
+        };
+        let vault = Vault::with(limits).await;
+        let nonce = vault.nonce().await;
+        vault.state().token = Token::Reused;
+        let body = refresh_body(REFRESH);
+        let lock = inkfold_tenancy::open_database(&vault.data.join("system.db")).unwrap();
+        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let request = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        let reply = timeout(Duration::from_secs(3), vault.send(&request)).await;
+        assert_eq!(reply.expect("no deadline").said(), "500 serverFail");
+        lock.execute_batch("ROLLBACK").unwrap();
+        while vault.revoked() == 0 {
+            sleep(Duration::from_millis(5)).await;
+        }
+        let reply = vault
+            .send(&vault.signed(SEED, REFRESHED, &body, Some(&nonce)))
+            .await;
+        assert_eq!(reply.said(), "403 deviceRevoked nonce");
+        assert_eq!(vault.revoked(), 1);
     });
 }
 
@@ -220,7 +283,7 @@ fn the_order_of_the_checks() {
 
 /// Test 3: what a stranger hears at a login.
 #[test]
-fn inv_6_a_stranger_at_a_login_cannot_tell_who_has_an_account() {
+fn a_stranger_at_a_login_cannot_tell_who_has_an_account() {
     run(async {
         for (path, body_of) in [
             (START, start_body as fn([u8; 16]) -> String),
@@ -290,6 +353,11 @@ fn inv_4_a_reused_token_revokes_before_it_is_told() {
         assert_eq!(vault.revoked(), 1);
         let body = r#"{"type":"urn:x-inkfoldmail:error:deviceRevoked","status":403}"#;
         with_nonce("403 Forbidden", "application/problem+json", body, reply);
+        // The same token once more: the same answer, and still one device.
+        let token = refresh_body(REFRESH);
+        let again = vault.signed(SEED, REFRESHED, &token, Some(&nonce));
+        assert_eq!(vault.send(&again).await.said(), "403 deviceRevoked nonce");
+        assert_eq!(vault.revoked(), 1);
     });
 }
 

@@ -6,10 +6,14 @@
 
 use std::path::Path;
 
+use inkfold_signed::directory::{is_new_domain, row_key};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use zeroize::Zeroizing;
 
+use super::admin::{DOMAINS, add_domain, text};
 use super::audit::{self, Action};
+use super::routes::dir_key;
 use super::{
     AccountId, AccountState, AdminError, AdminScope, DeviceId, QuotaLimit, Role, SystemDb,
     SystemError,
@@ -22,6 +26,21 @@ const INVITES: u32 = 64;
 const DEVICES: u32 = 16;
 /// The most ids that a recovery revokes (SCR-101, point 4).
 pub(super) const REVOKED: usize = 16;
+/// The most bytes of a login, which is an address (SCR-003, part a, decision 1).
+const LOGIN: usize = 254;
+/// The local parts that prove control over a domain, for an owner and for `init` only (decision 2). Each with
+/// its `@`, so that the comparison reads 14 bytes at most (INV-5).
+const RESERVED: [&str; 9] = [
+    "postmaster@",
+    "abuse@",
+    "admin@",
+    "administrator@",
+    "hostmaster@",
+    "webmaster@",
+    "root@",
+    "security@",
+    "mailer-daemon@",
+];
 
 /// How long an invite holds, 1 to 86,400 seconds (SCR-101, point 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +65,8 @@ pub struct NewInvite {
     pub has_folder: bool,
     /// The public key of the invite.
     pub key: [u8; 32],
-    /// Compared byte by byte.
+    /// The account's primary address, `local@domain`, in the normal form of SCR-088, decision 2, at most 254 bytes,
+    /// in a domain of the install. Compared byte by byte, and never changed into that form.
     pub login: String,
     /// `init` makes an owner, whatever stands here.
     pub role: Role,
@@ -61,14 +81,14 @@ pub struct NewInvite {
 pub enum InviteRefusal {
     /// To withdraw: the id has no invite.
     NotFound,
-    /// The caller may not give this role or withdraw this invite, or the invite is used. For [`Founding`]: the install
-    /// has accounts.
+    /// The caller may not give this role or a reserved local part, or withdraw this invite, or the invite is used. For
+    /// [`Founding::invite_owner`] and [`Founding::remove_owner`]: see there.
     Forbidden,
     /// 64 are unused already: `overQuota`.
     TooMany,
     /// The id is taken: `invalidProperties` `["accountUuid"]`.
     Account,
-    /// The login is taken, empty, or longer than the 299 bytes that this crate reads:
+    /// The login is no address as [`NewInvite::login`] has it, or it or its address is taken:
     /// `invalidProperties` `["login"]`.
     Login,
     /// Another invite has this key: `invalidProperties` `["inviteKey"]`.
@@ -102,7 +122,8 @@ impl<'a> InviteScope<'a> {
     ///
     /// # Errors
     ///
-    /// [`AdminError::Forbidden`]; [`AdminError::NoAnswer`]; [`SystemError::DamagedRow`], also if the audit chain takes
+    /// [`AdminError::Forbidden`]; [`AdminError::NoAnswer`]; [`SystemError::NoDirectory`] for a new invite that the
+    /// caller may make, while the install has no key; [`SystemError::DamagedRow`], also if the audit chain takes
     /// no entry; or a failure of `SQLite`. Nothing is changed then. If the commit itself failed, that is not known.
     pub fn set_invites(
         &self,
@@ -157,9 +178,11 @@ impl<'a> InviteScope<'a> {
         now: i64,
         step: &mut dyn FnMut(),
     ) -> Result<Result<i64, InviteRefusal>, SystemError> {
-        if !reaches(caller, invite.role) {
+        let reserved = RESERVED.iter().any(|name| invite.login.starts_with(name));
+        if !reaches(caller, invite.role) || caller != Role::Owner && reserved {
             return Ok(Err(InviteRefusal::Forbidden));
         }
+        let key = dir_key(transaction)?;
         // Before the removal, so that an id that ran out is not used again.
         let taken = invite.has_folder
             || exists(
@@ -184,6 +207,7 @@ impl<'a> InviteScope<'a> {
             transaction,
             Some(self.actor),
             invite.role,
+            &key,
             invite,
             now,
             step,
@@ -209,8 +233,9 @@ impl<'a> InviteScope<'a> {
         let Some(invited) = invited else {
             return Ok(Err(InviteRefusal::NotFound));
         };
+        // One row each of `address`, `invite` and `account`, or the savepoint undoes what went.
         if !reaches(caller, invited?)
-            || remove_unused(transaction, "account_uuid=?1", target.0)? == 0
+            || remove_unused(transaction, "account_uuid=?1", target.0)? != [1, 1, 1]
         {
             return Ok(Err(InviteRefusal::Forbidden));
         }
@@ -250,46 +275,97 @@ fn exists(
     Ok(conn.prepare(sql)?.exists(parameters)?)
 }
 
-/// Removes the unused invites that `which` names, with their accounts, and counts them. One whose account a device has
-/// joined, or is not `invited`, stays, whatever the caller found before.
+/// Removes the unused invites that `which` names, with their accounts and primary addresses, and counts the rows of
+/// `address`, `invite` and `account` that went. One whose account a device has joined, is not `invited` or has an
+/// address of another kind stays, whatever the caller found before. The address goes first: it refers to the account,
+/// and the invite says which it is.
 fn remove_unused(
     transaction: &Transaction<'_>,
     which: &str,
-    parameter: impl rusqlite::ToSql,
-) -> Result<usize, SystemError> {
+    parameter: impl rusqlite::ToSql + Copy,
+) -> Result<[usize; 3], SystemError> {
+    let addresses = transaction.execute(
+        &format!(
+            "DELETE FROM main.address WHERE kind='primary' AND account_uuid IN(\
+               SELECT i.account_uuid FROM main.invite AS i WHERE i.{which} AND i.used_at IS NULL \
+                 AND EXISTS(SELECT 1 FROM main.account AS a WHERE a.uuid=i.account_uuid AND a.state='invited') \
+                 AND NOT EXISTS(SELECT 1 FROM main.device_index AS d WHERE d.account_uuid=i.account_uuid) \
+                 AND NOT EXISTS(SELECT 1 FROM main.address AS x WHERE x.account_uuid=i.account_uuid AND x.kind<>'primary'))"
+        ),
+        [parameter],
+    )?;
     let gone = transaction
         .prepare(&format!(
-            "DELETE FROM main.invite WHERE {which} AND used_at IS NULL \
-             AND EXISTS(SELECT 1 FROM main.account AS a WHERE a.uuid=invite.account_uuid AND a.state='invited') \
-             AND NOT EXISTS(SELECT 1 FROM main.device_index AS d WHERE d.account_uuid=invite.account_uuid) \
+            "DELETE FROM main.invite AS i WHERE i.{which} AND i.used_at IS NULL \
+             AND EXISTS(SELECT 1 FROM main.account AS a WHERE a.uuid=i.account_uuid AND a.state='invited') \
+             AND NOT EXISTS(SELECT 1 FROM main.device_index AS d WHERE d.account_uuid=i.account_uuid) \
+             AND NOT EXISTS(SELECT 1 FROM main.address AS x WHERE x.account_uuid=i.account_uuid AND x.kind<>'primary') \
              RETURNING account_uuid"
         ))?
         .query_map([parameter], |row| Ok(account(row.get_ref(0)?)))?
         .collect::<Result<Vec<_>, _>>()?;
+    let mut accounts = 0;
     for id in &gone {
         let AccountId(id) = (*id)?;
-        transaction.execute("DELETE FROM main.account WHERE uuid=?1", [id])?;
+        accounts += transaction.execute("DELETE FROM main.account WHERE uuid=?1", [id])?;
     }
-    Ok(gone.len())
+    Ok([addresses, gone.len(), accounts])
 }
 
-/// Checks login and key, and makes the account, its invite and the entry. The caller has checked the id.
+/// The HMAC of the primary address that a login is, and the number of its domain. None for a login that is no
+/// address in the normal form, or in no domain of the install.
+fn primary(
+    transaction: &Transaction<'_>,
+    key: &[u8; 32],
+    login: &str,
+) -> Result<Option<([u8; 32], i64)>, SystemError> {
+    // The length before the text is split, searched or hashed (INV-5).
+    if login.len() > LOGIN || login.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return Ok(None);
+    }
+    let Some((local, domain)) = login.split_once('@') else {
+        return Ok(None);
+    };
+    // `row_key` takes these, and other servers may not.
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        return Ok(None);
+    }
+    // Every domain, whatever its state: the HMAC is the same before and after `active`.
+    let mut statement = transaction.prepare("SELECT id, name FROM main.domain")?;
+    let mut rows = statement.query([])?;
+    let mut domains = Vec::new();
+    while let Some(row) = rows.next()? {
+        domains.push((row.get::<_, i64>(0)?, text(row.get_ref(1)?)?));
+    }
+    let names: Vec<&str> = domains.iter().map(|(_, name)| name.as_str()).collect();
+    let hmac = row_key(key, &names, local.as_bytes(), domain.as_bytes());
+    let id = domains.iter().find(|(_, name)| name == domain);
+    Ok(hmac.zip(id.map(|(id, _)| *id)))
+}
+
+/// Checks login and key, and makes the account, its primary address, its invite and the entry. The caller has checked
+/// the id, and `dir_key` is that of the install.
 fn insert(
     transaction: &Transaction<'_>,
     actor: Option<AccountId>,
     role: Role,
+    dir_key: &Zeroizing<[u8; 32]>,
     invite: &NewInvite,
     now: i64,
     step: &mut dyn FnMut(),
 ) -> Result<Result<i64, InviteRefusal>, SystemError> {
-    // No text says how long a login may be. A longer one could be stored and never be read again.
-    if !(1..=audit::LONGEST).contains(&invite.login.len())
-        || exists(
-            transaction,
-            "SELECT 1 FROM main.account WHERE login=?1",
-            [&invite.login],
-        )?
-    {
+    let Some((hmac, domain)) = primary(transaction, dir_key, &invite.login)? else {
+        return Ok(Err(InviteRefusal::Login));
+    };
+    if exists(
+        transaction,
+        "SELECT 1 FROM main.account WHERE login=?1",
+        [&invite.login],
+    )? || exists(
+        transaction,
+        "SELECT 1 FROM main.address WHERE hmac_addr=?1",
+        [hmac],
+    )? {
         return Ok(Err(InviteRefusal::Login));
     }
     if exists(
@@ -317,6 +393,12 @@ fn insert(
             invite.outbound_per_day.get(),
             now,
         ),
+    )?;
+    step();
+    transaction.execute(
+        "INSERT INTO main.address(hmac_addr, domain_id, account_uuid, kind, state) \
+         VALUES(?1, ?2, ?3, 'primary', 'active')",
+        (hmac, domain, id),
     )?;
     step();
     transaction.execute(
@@ -718,6 +800,17 @@ pub enum InstallRefusal {
     Another,
 }
 
+/// Why [`Founding::found`] made nothing, in the order of the checks (SCR-003, part a, decision 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FoundRefusal {
+    /// The key of the install, a domain or an account is there.
+    Again,
+    /// No name or more than 20, a name of a wrong form, or a name twice.
+    Domains,
+    /// What a new invite is refused for.
+    Owner(InviteRefusal),
+}
+
 /// What [`Founding::remove_owner`] removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnerRemoved {
@@ -808,12 +901,73 @@ impl Founding {
         })
     }
 
+    /// Makes, in one transaction, the key of the Directory, the domains as `pending`, and the invite of the first owner
+    /// with their primary address; gives the second at which the invite is over. **Only this writes the key,** which
+    /// the caller draws from the random source of the system. Run again it is refused whole, whatever it is given.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::invite_owner`], but no [`SystemError::NoDirectory`].
+    pub fn found(
+        &self,
+        dir_key: &Zeroizing<[u8; 32]>,
+        domains: &[String],
+        owner: &NewInvite,
+        now: i64,
+    ) -> Result<Result<i64, FoundRefusal>, SystemError> {
+        self.found_in_steps(dir_key, domains, owner, now, &mut || {})
+    }
+
+    /// `step` is called between the steps, for the crash test.
+    pub(super) fn found_in_steps(
+        &self,
+        dir_key: &Zeroizing<[u8; 32]>,
+        domains: &[String],
+        owner: &NewInvite,
+        now: i64,
+        step: &mut dyn FnMut(),
+    ) -> Result<Result<i64, FoundRefusal>, SystemError> {
+        write(&self.0, step, |transaction, step| {
+            if exists(
+                transaction,
+                "SELECT 1 FROM main.directory UNION ALL SELECT 1 FROM main.domain \
+                 UNION ALL SELECT 1 FROM main.account",
+                [],
+            )? {
+                return Ok(Err(FoundRefusal::Again));
+            }
+            if !(1..=DOMAINS).contains(&domains.len())
+                || domains
+                    .iter()
+                    .enumerate()
+                    .any(|(at, name)| !is_new_domain(name) || domains[..at].contains(name))
+            {
+                return Ok(Err(FoundRefusal::Domains));
+            }
+            transaction.execute(
+                "INSERT INTO main.directory(id, dir_key) VALUES(1, ?1)",
+                [dir_key.as_slice()],
+            )?;
+            step();
+            for name in domains {
+                add_domain(transaction, None, name, now)?;
+                step();
+            }
+            if owner.has_folder {
+                return Ok(Err(FoundRefusal::Owner(InviteRefusal::Account)));
+            }
+            let made = insert(transaction, None, Role::Owner, dir_key, owner, now, step)?;
+            Ok(made.map_err(FoundRefusal::Owner))
+        })
+    }
+
     /// Makes the invite of the first owner, with the account and an entry without an actor, and gives the second at which
     /// it is over. Refused as [`InviteRefusal::Forbidden`] if there is an account: [`Self::remove_owner`] comes first.
     ///
     /// # Errors
     ///
-    /// [`SystemError::DamagedRow`] if the audit chain takes no entry, or a failure of `SQLite`.
+    /// [`SystemError::NoDirectory`] if [`Self::found`] has not run; [`SystemError::DamagedRow`] if the audit chain takes
+    /// no entry; or a failure of `SQLite`.
     pub fn invite_owner(
         &self,
         invite: &NewInvite,
@@ -833,14 +987,15 @@ impl Founding {
             if exists(transaction, "SELECT 1 FROM main.account", [])? {
                 return Ok(Err(InviteRefusal::Forbidden));
             }
+            let key = dir_key(transaction)?;
             if invite.has_folder {
                 return Ok(Err(InviteRefusal::Account));
             }
-            insert(transaction, None, Role::Owner, invite, now, step)
+            insert(transaction, None, Role::Owner, &key, invite, now, step)
         })
     }
 
-    /// Removes the first owner, who was never activated, with the device and the invite, whether that ran out or not,
+    /// Removes the first owner, who was never activated, with the primary address, the device and the invite, whether that ran out or not,
     /// and tells of it in an entry without an actor. Refused as [`InviteRefusal::Forbidden`], and nothing is removed, as
     /// soon as any account is not `invited`.
     ///
@@ -882,6 +1037,7 @@ impl Founding {
             let owner = owner?;
             // The rows that refer to the account go before it.
             for sql in [
+                "DELETE FROM main.address WHERE account_uuid=?1 AND kind='primary'",
                 "DELETE FROM main.device_index WHERE account_uuid=?1",
                 "DELETE FROM main.invite WHERE account_uuid=?1",
                 "DELETE FROM main.account WHERE uuid=?1",

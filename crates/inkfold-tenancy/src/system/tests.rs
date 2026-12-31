@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use rusqlite::types::Value;
+use zeroize::Zeroizing;
 
 use super::*;
 
@@ -21,6 +22,7 @@ mod joining;
 mod lookup;
 mod member;
 mod outbound;
+mod routes;
 mod submission_keys;
 mod version;
 
@@ -31,6 +33,41 @@ const ANNAS_OTHER: DeviceId = DeviceId([2; 16]);
 /// Differs from Anna's in the last byte only.
 const BENS: DeviceId = DeviceId([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3]);
 const UNKNOWN: DeviceId = DeviceId([9; 16]);
+
+/// The key of the Directory in these tests.
+const DIR_KEY: [u8; 32] = [0x11; 32];
+
+fn dir_key() -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(DIR_KEY)
+}
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// The owner with whom an install is founded here.
+fn founder() -> NewInvite {
+    NewInvite {
+        account: AccountId([0x01; 16]),
+        has_folder: false,
+        key: [0x01; 32],
+        login: "owner@example.org".into(),
+        role: Role::Owner,
+        quota: QuotaLimit::new(5).unwrap(),
+        outbound_per_day: QuotaLimit::new(6).unwrap(),
+        lifetime: Lifetime::new(100).unwrap(),
+    }
+}
+
+/// `init` with `example.org`, the domain 1, `pending`, and then without its owner: the install has its key and its
+/// domain and no account. Its log holds three entries.
+fn emptied(dir: &Dir) -> Founding {
+    let init = Founding::create(&dir.file(), 5).unwrap();
+    let made = init.found(&dir_key(), &names(&["example.org"]), &founder(), 1_000);
+    assert_eq!(made, Ok(Ok(1_100)));
+    assert_eq!(init.remove_owner(1_000), Ok(Ok(OwnerRemoved::Unused)));
+    init
+}
 
 /// A directory of its own for one test, removed at the end.
 struct Dir(PathBuf);
@@ -58,25 +95,27 @@ impl Dir {
     /// The same in the version that this list ends at.
     fn with_devices_in(&self, list: &[Migration<'_>]) -> SystemDb {
         let db = SystemDb::create_with(&self.file(), 5, list).unwrap();
-        let conn = lock(&db.writer);
-        for (AccountId(id), login, role) in [(ANNA, "anna", "owner"), (BEN, "ben", "member")] {
-            conn.execute(
-                "INSERT INTO account VALUES(?1, ?2, ?3, 'active', 1, 1, NULL, 1)",
-                (id, login, role),
-            )
-            .unwrap();
-        }
-        for (DeviceId(device), AccountId(account)) in
-            [(ANNAS, ANNA), (ANNAS_OTHER, ANNA), (BENS, BEN)]
-        {
-            conn.execute(
-                "INSERT INTO device_index(device_id, account_uuid) VALUES(?1, ?2)",
-                [device, account],
-            )
-            .unwrap();
-        }
-        drop(conn);
+        add_people(&db);
         db
+    }
+}
+
+fn add_people(db: &SystemDb) {
+    let conn = lock(&db.writer);
+    for (AccountId(id), login, role) in [(ANNA, "anna", "owner"), (BEN, "ben", "member")] {
+        conn.execute(
+            "INSERT INTO account VALUES(?1, ?2, ?3, 'active', 1, 1, NULL, 1)",
+            (id, login, role),
+        )
+        .unwrap();
+    }
+    for (DeviceId(device), AccountId(account)) in [(ANNAS, ANNA), (ANNAS_OTHER, ANNA), (BENS, BEN)]
+    {
+        conn.execute(
+            "INSERT INTO device_index(device_id, account_uuid) VALUES(?1, ?2)",
+            [device, account],
+        )
+        .unwrap();
     }
 }
 

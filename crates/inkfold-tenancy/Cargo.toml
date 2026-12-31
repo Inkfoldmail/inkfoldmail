@@ -7,6 +7,9 @@ publish.workspace = true
 [dependencies]
 # SCR-037, part 1: the hash chain of the table audit (card T32c2).
 inkfold-audit = { path = "../inkfold-audit" }
+# SCR-003, part a: the check of a domain's name and the keyed hash of a row (card T32c8).
+inkfold-signed = { path = "../inkfold-signed" }
+zeroize = "1.8.2"
 # The one version and feature set of gate G3 (card T32a).
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 

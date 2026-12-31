@@ -54,15 +54,15 @@ const fn person(first: u8, login: &'static str, role: Role) -> Person {
     Person { first, login, role }
 }
 
-const ANNA: Person = person(0x00, "a", Role::Owner);
-const BEN: Person = person(0x10, "b", Role::Member);
-const CARA: Person = person(0x20, "cara", Role::Admin);
-const DORA: Person = person(0x30, "dora", Role::Owner);
-const EDDA: Person = person(0x40, "edda", Role::Admin);
-const FRED: Person = person(0x50, "fred", Role::Member);
-const NOBODY: Person = person(0x90, "nobody", Role::Member);
+const ANNA: Person = person(0x00, "a@example.org", Role::Owner);
+const BEN: Person = person(0x10, "b@example.org", Role::Member);
+const CARA: Person = person(0x20, "cara@example.org", Role::Admin);
+const DORA: Person = person(0x30, "dora@example.org", Role::Owner);
+const EDDA: Person = person(0x40, "edda@example.org", Role::Admin);
+const FRED: Person = person(0x50, "fred@example.org", Role::Member);
+const NOBODY: Person = person(0x90, "nobody@example.org", Role::Member);
 /// Invited and never joined.
-const GINA: Person = person(0x60, "gina", Role::Member);
+const GINA: Person = person(0x60, "gina@example.org", Role::Member);
 
 const EVERYBODY: [Person; 6] = [ANNA, BEN, CARA, DORA, EDDA, FRED];
 
@@ -111,8 +111,14 @@ fn vault(people: &[Person], invited: &[Person]) -> Vault {
     let path = dir.join("system.db");
     let (first, others) = people.split_first().unwrap();
     let founding = Founding::create(&path, NOW).unwrap();
+    // A fixed test key of 32 zero bytes: this crate has no `zeroize` to name its type.
     founding
-        .invite_owner(&invite(*first), NOW)
+        .found(
+            &Default::default(),
+            &["example.org".to_owned()],
+            &invite(*first),
+            NOW,
+        )
         .unwrap()
         .unwrap();
     drop(founding);
@@ -257,7 +263,7 @@ fn the_examples_of_scr_073() {
     );
     assert_eq!(
         all,
-        r#"["Account/get",{"accountId":"install","list":[{"id":"00010203-0405-0607-0809-0a0b0c0d0e0f","login":"a","role":"owner","state":"active","quotaBytes":10737418240,"quotaPending":null},{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]"#
+        r#"["Account/get",{"accountId":"install","list":[{"id":"00010203-0405-0607-0809-0a0b0c0d0e0f","login":"a@example.org","role":"owner","state":"active","quotaBytes":10737418240,"quotaPending":null},{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b@example.org","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]"#
     );
     let one = call(
         &vault,
@@ -266,7 +272,7 @@ fn the_examples_of_scr_073() {
     );
     assert_eq!(
         one,
-        r#"["Account/get",{"accountId":"install","list":[{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]"#
+        r#"["Account/get",{"accountId":"install","list":[{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b@example.org","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]"#
     );
     let log = call(
         &vault,
@@ -275,7 +281,7 @@ fn the_examples_of_scr_073() {
     );
     assert_eq!(
         log,
-        r#"["AuditLog/query",{"accountId":"install","list":[{"seq":3,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null,"domain":null}],"hasMore":true},"a3"]"#
+        r#"["AuditLog/query",{"accountId":"install","list":[{"seq":4,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null,"domain":null}],"hasMore":true},"a3"]"#
     );
     let offboarded = call(
         &vault,
@@ -476,7 +482,7 @@ fn accounts_are_read_as_asked() {
     assert_eq!(
         call(&vault, ANNA, &request("Account/get", &members)),
         format!(
-            r#"["Account/get",{{"accountId":"install","list":[{{"id":"{}","login":"b"}},{{"id":"{}","login":"a"}}],"notFound":["{}"]}},"c"]"#,
+            r#"["Account/get",{{"accountId":"install","list":[{{"id":"{}","login":"b@example.org"}},{{"id":"{}","login":"a@example.org"}}],"notFound":["{}"]}},"c"]"#,
             BEN.text(),
             ANNA.text(),
             NOBODY.text()
@@ -486,7 +492,7 @@ fn accounts_are_read_as_asked() {
     assert_eq!(
         call(&vault, ANNA, &get(GINA)),
         format!(
-            r#"["Account/get",{{"accountId":"install","list":[{{"id":"{}","login":"gina","role":"member","state":"invited","quotaBytes":10737418240,"quotaPending":null,"updated":1798000000}}],"notFound":[]}},"c"]"#,
+            r#"["Account/get",{{"accountId":"install","list":[{{"id":"{}","login":"gina@example.org","role":"member","state":"invited","quotaBytes":10737418240,"quotaPending":null,"updated":1798000000}}],"notFound":[]}},"c"]"#,
             GINA.text()
         )
     );
@@ -510,7 +516,7 @@ fn accounts_are_read_as_asked() {
     assert_eq!(
         call(&vault, BEN, &all),
         format!(
-            r#"["Account/get",{{"accountId":"install","list":[{{"id":"{}","login":"b"}}],"notFound":[]}},"c"]"#,
+            r#"["Account/get",{{"accountId":"install","list":[{{"id":"{}","login":"b@example.org"}}],"notFound":[]}},"c"]"#,
             BEN.text()
         )
     );
@@ -538,7 +544,7 @@ fn more_than_256_accounts_are_not_listed_in_one_call() {
         let mut new = invite(NOBODY);
         new.account = AccountId(id);
         new.key[..2].copy_from_slice(&[high, low]);
-        new.login = n.to_string();
+        new.login = format!("{n}@example.org");
         scope
             .set_invites(&[new], &[], NOW, |made, _| made[0].is_ok())
             .unwrap();
@@ -763,11 +769,11 @@ fn inv_11_each_caller_of_the_methods_without_a_target() {
         assert!(page.contains(&format!(r#""total":{total}}}"#)), "{page}");
         let log = call(&vault, who, &request("AuditLog/query", ""));
         // A member gets the one entry about the own account, the invite.
-        assert_eq!(log.matches(r#""seq""#).count(), if member { 1 } else { 7 });
+        assert_eq!(log.matches(r#""seq""#).count(), if member { 1 } else { 8 });
         assert_eq!(log.contains(&FRED.text()), !member);
         assert_eq!(
             call(&vault, who, &request("Domain/get", r#","ids":null"#)),
-            r#"["Domain/get",{"accountId":"install","list":[],"notFound":[]},"c"]"#
+            r#"["Domain/get",{"accountId":"install","list":[{"id":"1","name":"example.org","state":"pending"}],"notFound":[]},"c"]"#
         );
     }
     // A caller whose device is not that of the account may call nothing.
@@ -970,7 +976,8 @@ fn each_action_of_the_log_has_its_name() {
             at: NOW,
             actor: None,
             action,
-            account: BEN.id(),
+            account: Some(BEN.id()),
+            domain: None,
             role: None,
             quota: None,
         };
@@ -978,6 +985,19 @@ fn each_action_of_the_log_has_its_name() {
         let written = String::from_utf8(written).unwrap();
         assert!(written.contains(&format!(r#""action":"{action}""#)));
     }
+}
+
+/// SCR-003, part a, decision 7: the entries 10 and 11 about a domain, as `AuditLog/query` answers them.
+#[test]
+fn entries_about_a_domain_are_answered() {
+    let vault = vault(&[ANNA], &[]);
+    AdminScope::new(&vault.db, ANNA.id(), ANNA.device())
+        .set_domains(&[], &[(1, DomainState::Active)], NOW, |_, _| true)
+        .unwrap();
+    assert_eq!(
+        call(&vault, ANNA, &request("AuditLog/query", "")),
+        r#"["AuditLog/query",{"accountId":"install","list":[{"seq":3,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"domainActivated","account":null,"role":null,"quotaBytes":null,"domain":"1"},{"seq":2,"at":1798000000,"actor":null,"action":"inviteMade","account":"00010203-0405-0607-0809-0a0b0c0d0e0f","role":"owner","quotaBytes":null,"domain":null},{"seq":1,"at":1798000000,"actor":null,"action":"domainAdded","account":null,"role":null,"quotaBytes":null,"domain":"1"}],"hasMore":false},"c"]"#
+    );
 }
 
 /// A store during whose work the caller's device is revoked.

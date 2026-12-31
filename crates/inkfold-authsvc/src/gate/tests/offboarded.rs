@@ -48,8 +48,14 @@ fn inv_4_a_token_made_before_an_offboarding_is_refused() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("system.db");
     let founding = Founding::create(&path, AT).unwrap();
+    // A fixed test key of 32 zero bytes: this crate has no `zeroize` to name its type.
     founding
-        .invite_owner(&invite(OWNER, "o", tenancy::Role::Owner), AT)
+        .found(
+            &Default::default(),
+            &["example.org".to_owned()],
+            &invite(OWNER, "o@example.org", tenancy::Role::Owner),
+            AT,
+        )
         .unwrap()
         .unwrap();
     drop(founding);
@@ -58,7 +64,7 @@ fn inv_4_a_token_made_before_an_offboarding_is_refused() {
     let (alice, phone) = (tenancy::AccountId(ALICE.0), tenancy::DeviceId(PHONE.0));
     InviteScope::new(&db, OWNER, OWNERS)
         .set_invites(
-            &[invite(alice, "a", tenancy::Role::Member)],
+            &[invite(alice, "a@example.org", tenancy::Role::Member)],
             &[],
             AT,
             |made, _| made[0].is_ok(),

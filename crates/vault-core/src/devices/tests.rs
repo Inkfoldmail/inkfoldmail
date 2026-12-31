@@ -78,8 +78,14 @@ impl Dir {
         let dir = Self(exe.parent().unwrap().join(name));
         fs::create_dir_all(&dir.0).unwrap();
         let founding = Founding::create(&dir.file(), NOW).unwrap();
+        // A fixed test key of 32 zero bytes: this crate has no `zeroize` to name its type.
         founding
-            .invite_owner(&invite(OWNER, "o", tenancy::Role::Owner), NOW)
+            .found(
+                &Default::default(),
+                &["example.org".to_owned()],
+                &invite(OWNER, "o@example.org", tenancy::Role::Owner),
+                NOW,
+            )
             .unwrap()
             .unwrap();
         drop(founding);
@@ -87,7 +93,7 @@ impl Dir {
         join(&db, OWNER, OWNERS);
         InviteScope::new(&db, tenancy::AccountId(OWNER), tenancy::DeviceId(OWNERS))
             .set_invites(
-                &[invite(ANNA, "a", tenancy::Role::Member)],
+                &[invite(ANNA, "a@example.org", tenancy::Role::Member)],
                 &[],
                 NOW,
                 |made, _| made[0].is_ok(),
@@ -262,7 +268,7 @@ fn the_two_answers_make_one() {
         let (away, _) = with_uid(&dir, &fake, rustix::process::getuid().as_raw() + 1);
         assert_eq!(ask(&away, PHONE).await, "Away");
         assert_eq!(ask(&away, UNKNOWN).await, "Away");
-        dir.sql("UPDATE account SET role='x' WHERE login='a'");
+        dir.sql("UPDATE account SET role='x' WHERE login='a@example.org'");
         assert_eq!(ask(&away, PHONE).await, "OurFault");
         let (devices, _) = devices(&dir, &fake);
         assert_eq!(ask(&devices, PHONE).await, "OurFault");
@@ -451,7 +457,7 @@ fn all_five_states_and_three_roles() {
         for stored_state in ["invited", "active", "suspended", "offboarding", "deleted"] {
             for stored_role in ["owner", "admin", "member"] {
                 dir.sql(&format!(
-                    "UPDATE account SET state='{stored_state}', role='{stored_role}' WHERE login='a'"
+                    "UPDATE account SET state='{stored_state}', role='{stored_role}' WHERE login='a@example.org'"
                 ));
                 let found = devices.device(DeviceId(PHONE)).await.unwrap().unwrap();
                 assert_eq!(format!("{:?}", found.state).to_lowercase(), stored_state);

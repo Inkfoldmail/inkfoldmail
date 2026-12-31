@@ -411,7 +411,20 @@ fn an_account_offboarded_already_does_not_hold_up_the_others() {
 #[test]
 fn a_call_to_offboard_is_done_whole_or_not_at_all() {
     const LOGINS: [&str; 14] = [
-        "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13",
+        "m0@example.org",
+        "m1@example.org",
+        "m2@example.org",
+        "m3@example.org",
+        "m4@example.org",
+        "m5@example.org",
+        "m6@example.org",
+        "m7@example.org",
+        "m8@example.org",
+        "m9@example.org",
+        "m10@example.org",
+        "m11@example.org",
+        "m12@example.org",
+        "m13@example.org",
     ];
     let mut first = 0x9e;
     let members = LOGINS.map(|login| {
@@ -812,8 +825,8 @@ fn a_reuse_is_shown_to_its_own_account_only() {
     }
     assert!(call(&vault, BEN, &log).contains(r#""actor":null,"action":"reuseRevoked""#));
     // `before` goes back from there.
-    let older = call(&vault, ANNA, &request("AuditLog/query", r#","before":2"#));
-    assert!(older.contains(r#""seq":1,"#) && !older.contains(r#""seq":2,"#));
+    let older = call(&vault, ANNA, &request("AuditLog/query", r#","before":3"#));
+    assert!(older.contains(r#""seq":2,"#) && !older.contains(r#""seq":3,"#));
     assert!(older.contains(r#""action":"inviteMade""#) && older.contains(r#""hasMore":false"#));
 }
 

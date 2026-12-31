@@ -179,10 +179,12 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   would handle only encrypted mail and message IDs.") is that the server may keep sending that mail while the
   member is logged out. The CTO's reading, which goes beyond the words of the question (the question named
   encrypted mail and message IDs; the size, key id, hold time and state that go with an id are the CTO's):
-  this means four more calls without a user (due, begin, read, settle), on the table of submissions and its
-  files only, never on stored mail. Begin and settle change the state of a submission. The four return ids,
-  ciphertext, size, key id, hold time and state, and nothing else, and only `vault-core` makes their type;
-  details in SCR-005 (accepted; in pull request 122, not yet on `main`). The third (CEO decision,
+  this means four more calls without a user (due, begin, read, settle), on the table of submissions only,
+  which read its files and delete none, and which lower the account's count of used storage by the size of a
+  file that a submission gives up; never on stored mail. Begin and settle change the state of a submission.
+  The four return ids, ciphertext, size, key id, hold time, state, the number of the edge's store and the time
+  the submission was made, and nothing else, and only `vault-core` makes their type; details in SCR-005 and
+  SCR-096 (both accepted). The third (CEO decision,
   2026-12-29: "yes to all three questions", of which one was "When new mail arrives while a member is logged
   out, may the server itself read that member's stored phone-wake handle and hand it to the push relay, so
   the phone gets a "new mail" notification? I recommend yes. The handle is stored unencrypted in the

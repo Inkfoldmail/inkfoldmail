@@ -144,6 +144,11 @@ fn inv_8_a_block_of_another_kind_refuses_the_file() {
         ] {
             assert_eq!(refused(&file), Refused::OtherBlock, "{file}");
         }
+        // Also where it stands inside a block.
+        let inside = format!(
+            "-----BEGIN CERTIFICATE-----\n-----BEGIN {label}-----\n-----END CERTIFICATE-----\n"
+        );
+        assert_eq!(refused(&inside), Refused::OtherBlock, "{inside}");
     }
 }
 

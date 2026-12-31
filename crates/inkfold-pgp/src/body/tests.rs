@@ -1,9 +1,10 @@
 //! Tests of card T05c that hand in the key, the salt or the pad. The numbers are those of SCR-138.
 
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use pgp::composed::{EncryptionCaps, KeyType, SecretKeyParamsBuilder, SubkeyParamsBuilder};
-use pgp::crypto::aead::StreamDecryptor;
+use pgp::packet::StreamDecryptor;
 use pgp::ser::Serialize;
 use pgp::types::KeyVersion;
 use sha2::{Digest, Sha256};
@@ -50,12 +51,20 @@ fn account() -> &'static (Certificate, SecretKey) {
 
 /// The key `00` to `1f` of the examples.
 fn key() -> Key {
-    Key::new(std::array::from_fn(|i| i as u8))
+    Key::new(counting(0))
 }
 
 /// The salt `20` to `3f` of the examples.
 fn salt() -> [u8; 32] {
-    std::array::from_fn(|i| i as u8 + 32)
+    counting(32)
+}
+
+fn counting(from: u8) -> [u8; 32] {
+    let mut next = from;
+    [(); 32].map(|()| {
+        next += 1;
+        next - 1
+    })
 }
 
 /// The pad of the examples: SHA-256 of a counter from 0, joined and cut.
@@ -92,7 +101,7 @@ fn pushed(prepared: PreparedBody, message: &[u8], piece: usize) -> Result<Vec<u8
     for part in message.chunks(piece) {
         let before = body.len();
         writer = writer.write(part, &mut body)?;
-        let bound = 42 + SEALED * ((PLAIN - 1 + part.len()) / PLAIN);
+        let bound = 42 + SEALED * (PLAIN - 1 + part.len()).div_euclid(PLAIN);
         assert!(body.len() - before <= bound, "write of {}", part.len());
     }
     let mut tail = Some(writer.end()?);
@@ -121,10 +130,11 @@ fn inside(body: &[u8]) -> Vec<u8> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    let mut hex = String::new();
+    for byte in Sha256::digest(bytes) {
+        write!(hex, "{byte:02x}").unwrap();
+    }
+    hex
 }
 
 struct Example {
@@ -217,9 +227,9 @@ fn the_examples_come_out_byte_for_byte_and_open() {
 fn pkesk_is_there_before_the_body() {
     let prepared = prepared(5, 4096, counter_pad());
     let (pkesk, mut body) = (prepared.pkesk().to_vec(), Vec::new());
-    assert!(!pkesk.is_empty());
+    assert_ne!(pkesk, []);
     let writer = prepared.writer().unwrap();
-    assert!(body.is_empty());
+    assert_eq!(body, []);
     let mut tail = Some(writer.write(b"hello", &mut body).unwrap().end().unwrap());
     while let Some(next) = tail {
         tail = next.next(&mut body).unwrap();
@@ -252,7 +262,7 @@ fn the_smallest_body_has_an_empty_pad() {
     for message in [0, 4004, 65_518] {
         let body = smallest_body(message).unwrap();
         assert_eq!(pad_of(message, body), Some(0));
-        let text = vec![b'x'; message as usize];
+        let text = vec![b'x'; usize::try_from(message).unwrap()];
         let prepared = prepared(text.len(), body, failing_pad());
         let pkesk = prepared.pkesk().to_vec();
         let sealed = pushed(prepared, &text, 65_536).unwrap();
@@ -286,8 +296,20 @@ fn a_pad_that_cannot_be_drawn_is_an_error() {
         }
         good(out)
     });
-    let result = pushed(prepared(5, 1 << 20, late), b"hello", 5);
-    assert_eq!(result, Err(Error::RandomSource));
+    let text = b"MARKER-7f3a9c2e";
+    let mut body = Vec::new();
+    let writer = prepared(text.len(), 1 << 20, late).writer().unwrap();
+    let mut tail = writer.write(text, &mut body).unwrap().end().unwrap();
+    let result = loop {
+        match tail.next(&mut body) {
+            Ok(next) => tail = next.unwrap(),
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(result, Error::RandomSource);
+    // A part is out, and nothing of the text is readable in it.
+    assert_ne!(body, []);
+    assert!(!body.windows(text.len()).any(|part| part == text));
 }
 
 /// Test 12: every byte of example A from the algorithms on is covered by the seal.
@@ -316,7 +338,9 @@ fn inv_5_neither_the_message_nor_the_pad_is_held_whole() {
         out.fill(0);
         Ok(())
     });
-    let mut writer = prepared(MESSAGE as usize, 64 << 20, draw).writer().unwrap();
+    let mut writer = prepared(usize::try_from(MESSAGE).unwrap(), 64 << 20, draw)
+        .writer()
+        .unwrap();
     let (mut ready, mut given, mut taken, mut most) = (Vec::new(), 0u64, 0u64, 0u64);
     // The plaintext that stands in `given` bytes of body: without the header and the tags.
     let mut hand_on = |ready: &mut Vec<u8>, taken: u64| {
@@ -326,7 +350,7 @@ fn inv_5_neither_the_message_nor_the_pad_is_held_whole() {
         let plain = chunks - 16 * (chunks / SEALED as u64);
         most = most.max(taken.saturating_sub(plain));
     };
-    let piece = [b'x'; 65_536];
+    let piece = vec![b'x'; 65_536];
     while taken < MESSAGE {
         writer = writer.write(&piece, &mut ready).unwrap();
         taken += piece.len() as u64;

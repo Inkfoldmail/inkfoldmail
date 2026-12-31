@@ -29,7 +29,7 @@ use crate::{Certificate, Error, Subkey};
 const PLAIN: usize = CHUNK.as_byte_size() as usize;
 const TAG: u64 = 16;
 /// One chunk with its tag.
-const SEALED: usize = PLAIN + TAG as usize;
+const SEALED: usize = PLAIN + 16;
 /// The body around its chunks: 6 bytes of packet header, 4 of version and algorithms, 32 of salt and
 /// the final tag.
 const AROUND: u64 = 58;

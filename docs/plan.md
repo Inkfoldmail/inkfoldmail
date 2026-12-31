@@ -2,7 +2,7 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 14:10 UTC, not
+`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 15:05 UTC, not
 the status line inside the card on `main`; a row that an open pull request changes follows when that one merges. It is one of:
 
 - `merged`, with the pull request's number;
@@ -154,7 +154,7 @@ card's own branch and arrives here when that card merges.
 | [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | `194-t17a-store-call` | 166 | merged (166) |
 | [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | merged (171) |
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | merged (187) |
-| [T17d1](../plan/tasks/T15.md) | the loop of a link sends a `Directory` of the vault's own | none | none | card written, not released: waits for the CTO's read; T17e1 is merged (302, in train 6); the layer line for `zeroize` is granted |
+| [T17d1](../plan/tasks/T15.md) | the loop of a link sends a `Directory` of the vault's own | `482-t17d1` | none | released by the CTO on 2026-12-31, being built; T17e1 (302, in train 6) and T25c1 (335, in train 12) are merged; the layer line for `zeroize` is granted |
 | [T17d2](../plan/tasks/T15.md) | `vault-core` issues the Directory | none | none | card written, not released: waits for the CTO's read, T32c8 (with `signer`), T20d2, T17d1, SCR-122, and T15k on `main` first |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | `401-t17c` | 280 | merged (280); T17a (166) and T17b4 (187), which it waited for, are merged |
 | [T17e1](../plan/tasks/T17.md) | the way for the vault's own frames in the loop of a link (SCR-004, part b) | `415-t17e1` | 302 | merged (302, in train 6) |

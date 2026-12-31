@@ -319,18 +319,55 @@ jobs:
         shell: bash
         run: |
           set +e
-          sudo sysctl -q kernel.yama.ptrace_scope
+          uname --kernel-release
+          ulimit -n 8192
           for build in "--release --target $MUSL_TARGET" ""; do
             echo "== build: ${build:-gnu debug}"
             binary=$(cargo test $build --locked --package edge-gate --bin edge-gate --no-run --message-format=json \
               | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
-            ulimit -n 8192
-            T28F_TRACE=1 strace -f -qq -o strace.txt "$binary" sandbox_tests::work --include-ignored --test-threads=1 2>&1 | grep -E '^test '
+            sudo dmesg --clear
+            T28F_TRACE=1 "$binary" sandbox_tests::work --include-ignored 2>&1 | grep -E '^test '
+            echo "kernel lines of the work: $(sudo dmesg | grep -c type=1326)"
+            sudo dmesg | grep type=1326 | grep -o 'arch=[0-9a-f]* syscall=[0-9]*' | sort | uniq -c
+            sudo dmesg --clear
+            T28F_TRACE=1 "$binary" --exact sandbox_tests::attempts::no_file_is_opened_or_made > /dev/null 2>&1
+            echo "kernel lines of the control: $(sudo dmesg | grep -c type=1326)"
+            T28F_TRACE=1 strace -f -qq -o strace.txt "$binary" sandbox_tests::work --include-ignored --test-threads=1 2>&1 | grep -E '^test result'
             awk '$2 ~ /^seccomp\(/ {c[$1]=1} c[$1] {print} c[$1] && /clone/ && $NF ~ /^[0-9]+$/ {c[$NF]=1}' strace.txt > after.txt
             awk '$2 ~ /^[a-z0-9_]+\(/ {n=$2; sub(/\(.*/,"",n); print n}' after.txt | sort | uniq -c
-            echo '-- prctl, fcntl, openat, socket, setsockopt after the filter'
-            grep -E '(prctl|fcntl|openat|socket|setsockopt)\(' after.txt | sed 's/^[0-9]* *//; s/0x[0-9a-f]\{6,\}/P/g' | sort | uniq -c | head -40
+            echo '-- openat, prctl, fcntl after the filter'
+            grep -E '(openat|prctl)\(' after.txt | sed 's/^[0-9]* *//; s/0x[0-9a-f]\{6,\}/P/g' | sort | uniq -c
+            grep -o 'fcntl([0-9]*, [A-Z_]*' after.txt | sed 's/.*, //' | sort | uniq -c
           done
+          echo '== faults'
+          linux=crates/edge-gate/src/sandbox/linux.rs
+          run() {
+            echo "---- fault: $1"
+            git diff --stat | tail -1
+            cargo test --locked --package edge-gate --bin edge-gate --test one_thread --no-fail-fast 2>&1 | grep -E '^test .*FAILED|^test result|^error: test' | head -30
+            git checkout -q -- crates/edge-gate
+          }
+          run "none"
+          sed -i '/(libc::SYS_listen, ANY),/d' $linux; run "listen left out"
+          sed -i 's/(libc::SYS_write, ANY),/(libc::SYS_write, ANY), (libc::SYS_openat, ANY),/' $linux; run "openat on the list"
+          sed -i 's/(libc::SYS_write, ANY),/(libc::SYS_write, ANY), (libc::SYS_bind, ANY),/' $linux; run "bind on the list"
+          sed -i 's/(2, WHOLE, 0)\]/(2, WHOLE, libc::IPPROTO_TCP)]/g' $linux; run "protocol 6 instead of 0"
+          sed -i 's/for &port in view.connect {/for \&port in \&view.connect[..0] {/' $linux; run "no rule for a port"
+          sed -i 's/(1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)\],$/&\n        \&[(0, WHOLE, libc::AF_UNIX)],/' $linux; run "unix sockets allowed"
+          sed -i 's/\.handle_access(AccessFs::from_all(FLOOR))?/.handle_access(AccessFs::from_all(FLOOR) \& !AccessFs::ReadFile)?/; s/\.handle_access(AccessFs::from_all(NEWEST))?/.handle_access(AccessFs::from_all(NEWEST) \& !AccessFs::ReadFile)?/' $linux; run "landlock does not look at reading"
+          started() {
+            echo "---- fault: $1"
+            git diff --stat | tail -1
+            program=$(cargo test --release --locked --package edge-gate --target "$MUSL_TARGET" --test started --no-run --message-format=json \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "started") | .executable')
+            sudo timeout 120 "$program" --ignored --exact inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability 2>&1 | grep -E 'NoNewPrivs|Seccomp|panicked|^test ' | head
+            git checkout -q -- crates/edge-gate
+          }
+          sed -i 's/let abi = match sandbox::confine(&sandbox::View { connect: &connect }) {/let abi = match Ok::<_, sandbox::Refused>(sandbox::Abi(8)) {/' crates/edge-gate/src/main.rs
+          started "main does not confine"
+          sed -i '/let _now = clock::now();/d' crates/edge-gate/src/main.rs
+          started "no first reading of the clock"
+          true
 
       # The sandbox of the gate (card T28f). Before the step that starts the program, so that a failure there does not
       # hide this one. The full limits of the gate need more descriptors than a shell has by default.

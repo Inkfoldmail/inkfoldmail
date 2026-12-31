@@ -245,6 +245,7 @@ dev-allow vault-core proptest
 # Card T19b3, for its tests, granted with the line above: the pool of the account databases.
 dev-allow vault-core inkfold-tenancy
 # Card T20d1a: the start of the process; rustls for the two checks of the link's key (SCR-074, part 2, rule 7).
+# Card T20c5: TLS in front of the API, with tokio-rustls between it and tokio.
 allow vault-core inkfold-config inkfold-tenancy rustix rustls tokio-rustls
 # Card T22d4a (D4-1, ruled 2026-12-30): the client of vault-auth. Only its two ends name the frames.
 allow vault-core inkfold-authsvc inkfold-evp

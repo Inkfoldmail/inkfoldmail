@@ -2,7 +2,7 @@
 
 use std::pin::Pin;
 
-use inkfold_evp::{FrameError, KeyBundle};
+use inkfold_evp::{Ack, FrameError, Hello, KeyBundle};
 use tokio::time::{Instant, advance, timeout};
 
 use super::*;
@@ -43,11 +43,7 @@ async fn next_frame(edge: &mut Edge) -> Vec<u8> {
 }
 
 /// Lets the link run, on a paused clock, until the question has been asked this often.
-async fn asked<L: Future<Output = End>>(
-    vault: &Vault<Shelf>,
-    link: &mut Pin<Box<L>>,
-    times: usize,
-) {
+async fn asked<T, L: Future<Output = End>>(vault: &Vault<T>, link: &mut Pin<Box<L>>, times: usize) {
     for _ in 0..10_000 {
         if vault.own.asked() >= times {
             return;
@@ -235,6 +231,134 @@ fn t5_an_ack_in_the_same_positions_keeps_the_120_s_of_stuck() {
         sleep(seconds(100)).await;
         assert!(!link.is_finished());
         assert_eq!(edge.hear().await, Said::Ack(1));
+    });
+}
+
+#[test]
+fn a_question_that_gets_no_answer_in_5_s_is_dropped_and_asked_again() {
+    paused(async {
+        let vault = quiet();
+        let (mut edge, link) = vault.link();
+        vault.own.set(|state| state.takes = seconds(3600));
+        vault.own.has(&BUNDLE);
+        until(|| vault.own.asked() == 1).await;
+        vault.own.set(|state| state.takes = Duration::ZERO);
+        sleep(Duration::from_millis(4900)).await;
+        assert_eq!(vault.own.asked(), 1);
+        sleep(Duration::from_millis(200)).await;
+        assert_eq!(vault.own.asked(), 2);
+        assert_eq!(edge.hear().await, Said::Own(7));
+        assert!(!link.is_finished());
+    });
+}
+
+/// Test 13 with a record whose commit hangs: throwing a yes away loses no `Ack`.
+#[test]
+fn a_yes_that_is_thrown_away_takes_no_record_with_it() {
+    paused(async {
+        let (vault, calls) = hangs();
+        let (edge, stream) = duplex(PIPE);
+        let mut edge = Edge::new(edge);
+        let mut link = Box::pin(vault.serve(stream, REAL));
+        edge.say(&record(1, LENS).concat()).await;
+        assert!(timeout(NOTHING, &mut link).await.is_err());
+        let first = call(&calls, 1).await;
+        vault
+            .own
+            .set(|state| state.takes = Duration::from_millis(10));
+        vault.own.has(&BUNDLE);
+        asked(&vault, &mut link, 1).await;
+        sleep(Duration::from_millis(5100)).await;
+        let _link = tokio::spawn(link);
+        // The second question takes its time too.
+        sleep(NOTHING).await;
+        assert_eq!(edge.hear().await, Said::Own(7));
+        assert_eq!(vault.own.asked(), 2);
+        first.reads_and_says(Outcome::Stored);
+        assert_eq!(edge.hear().await, Said::Ack(1));
+    });
+}
+
+#[test]
+fn an_outcome_and_a_yes_in_the_same_turn_give_the_ack_first() {
+    paused(async {
+        let (vault, calls) = hangs();
+        let (edge, stream) = duplex(PIPE);
+        let mut edge = Edge::new(edge);
+        let mut link = Box::pin(vault.serve(stream, REAL));
+        edge.say(&record(1, LENS).concat()).await;
+        assert!(timeout(NOTHING, &mut link).await.is_err());
+        let first = call(&calls, 1).await;
+        vault.own.set(|state| state.takes = seconds(1));
+        vault.own.has(&BUNDLE);
+        asked(&vault, &mut link, 1).await;
+        // Both are ready before the link has its next turn.
+        first.reads_and_says(Outcome::Stored);
+        vault.idle().await;
+        sleep(seconds(2)).await;
+        let _link = tokio::spawn(link);
+        assert_eq!(edge.hear().await, Said::Ack(1));
+        // The `Ack` dropped the question, which is asked again.
+        sleep(seconds(2)).await;
+        assert_eq!(edge.hear().await, Said::Own(7));
+    });
+}
+
+/// The frame counts as no answer: a migration that withdraws it gives no record back to the count, also when the
+/// frame before it was an `Ack`.
+#[test]
+fn a_frame_that_a_migration_withdraws_after_an_ack_leaves_the_count_alone() {
+    paused(async {
+        let vault = quiet();
+        let mut ack = Vec::new();
+        let (delivery_id, account) = ids(1);
+        VaultToEdge::Ack(Ack {
+            delivery_id,
+            account: Uuid(account),
+        })
+        .write(&mut ack)
+        .unwrap();
+        // Room for the `Ack` and no byte more.
+        let (mut edge, link) = vault.link_over(ack.len(), REAL);
+        edge.say(&record(1, LENS).concat()).await;
+        until(|| !vault.take.stored().is_empty()).await;
+        vault.idle().await;
+        sleep(NOTHING).await;
+        vault.own.has(&BUNDLE);
+        sleep(seconds(1)).await;
+        assert_eq!(vault.own.asked(), 1);
+        vault.migration.send_replace(true);
+        sleep(seconds(1)).await;
+        assert_eq!(edge.hear().await, Said::Ack(1));
+        // Four records may be without an answer.
+        for id in 2..=5 {
+            edge.say(&deliver(ids(id), &[], [0; 4])).await;
+        }
+        edge.only_pong().await;
+        assert!(!link.is_finished());
+    });
+}
+
+#[test]
+fn no_question_is_asked_while_the_link_closes() {
+    paused(async {
+        let (vault, calls) = hangs();
+        let (mut edge, link) = vault.link();
+        edge.say(&record(1, LENS).concat()).await;
+        let first = call(&calls, 1).await;
+        let mut hello = Vec::new();
+        EdgeToVault::Hello(Hello { proto: 1 })
+            .write(&mut hello)
+            .unwrap();
+        edge.say(&hello).await;
+        sleep(NOTHING).await;
+        vault.own.has(&BUNDLE);
+        sleep(NOTHING).await;
+        assert_eq!(vault.own.asked(), 0);
+        first.reads_and_says(Outcome::Stored);
+        assert_eq!(edge.hear().await, Said::Ack(1));
+        assert_eq!(patiently(edge.hear_or_end()).await, None);
+        assert_eq!(end(link).await, End::SecondHello);
     });
 }
 

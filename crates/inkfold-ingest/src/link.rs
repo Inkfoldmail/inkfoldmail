@@ -41,6 +41,8 @@ pub trait Port: Sync {
 /// an older link can go out on a newer one. **Nothing here may block:** the link stands still until it returns.
 pub trait OwnLink: Send + Sync {
     /// Ends when there is something to say, and waits as long as there is nothing. It asks nobody whether it may go.
+    /// After a `None` of [`Self::ask`] it must wait until something has changed: one that ends again at once keeps the
+    /// task busy.
     fn ready(&self) -> impl Future<Output = ()> + Send;
     /// The last question, and on a yes the `signed` of a `KeyBundle`. `None`: nothing goes out now. **Its yes is good for
     /// this call alone.** Dropping it loses nothing: the loop asks again. A call after bytes for which [`Self::written`]
@@ -96,6 +98,9 @@ pub enum End {
 ///
 /// While `migration` is true nothing is stored and no `Deliver` gets an answer. If its sender is gone, the last value
 /// stays. `notice` must not block.
+///
+/// **The caller must not write to the stream afterwards, its shutdown included:** a frame of the vault's own may be half
+/// written, and `serve` does not say. [`crate::Links`] shuts a stream down only when it may.
 #[expect(
     clippy::too_many_arguments,
     reason = "the parts that a link is made of"

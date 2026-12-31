@@ -17,7 +17,7 @@ mod order;
 #[cfg(test)]
 mod own;
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant as RealInstant};
@@ -47,8 +47,32 @@ const STOP: [u8; 5] = [0, 0, 0, 1, 8];
 const PIECE: usize = 65_536;
 
 /// Runs a test on a clock that moves only while everything waits.
+/// Far above the slowest test here (under a minute on a loaded machine).
+const WALL: Duration = Duration::from_secs(300);
+
+/// Fails the process after [`WALL`] of real time, unless what it returns is dropped before. A link that spins inside one
+/// poll never gives the paused clock or [`patiently`] a turn, so only another thread can end it. With `cargo test` that
+/// ends the other tests of this binary too.
 #[cfg(test)]
+#[track_caller]
+fn wall_clock() -> mpsc::Sender<()> {
+    let caller = std::panic::Location::caller();
+    let (done, waits) = mpsc::channel();
+    std::thread::spawn(move || {
+        if waits.recv_timeout(WALL) == Err(mpsc::RecvTimeoutError::Timeout) {
+            // Not `eprintln!`: what the test harness captures is lost at the exit.
+            let said = format!("the test at {caller} still runs after {WALL:?}: it hangs");
+            std::io::stderr().write_all(said.as_bytes()).ok();
+            std::process::exit(101);
+        }
+    });
+    done
+}
+
+#[cfg(test)]
+#[track_caller]
 fn paused<T>(test: impl Future<Output = T>) -> T {
+    let _done = wall_clock();
     let mut runtime = Builder::new_current_thread();
     let runtime = runtime.enable_time().start_paused(true).build();
     runtime.unwrap().block_on(test)

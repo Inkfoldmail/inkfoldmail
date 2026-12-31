@@ -79,3 +79,20 @@ fn a_link_that_is_closed_for_a_late_frame_writes_nothing_more() {
         assert_eq!(vault.mine.state.lock().unwrap().written, [0; 0]);
     });
 }
+
+/// The same for any other end: here a second `Hello`, with the frame half written.
+#[test]
+fn a_link_that_ends_otherwise_with_half_a_frame_is_not_shut_down_either() {
+    paused(async {
+        let mut vault = Vault::new(1, REAL);
+        let mut link = narrow(&mut vault).await;
+        vault.mine.has(&BUNDLE);
+        sleep(Duration::from_millis(1)).await;
+        link.say(&HELLO).await;
+        // Nothing is read until the link has ended, or the frame would be finished.
+        sleep(seconds(10)).await;
+        assert_eq!(link.rest().await, frame()[..8]);
+        assert!(!vault.did(0).contains(&Did::Shut));
+        assert_eq!(vault.open(), 0);
+    });
+}

@@ -207,20 +207,21 @@ fn each_frame_of_the_vault_goes_out_byte_for_byte_and_is_written_once() {
     }
 }
 
-/// The example of the card: `Send` is `00 00 00 23 03 … 01 01` (SCR-126, change 6).
+/// The first four are the bytes of the example: `OutStore`, `Send` (SCR-126, change 6), `Accepted` and `Later`.
 #[test]
 fn a_store_and_every_status_are_heard_with_their_values_in_the_order_they_came() {
     paused(async {
         let (_vault, own, mut edge, link) = link();
         let id_account = cat(&[&ID, &ACCOUNT]);
-        let send = cat(&[&[0, 0, 0, 0x23, 3], &id_account, &[1, 1]]);
-        let mut said = store(0xe0, 300);
-        said.extend(send);
+        let name: Vec<u8> = (0xe0..=0xef).collect();
+        let mut said = cat(&[&[0, 0, 0, 0x13, 9], &name, &[0xac, 2]]);
+        for end in [&[1, 1][..], &[4, 0xad, 2], &[2, 0xd8, 4]] {
+            let len = u8::try_from(0x21 + end.len()).unwrap();
+            said.extend(cat(&[&[0, 0, 0, len, 3], &id_account, end]));
+        }
         for code in [
             OutCode::Send(u64::MAX),
-            OutCode::Later(600),
             OutCode::NotYet(5),
-            OutCode::Accepted(301),
             OutCode::Delivered,
             OutCode::Undelivered,
             OutCode::KeyExpired,
@@ -238,12 +239,12 @@ fn a_store_and_every_status_are_heard_with_their_values_in_the_order_they_came()
         assert_eq!(
             *own.heard(),
             [
-                Heard::Store([0xe0; 16], 300),
+                Heard::Store(name.try_into().unwrap(), 300),
                 status("Send", 1),
-                status("Send", u64::MAX),
-                status("Later", 600),
-                status("NotYet", 5),
                 status("Accepted", 301),
+                status("Later", 600),
+                status("Send", u64::MAX),
+                status("NotYet", 5),
                 status("Delivered", 0),
                 status("Undelivered", 0),
                 status("KeyExpired", 0),
@@ -321,6 +322,32 @@ fn a_frame_that_cannot_be_written_writes_no_byte_and_leaves_the_link() {
             assert!(!link.is_finished());
         });
     }
+}
+
+/// The one limit of 5 s holds for a piece too (ruled by the CTO, 2026-12-31).
+#[test]
+fn a_piece_that_is_not_taken_in_5_s_ends_the_link() {
+    paused(async {
+        let vault = Vault::new(Arc::new(Shelf::default()));
+        let own = Arc::new(Sender::default());
+        own.says(Give::Piece(vec![0xcc; 65_536]));
+        let (_edge, stream) = duplex(8);
+        let port = Arc::clone(&vault.port);
+        let notice = |_| {};
+        let migration = vault.migration.subscribe();
+        let link = serve(
+            stream,
+            &vault.work,
+            &vault.take,
+            &*port,
+            &*own,
+            &notice,
+            migration,
+            REAL,
+        );
+        assert_eq!(link.await, End::OwnLate);
+        assert_eq!(*own.written.lock().unwrap(), 0);
+    });
 }
 
 /// The new types have no `Debug`, so only the end of a link and its notices can show anything.

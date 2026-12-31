@@ -411,6 +411,11 @@ mod tests {
             store: [0; 16],
             accepted: 0
         }));
+        assert!(Quiet.heard(OutSaid::Status {
+            id: inkfold_wire::SubmissionId([0; 16]),
+            account: inkfold_wire::AccountId([0; 16]),
+            code: inkfold_ingest::OutSaidCode::Lost,
+        }));
     }
 
     #[test]

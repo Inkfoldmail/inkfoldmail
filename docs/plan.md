@@ -234,7 +234,7 @@ card's own branch and arrives here when that card merges.
 | [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | none | none | not released; waits for T20d1a. SCR-102 and SCR-104 are accepted and on `main` |
 | [T28e2](../plan/tasks/T28.md) | the same for the link and the migration (outline) | none | none | waits for T28e1 and T20d2 |
 | [T28e3](../plan/tasks/T28.md) | the same for the clients (outline) | none | none | waits for T28e1 and T20d3 |
-| [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | none | none | not released; T39b, which it waited for, is merged (223) |
+| [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | `431-t28f` | 305 | released by the CTO on 2026-12-30; being built (pull request 305) |
 | [T30a](../plan/tasks/T30.md) | make a backup set, and check one | none | none | card written, not released; waits for the amendment of SCR-033's list of commands without `load()`, owed by the CTO |
 | [T30b](../plan/tasks/T30.md) | restore and rollback | none | none | card written, not released; waits for T30a and the same amendment |
 | [T30c](../plan/tasks/T30.md) | closing `system.db` and `auth.db` after a restore | none | none | card written, not released |

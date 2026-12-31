@@ -1,49 +1,224 @@
 #![forbid(unsafe_code)]
-//! The `edge-spool` binary (spec B4, B5.3). The link to the vault (card T15d1) and the service that takes messages from
-//! `edge-smtpd` (card T15g1) are built and nothing starts them yet: the process refuses to run until it can verify a
-//! signed configuration (INV-8, card T15g4).
+//! The `edge-spool` binary (spec B4, B5.3): the start (card T15g4) of the service that takes messages from `edge-smtpd`
+//! (card T15g1) and hands them to the vault (cards T15g3a, T15g3b). The steps of SCR-074, part 1, in their order.
+//! Test installs and disposable keys only: `edge_sig` is never checked, and what the vault acknowledges is deleted.
 
+use std::future::pending;
+use std::net::SocketAddr;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
+use inkfold_config::{Error, Program, TEST_MARKER, installed};
+use inkfold_evp::SIGN_LINK_WAIT;
+use inkfold_obs::{LogNotStarted, info, log_to_stderr, refuse};
+
+use crate::vault::Vault;
+
 mod attempts;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod link;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod port;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod receive;
+// `sandbox.rs` expects dead code in every build but its own tests on Linux. With `confine` called there is none on
+// Linux, and that file is not card T15g4's: its line is owed `not(target_os = "linux")`.
+#[cfg_attr(
+    all(target_os = "linux", not(test)),
+    allow(unfulfilled_lint_expectations, reason = "see above")
+)]
 mod sandbox;
 // Here and not in `sandbox`, which `one_thread.rs` has too.
 #[cfg(test)]
 #[cfg(target_os = "linux")]
 mod sandbox_tests;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod service;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod signer;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod socket;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod staging;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod stop;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod store;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod vault;
 
+/// The name of the binary, in the log and in a refusal.
+const NAME: &str = "edge-spool";
+
+/// The root of the spool, the directory of the Directory, and those of its own socket and of `edge-keyd`'s (SCR-059,
+/// S1; SCR-084; SCR-088). The deployment makes them.
+const SPOOL: &str = "/var/spool/inkfoldmail";
+const ROUTES: &str = "/var/lib/inkfoldmail/routes";
+const SOCKET: &str = "/run/inkfoldmail/spool-smtpd";
+const KEYD: &str = "/run/inkfoldmail/keyd-spool";
+
+/// The limits of the listener (card T15g1, "Limits"; SCR-107 for the number of connections and the wait between two
+/// staging frames). To be measured with card T12c4.
+const CONNECTIONS: u32 = 600;
+const FRAME: Duration = Duration::from_secs(30);
+const MESSAGE: Duration = Duration::from_secs(300);
+const ANSWER: Duration = Duration::from_secs(10);
+const CLOSE: Duration = Duration::from_secs(10);
+// 1,140 s.
+const BETWEEN: Duration = Duration::from_mins(19);
+const SLOW_CALL: Duration = Duration::from_secs(60);
+
+const MARKER: &str = match TEST_MARKER {
+    Some(marker) => marker,
+    None => "",
+};
+
+/// Up to the log there is one thread, and a refusal is one line.
 fn main() -> ExitCode {
-    eprintln!("edge-spool: refusing to start: this version cannot read a signed configuration");
-    ExitCode::FAILURE
+    // Steps 1 to 3.
+    let (settings, vault, vault_port) = match start() {
+        Ok(started) => started,
+        Err(line) => return refuse(NAME, line),
+    };
+    // Step 4. From here on the process reaches only these places.
+    let view = sandbox::View {
+        spool: Path::new(SPOOL),
+        routes: Path::new(ROUTES),
+        socket: Path::new(SOCKET),
+        keyd: Some(Path::new(KEYD)),
+        vault_port,
+    };
+    let abi = match sandbox::confine(&view) {
+        Ok(abi) => abi,
+        // The line of `sandbox` says it too, and `refuse` does.
+        Err(refused) => {
+            let line = refused.line();
+            return refuse(
+                NAME,
+                line.strip_prefix("refusing to start: ").unwrap_or(line),
+            );
+        }
+    };
+    // Step 5.
+    if start_log(abi).is_err() {
+        return refuse(NAME, "the log did not start");
+    }
+    // Steps 6 and 7. The socket is bound once `run` holds the lock of the spool.
+    let socket = || socket::bind(Path::new(SOCKET), socket::EDGE_SPOOL, socket::EDGE_SMTPD);
+    // A panic of this thread ends like a stop, or its line could be lost (card T27e).
+    let run = AssertUnwindSafe(|| service::run(settings, socket, vault, pending()));
+    match catch_unwind(run) {
+        Ok(end) => service::finish(end),
+        Err(_) => stop::end_process(),
+    }
+}
+
+/// Steps 1 to 3: the configuration, the check of the listener's deadline, and the connector, which opens nothing. Also
+/// gives the port of the vault. An error is the line to end with.
+fn start() -> Result<(service::Settings, Vault, u16), &'static str> {
+    let (limit_bytes, address, vault, own) = installed(Program::EdgeSpool, |config| {
+        let link = config.link()?;
+        let own = link.edge_certificates.first().ok_or(Error::Value)?;
+        Ok((
+            config.edge()?.spool_bytes,
+            link.vault,
+            link.vault_certificate.clone(),
+            own.clone(),
+        ))
+    })
+    .map_err(Error::line)?;
+    if !is_twice_s(ANSWER) {
+        return Err("the listener's deadline is below twice the signer's limit");
+    }
+    let vault = connector(address, vault, own)?;
+    Ok((settings(limit_bytes), vault, address.port()))
+}
+
+/// SCR-084, decision 2, rule 2.
+fn is_twice_s(answer: Duration) -> bool {
+    answer >= 2 * SIGN_LINK_WAIT
+}
+
+fn connector(address: SocketAddr, vault: Vec<u8>, own: Vec<u8>) -> Result<Vault, &'static str> {
+    let daemon = Path::new(KEYD).join("socket");
+    Vault::new(
+        address,
+        &vault.into(),
+        own.into(),
+        daemon,
+        socket::EDGE_KEYD,
+    )
+    // No certificate and no address (INV-7).
+    .map_err(|_| "the certificates of the link cannot be used")
+}
+
+fn settings(limit_bytes: u64) -> service::Settings {
+    service::Settings {
+        root: SPOOL.into(),
+        limit_bytes,
+        listener: receive::Settings {
+            uid: socket::EDGE_SMTPD,
+            connections: CONNECTIONS,
+            frame: FRAME,
+            message: MESSAGE,
+            answer: ANSWER,
+            close: CLOSE,
+            between: BETWEEN,
+        },
+        slow_call: SLOW_CALL,
+    }
+}
+
+/// The log, then the marker of a test build as its first line (SCR-074, part 2, rule 4), then what Landlock does.
+fn start_log(abi: sandbox::Abi) -> Result<(), LogNotStarted> {
+    log_to_stderr(NAME)?;
+    if TEST_MARKER.is_some() {
+        info!(MARKER);
+    }
+    abi.log();
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
 
     #[test]
     fn the_program_does_not_start() {
         assert_eq!(main(), ExitCode::FAILURE);
+    }
+
+    #[test]
+    fn a_listener_deadline_below_twice_s_is_refused() {
+        assert!(is_twice_s(Duration::from_secs(10)));
+        assert!(!is_twice_s(
+            Duration::from_secs(10) - Duration::from_nanos(1)
+        ));
+    }
+
+    /// In a process of its own, because the log belongs to the whole process.
+    #[test]
+    fn the_marker_is_the_first_line_of_a_test_build_and_never_of_a_release() {
+        const ALONE: &str = "T15G4_MARKER_ALONE";
+        if std::env::var_os(ALONE).is_some() {
+            start_log(sandbox::Abi(9)).unwrap();
+            stop::exit(0);
+        }
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let test = format!(
+            "{module}::the_marker_is_the_first_line_of_a_test_build_and_never_of_a_release"
+        );
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([&*test, "--exact", "--nocapture"])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8(output.stderr).unwrap();
+        let messages: Vec<_> = log
+            .lines()
+            .map(|line| line.split_once(" message=").unwrap().1)
+            .collect();
+        let marker = TEST_MARKER.map(|marker| format!("\"{marker}\""));
+        let landlock = "\"landlock enforces the whole view\" abi=\"9\"";
+        let expected: Vec<_> = marker
+            .iter()
+            .map(String::as_str)
+            .chain([landlock])
+            .collect();
+        assert_eq!(messages, expected, "{log}");
     }
 }

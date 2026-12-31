@@ -1116,6 +1116,7 @@ dependencies = [
 name = "edge-spool"
 version = "0.0.0"
 dependencies = [
+ "inkfold-config",
  "inkfold-evp",
  "inkfold-obs",
  "inkfold-spool",

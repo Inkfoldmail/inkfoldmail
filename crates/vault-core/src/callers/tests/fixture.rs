@@ -108,7 +108,8 @@ pub struct Token {
 /// How a question to the fake goes wrong.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Wrong {
-    /// The connection closes behind the answer before, and nobody listens: the question is never asked.
+    /// Nobody listens from before the answer before on: the question is never asked. The vault of these tests keeps no
+    /// connection, so it has to connect for the question and finds nobody.
     Away,
     Silent,
     /// The connection closes without an answer.
@@ -126,6 +127,8 @@ pub struct State {
     pub wrong: Option<(usize, Wrong)>,
     /// What the password start says instead of its answer.
     pub password: Option<PasswordSays>,
+    /// The record of the last password change that `vault-auth` was given.
+    pub new_record: Option<[[u8; 32]; 6]>,
     /// How long a logout takes.
     pub slow_logout: Duration,
     socket: PathBuf,
@@ -192,7 +195,11 @@ fn says(state: &Mutex<State>, question: &Q) -> Says {
             }),
             None => A::Refused(AuthRefusal::NotKnown),
         },
-        Q::Use(_) | Q::PasswordFinish(_) => A::Done,
+        Q::Use(_) => A::Done,
+        Q::PasswordFinish(asked) => {
+            state.new_record = Some(*asked.upload);
+            A::Done
+        }
         Q::LogOut(asked) => {
             pause = state.slow_logout;
             if pause.is_zero() {
@@ -219,11 +226,12 @@ fn says(state: &Mutex<State>, question: &Q) -> Says {
     }
 }
 
-/// The account databases, with a count of the leases and a switch that makes them busy.
+/// The account databases, with a count of the leases and switches that make them busy or failing.
 struct Pooled {
     pool: AccountDbPool<AccountUuid>,
     opened: Arc<AtomicUsize>,
     busy: Arc<AtomicBool>,
+    failing: Arc<AtomicBool>,
 }
 
 impl Databases for Pooled {
@@ -245,6 +253,9 @@ impl Pooled {
         self.opened.fetch_add(1, Ordering::SeqCst);
         if self.busy.load(Ordering::SeqCst) {
             return Err(LeaseError::Busy);
+        }
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(LeaseError::Failed);
         }
         Ok(())
     }
@@ -506,6 +517,7 @@ pub struct Vault {
     pub serving: Arc<AtomicBool>,
     pub opened: Arc<AtomicUsize>,
     pub busy: Arc<AtomicBool>,
+    pub failing: Arc<AtomicBool>,
     pub marked: Arc<AtomicBool>,
     pub ran: Ran,
     pub registry: Arc<Registry>,
@@ -601,13 +613,17 @@ impl Vault {
     pub async fn with(options: Options) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("inkfold-callers-{}-{next}", std::process::id());
+        // The time too: a run that was stopped leaves its directory, and its process id comes again.
+        let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let time = time.unwrap().as_nanos();
+        let name = format!("inkfold-callers-{}-{time}-{next}", std::process::id());
         let data = std::env::temp_dir().join(name);
         fs::create_dir(&data).unwrap();
 
         let db = Arc::new(system_db(&data.join("system.db")));
 
         let (opened, busy) = (Arc::new(AtomicUsize::new(0)), Arc::default());
+        let failing = Arc::default();
         let (root, started) = (data.clone(), Instant::now());
         let path = move |a: &AccountUuid| database_path(&root, *a);
         let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
@@ -615,6 +631,7 @@ impl Vault {
             pool,
             opened: Arc::clone(&opened),
             busy: Arc::clone(&busy),
+            failing: Arc::clone(&failing),
         };
         let store = account_store(&data, options.enrolled, pooled);
 
@@ -648,7 +665,8 @@ impl Vault {
             proven: NonZeroUsize::MIN.saturating_add(3),
             wait: Duration::from_secs(5),
             answer: Duration::from_secs(20),
-            idle: Duration::from_secs(20),
+            // No connection is used twice, so `Wrong::Away` has no race with the close of a kept one.
+            idle: Duration::ZERO,
         };
         let settings = Settings {
             socket: fake.socket.clone(),
@@ -693,6 +711,7 @@ impl Vault {
             serving,
             opened,
             busy,
+            failing,
             marked,
             ran,
             registry,
@@ -753,7 +772,20 @@ impl Vault {
     /// The whole request with a proof signed by `seed`.
     pub fn signed(&self, who: Who, seed: u8, route: Route<'_>, nonce: Option<&str>) -> Vec<u8> {
         static JTI: AtomicUsize = AtomicUsize::new(0);
-        let jti = JTI.fetch_add(1, Ordering::Relaxed);
+        let jti = format!("jti-{}", JTI.fetch_add(1, Ordering::Relaxed));
+        self.signed_at(who, seed, route, nonce, self.now(), &jti)
+    }
+
+    /// [`Vault::signed`] with the time and the `jti` of the proof.
+    pub fn signed_at(
+        &self,
+        who: Who,
+        seed: u8,
+        route: Route<'_>,
+        nonce: Option<&str>,
+        iat: u64,
+        jti: &str,
+    ) -> Vec<u8> {
         let Route {
             method,
             path,
@@ -765,7 +797,7 @@ impl Vault {
         } else {
             path.replace("{me}", &who.id())
         };
-        let proof = proof(seed, method, &path, who.token, nonce, body, self.now(), jti);
+        let proof = proof(seed, method, &path, who.token, nonce, body, iat, jti);
         let mut head = format!(
             "{method} {path} HTTP/1.1\r\nHost: vault.example.org\r\nAuthorization: DPoP {}\r\nDPoP: {proof}\r\n",
             who.token
@@ -814,7 +846,7 @@ pub fn proof(
     nonce: Option<&str>,
     body: &str,
     iat: u64,
-    jti: usize,
+    jti: &str,
 ) -> String {
     let x = base64url(&public(seed));
     let header = format!(
@@ -822,7 +854,7 @@ pub fn proof(
     );
     let nonce = nonce.map(|nonce| format!(r#""nonce":"{nonce}","#));
     let claims = format!(
-        r#"{{"jti":"jti-{jti}","htm":"{method}","htu":"{BASE}{path}","iat":{iat},"ath":"{}",{}"bh":"{}"}}"#,
+        r#"{{"jti":"{jti}","htm":"{method}","htu":"{BASE}{path}","iat":{iat},"ath":"{}",{}"bh":"{}"}}"#,
         base64url(&sha256(token.as_bytes())),
         nonce.unwrap_or_default(),
         base64url(&sha256(body.as_bytes())),

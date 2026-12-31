@@ -70,6 +70,9 @@ fn a_caller_is_let_in_at_every_route_with_a_token() {
             format!("{} Owner 0d", OWNERS.id()),
         ];
         assert_eq!(vault.ran(), heard);
+        vault.sql("UPDATE account SET role='admin' WHERE login='a'");
+        assert_eq!(vault.request(ANNAS, API).await.said(), "200 - nonce");
+        assert_eq!(vault.ran(), [format!("{} Admin d0", ANNAS.id())]);
     });
 }
 
@@ -92,6 +95,73 @@ fn a_new_password_is_answered_with_the_bytes_of_vault_auth() {
                 "PasswordStart"
             ]
         );
+    });
+}
+
+#[test]
+fn a_password_change_is_finished_at_vault_auth() {
+    run(async {
+        let vault = Vault::new().await;
+        let record: [u8; 192] = std::array::from_fn(|n| u8::try_from(n).unwrap());
+        let body = format!(r#"{{"registrationUpload":"{}"}}"#, base64url(&record));
+        let route = Route {
+            body: &body,
+            ..FINISH
+        };
+        assert_eq!(vault.request(ANNAS, route).await.said(), "204 - nonce");
+        assert!(vault.asked().contains(&"PasswordFinish"));
+        let given = vault.state().new_record.expect("the record");
+        assert_eq!(given.as_flattened(), record);
+    });
+}
+
+/// Card T22b2: a proof is at most 60 seconds old or ahead, and its `jti` at most 64 bytes.
+#[test]
+fn inv_4_a_proof_is_held_to_its_age_and_its_jti() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce(ANNAS).await;
+        let now = vault.now();
+        let fits = "j".repeat(64);
+        let long = "j".repeat(65);
+        let cases = [
+            (now - 60, "old", "200 - nonce"),
+            (now - 61, "too old", "401 invalid_dpop_proof"),
+            (now + 60, "ahead", "200 - nonce"),
+            (now + 61, "too far ahead", "401 invalid_dpop_proof"),
+            (now, fits.as_str(), "200 - nonce"),
+            (now, long.as_str(), "401 invalid_dpop_proof"),
+        ];
+        for (iat, jti, said) in cases {
+            let request = vault.signed_at(ANNAS, 1, API, Some(&nonce), iat, jti);
+            let reply = vault.send(&request).await;
+            assert_eq!(
+                &reply.said()[..said.len().min(reply.said().len())],
+                said,
+                "{jti}"
+            );
+        }
+    });
+}
+
+/// Card T22b2: an account's cache holds 1,024 `jti`s and refuses the next one.
+#[test]
+fn inv_4_an_account_holds_1_024_jtis() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce(ANNAS).await;
+        let callers = &vault.callers;
+        let url = format!("{BASE}/jmap");
+        for n in 0..=1_024 {
+            let token = callers.token(ANNAS.token).await;
+            let token = token.ok().flatten().expect("the token");
+            let now = vault.now();
+            let jti = format!("jti-{n}");
+            let proof = proof(1, "POST", "/jmap", ANNAS.token, Some(&nonce), "", now, &jti);
+            let step = callers.first_step(token, &proof, "POST", &url, Purpose::Any);
+            let passed = matches!(step.await, FirstStep::Passed(..));
+            assert_eq!(passed, n < 1_024, "proof {n}");
+        }
     });
 }
 
@@ -180,7 +250,7 @@ fn each_refusal_of_the_gate_has_its_answer() {
 fn inv_4_an_absent_login_service_is_no_invalid_token() {
     run(async {
         // The five questions of a request: the token's, the device's, and both again with the first use. The first
-        // is below: here the nonce has left a connection that is still good.
+        // is below.
         for n in 2..=5 {
             for (how, said) in [(Wrong::Away, "503"), (Wrong::Silent, "500")] {
                 let limits = Limits {
@@ -264,8 +334,16 @@ async fn first(vault: &Vault, nonce: &str) -> Caller<gate::FirstStep> {
     let token = callers.token(ANNAS.token).await;
     let token = token.ok().flatten().expect("the token");
     let now = vault.now();
-    let jti = 1_000_000;
-    let proof = proof(1, "POST", "/jmap", ANNAS.token, Some(nonce), "", now, jti);
+    let proof = proof(
+        1,
+        "POST",
+        "/jmap",
+        ANNAS.token,
+        Some(nonce),
+        "",
+        now,
+        "by-hand",
+    );
     let url = format!("{BASE}/jmap");
     let first = callers.first_step(token, &proof, "POST", &url, Purpose::Any);
     let FirstStep::Passed(caller, told) = first.await else {
@@ -345,14 +423,12 @@ fn blobs(vault: &Vault) -> usize {
 }
 
 /// The answer's nonce is the one of the step that decided it: each step's, as the account's nonce changes between.
+/// A logout is not here: it has no body, so nothing can change between its steps while the client holds a byte back.
 #[test]
 fn inv_4_the_nonce_is_the_one_of_the_deciding_step() {
     run(async {
-        for route in [API, START, FINISH, LOGOUT, UPLOAD] {
+        for route in [API, START, FINISH, UPLOAD] {
             for refused in [false, true] {
-                if route.body.is_empty() {
-                    continue;
-                }
                 let vault = Vault::new().await;
                 let first = vault.nonce(ANNAS).await;
                 let others = vault.nonce(OWNERS).await;
@@ -634,7 +710,7 @@ fn inv_11_the_key_of_vault_auth_is_the_one_in_the_members_database() {
     });
 }
 
-/// Test 10: a busy store, and no account is opened without a proof.
+/// Test 10: a busy store, a failing one, and no account is opened without a proof.
 #[test]
 fn a_busy_store_is_503_and_a_stranger_opens_no_file() {
     run(async {
@@ -657,6 +733,12 @@ fn a_busy_store_is_503_and_a_stranger_opens_no_file() {
         assert_eq!(reply.said(), "503 serverUnavailable nonce");
         assert_eq!(vault.ran(), [] as [&str; 0]);
         assert_eq!(opened(), before + 1);
+        vault.busy.store(false, Ordering::SeqCst);
+        vault.failing.store(true, Ordering::SeqCst);
+        let request = vault.signed(ANNAS, 1, API, Some(&nonce));
+        let reply = vault.send(&request).await;
+        assert_eq!(reply.said(), "500 serverFail nonce");
+        assert_eq!(vault.ran(), [] as [&str; 0]);
     });
 }
 

@@ -102,7 +102,17 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Callers<C> {
         let refusal = match refused.why {
             gate::Refusal::Wait(seconds) => Refusal::Wait(seconds),
             gate::Refusal::Malformed => Refusal::NotRequest,
-            _ => ended.into(),
+            gate::Refusal::InvalidToken
+            | gate::Refusal::BadProof
+            | gate::Refusal::FreshNonce
+            | gate::Refusal::Revoked
+            | gate::Refusal::Suspended
+            | gate::Refusal::Forbidden
+            | gate::Refusal::PasswordLoginNeeded
+            | gate::Refusal::Away
+            | gate::Refusal::OurFault
+            | gate::Refusal::Reused
+            | gate::Refusal::LoginFailed => ended.into(),
         };
         let nonce = refused.nonce.as_ref().and_then(nonce);
         (Answer::Refused(refusal), nonce)

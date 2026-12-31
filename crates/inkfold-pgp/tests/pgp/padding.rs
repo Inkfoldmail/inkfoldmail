@@ -337,3 +337,32 @@ proptest! {
         }
     }
 }
+
+/// A reader whose every other call is interrupted, which is not a failure.
+struct Interrupted<'a> {
+    text: &'a [u8],
+    now: bool,
+}
+
+impl Read for Interrupted<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.now = !self.now;
+        if self.now {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        self.text.read(out)
+    }
+}
+
+#[test]
+fn an_interrupted_read_is_tried_again() {
+    let prepared = seal_message(&certificate(account()), false, 4, 4_096).unwrap();
+    let pkesk = prepared.pkesk().to_vec();
+    let mut seipd = Vec::new();
+    let message = Interrupted {
+        text: b"text",
+        now: false,
+    };
+    prepared.write_body(message, &mut seipd).unwrap();
+    assert_eq!(open(&pkesk, &seipd, &secret(account())).unwrap(), b"text");
+}

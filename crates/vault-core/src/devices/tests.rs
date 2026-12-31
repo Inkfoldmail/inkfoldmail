@@ -10,7 +10,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use inkfold_authsvc::gate::Devices as _;
+use inkfold_authsvc::gate::{Devices as _, Gate};
+use inkfold_authsvc::{dpop, proofs};
 use inkfold_evp::{AuthRefusal, AuthToCore as A, Budget, CoreToAuth as Q, Uuid};
 use inkfold_tenancy::open_database;
 use inkfold_tenancy::system::{
@@ -199,7 +200,7 @@ fn with_uid(dir: &Dir, fake: &Fake, uid: u32) -> (Devices, Registry) {
     };
     let socket = fake.socket.clone();
     let logins = Logins::new(Settings { socket, uid, pool }, &registry).unwrap();
-    let devices = Devices::new(Arc::new(dir.open()), Arc::new(logins), &registry).unwrap();
+    let devices = Devices::new(Arc::new(dir.open()), logins, &registry).unwrap();
     (devices, registry)
 }
 
@@ -417,6 +418,27 @@ fn files_with(text: &str) -> Vec<String> {
 #[test]
 fn one_file_names_reused_device() {
     assert_eq!(files_with("ReusedDevice"), ["devices.rs"]);
+}
+
+/// One `Logins` serves the gate and `Devices`, as T22d4c builds them. That it compiles is the test.
+#[test]
+fn the_gate_and_the_devices_share_one_logins() {
+    let dir = Dir::new();
+    let socket = dir.0.join("none");
+    let settings = Settings {
+        socket,
+        uid: 0,
+        pool: Settings::START,
+    };
+    let registry = Registry::default();
+    let logins = Logins::new(settings, &registry).unwrap();
+    let devices = Devices::new(Arc::new(dir.open()), logins.clone(), &registry).unwrap();
+    let settings = proofs::Settings {
+        max_entries: 1024,
+        limits: dpop::Limits::new(60, 60, 64).unwrap(),
+        nonce_seconds: 300,
+    };
+    let _gate: Gate<Logins, Devices> = Gate::new(logins, devices, settings);
 }
 
 /// Test 6.

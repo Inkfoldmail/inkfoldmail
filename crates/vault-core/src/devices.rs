@@ -17,15 +17,15 @@ mod tests;
 
 pub struct Devices {
     db: Arc<SystemDb>,
-    logins: Arc<Logins>,
-    /// Without a label (INV-7).
+    logins: Logins,
+    /// One counter for both cases; a label with an id would break INV-7.
     one_store: Counter<0>,
 }
 
 impl Devices {
     pub fn new(
         db: Arc<SystemDb>,
-        logins: Arc<Logins>,
+        logins: Logins,
         registry: &Registry,
     ) -> Result<Self, MetricRefused> {
         let one_store = registry.counter(metric!(
@@ -39,7 +39,8 @@ impl Devices {
         })
     }
 
-    /// Revokes a device whose refresh token was reused, and is `Ok` only when that is on disk.
+    /// Revokes a device whose refresh token was reused, and is `Ok` only when that is on disk. It waits for the write
+    /// lock of `system.db` and can take 5 s and longer.
     ///
     /// **May be called only after `Refusal::Reused` of `Gate::refresh`, with the id that this refresh named, and never
     /// else** (SCR-063, change 2).

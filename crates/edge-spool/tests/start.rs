@@ -51,7 +51,7 @@ mod tests {
     const GUARD: Duration = Duration::from_secs(60);
     const STORED: [u8; 5] = [0, 0, 0, 1, 0xa1];
     /// `Refused`, with the reason that the spool has no room.
-    const NO_ROOM: [u8; 6] = [0, 0, 0, 2, 0xa2, 1];
+    const NO_ROOM: [u8; 6] = [0, 0, 0, 2, 0xaf, 1];
     const DELIVERY: [u8; 16] = [0xd0; 16];
 
     fn install_id() -> [u8; 16] {

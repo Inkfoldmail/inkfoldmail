@@ -271,6 +271,22 @@ fn each_failure_has_its_refusal() {
     }
 }
 
+/// Only a blob that no message has is `404`; a lost file is our fault.
+#[test]
+fn each_failure_of_open_has_its_refusal() {
+    assert_eq!(not_opened(StoreError::NoSuchBlob), Refusal::NoSuchBlob);
+    for error in [
+        StoreError::Disk(ErrorKind::NotFound),
+        StoreError::Busy,
+        StoreError::NoSuchAccount,
+        StoreError::NoSuchMessage,
+        StoreError::NotYourAccount,
+        StoreError::Database(1),
+    ] {
+        assert_eq!(not_opened(error), Refusal::StoreFailed, "{error:?}");
+    }
+}
+
 #[test]
 fn the_upload_ends() {
     let vault = Vault::new(1_000);

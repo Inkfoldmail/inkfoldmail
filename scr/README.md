@@ -171,5 +171,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [130](130-doctor-asks-the-landlock-abi.md) | B4 | `doctor` asks the kernel for its Landlock ABI | Proposed (working reading of the CTO, 2026-12-30) |
 | [138](138-padding-rule.md) | B5.2, B4, B11.6 | How a message is padded to its size bucket | Accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a cryptographer |
 | [139](139-a-planned-stop-of-edge-smtpd.md) | B5.1 | A planned stop of `edge-smtpd`: a test install treats a stop as a crash; for real mail, options for how it hears a signal, what a sender gets (one new row of SCR-029, 46) and how long it waits | Proposed |
+| [141](141-t15k-turned-test.md) | none | Card T15k turns `a_directory_ends_the_link_as_an_unknown_type` of `edge-spool` round: the link now takes the `Directory` and stays up. No spec text | Proposed |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

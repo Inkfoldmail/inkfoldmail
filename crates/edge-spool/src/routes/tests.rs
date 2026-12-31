@@ -63,12 +63,8 @@ pub(crate) fn container(says: Says) -> Vec<u8> {
     container_by(says, &signer())
 }
 
-fn fixed_clock() -> Option<Duration> {
-    Some(Duration::from_secs(NOW))
-}
-
 const FIXED: Host = Host {
-    clock: fixed_clock,
+    clock: || Some(Duration::from_secs(NOW)),
     ..HOST
 };
 
@@ -385,7 +381,7 @@ fn dies_at(step: &str) {
 }
 
 const DYING: Host = Host {
-    clock: fixed_clock,
+    clock: FIXED.clock,
     write: |file, bytes| {
         dies_at("made");
         let (first, rest) = bytes.split_at(bytes.len() / 2);
@@ -671,7 +667,7 @@ fn of_three_that_come_while_the_worker_is_held_up_the_last_is_stored() {
             while HELD.load(SeqCst) && began.elapsed() < GUARD {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            fixed_clock()
+            (FIXED.clock)()
         },
         ..HOST
     };
@@ -741,7 +737,7 @@ fn a_thousand_refusals_in_a_minute_are_one_line_and_then_the_count() {
         // Another name has its own line.
         routes.take(Zeroizing::new(DIRECTORY.as_bytes().to_vec()));
         assert_eq!(folder.notices(), [refused(Why::TooShort, None)]);
-        tokio::time::advance(QUIET - Duration::from_millis(1)).await;
+        tokio::time::advance(QUIET.saturating_sub(Duration::from_millis(1))).await;
         routes.take(Zeroizing::new(b"rubbish".to_vec()));
         assert_eq!(folder.notices(), []);
         tokio::time::advance(Duration::from_millis(1)).await;

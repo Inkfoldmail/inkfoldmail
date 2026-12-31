@@ -281,11 +281,8 @@ impl Link {
                         },
                     };
                     heard = now;
-                    let unread = buffer.get(..length).unwrap_or_default();
-                    self.arrived(unread, now, &mut incoming, &mut sent, port, notice)?;
-                    if let Some(handled) = buffer.get_mut(..length) {
-                        handled.zeroize();
-                    }
+                    let read = buffer.get_mut(..length).unwrap_or_default();
+                    self.arrived(read, now, &mut incoming, &mut sent, port, notice)?;
                 }
                 key = port.next(), if room && !stuck => self.offer(key),
                 (key, done) = turn(reading.as_mut()), if !stuck => {
@@ -316,22 +313,24 @@ impl Link {
         }
     }
 
-    /// What bytes do that arrived.
+    /// What bytes do that arrived. They are wiped once handled.
     fn arrived<P: Port>(
         &mut self,
-        mut unread: &[u8],
+        read: &mut [u8],
         now: Duration,
         incoming: &mut Incoming,
         sent: &mut Sent<'_, P::Sent>,
         port: &P,
         notice: &impl Fn(Notice),
     ) -> Result<(), End> {
+        let mut unread: &[u8] = read;
         while let Some(frame) = incoming
             .next(&mut unread, now, &mut Budget::new(LARGEST_FRAME))
             .map_err(End::Refused)?
         {
             self.frame(frame, now, sent, port, notice)?;
         }
+        read.zeroize();
         Ok(())
     }
 

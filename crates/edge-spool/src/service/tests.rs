@@ -78,7 +78,7 @@ fn the_program() {
         }
     };
     finish(match &*std::env::var(PROGRAM).unwrap() {
-        "run" => run(settings, &Registry::default(), socket, vault, quit),
+        "run" => run_new(settings, socket, vault, quit),
         "held" => {
             let held = |spool| Held {
                 files: Files(spool),
@@ -86,19 +86,11 @@ fn the_program() {
                 holds: AtomicBool::new(false),
             };
             settings.slow_call = SLOW;
-            run_with(
-                settings,
-                &Registry::default(),
-                held,
-                LOOKS,
-                socket,
-                vault,
-                quit,
-            )
+            run_with_new(settings, held, LOOKS, socket, vault, quit)
         }
         "nowhere" => {
             settings.root = root.join("nowhere");
-            run(settings, &Registry::default(), socket, vault, quit)
+            run_new(settings, socket, vault, quit)
         }
         "unnamed" => {
             let start = Start {
@@ -106,15 +98,7 @@ fn the_program() {
                 ..START
             };
             let pace = Pace { start, ..PACE };
-            run_with(
-                settings,
-                &Registry::default(),
-                Files,
-                pace,
-                socket,
-                vault,
-                quit,
-            )
+            run_with_new(settings, Files, pace, socket, vault, quit)
         }
         "marked" => {
             let start = Start {
@@ -122,15 +106,7 @@ fn the_program() {
                 ..START
             };
             let pace = Pace { start, ..PACE };
-            run_with(
-                settings,
-                &Registry::default(),
-                Files,
-                pace,
-                socket,
-                vault,
-                quit,
-            )
+            run_with_new(settings, Files, pace, socket, vault, quit)
         }
         "other disk" => {
             let start = Start {
@@ -149,50 +125,24 @@ fn the_program() {
         "swept" => swept_by(settings, START, &root, vault, quit),
         "no socket" => {
             let socket = || Err(io::Error::from_raw_os_error(13));
-            run(settings, &Registry::default(), socket, vault, quit)
+            run_new(settings, socket, vault, quit)
         }
         "twice" => {
-            let first = run(
-                settings,
-                &Registry::default(),
-                socket,
-                vault.clone(),
-                std::future::ready(()),
-            );
+            let first = run_new(settings, socket, vault.clone(), std::future::ready(()));
             assert_eq!(first, End::Quit);
             fs::remove_file(root.join("s")).unwrap();
-            run(
-                self::settings(&root.join("other")),
-                &Registry::default(),
-                socket,
-                vault,
-                quit,
-            )
+            run_new(self::settings(&root.join("other")), socket, vault, quit)
         }
         "again" => {
             settings.root = root.join("nowhere");
-            let first = run(settings, &Registry::default(), socket, vault.clone(), quit);
+            let first = run_new(settings, socket, vault.clone(), quit);
             assert_eq!(first, End::NotStarted);
-            run(
-                self::settings(&root),
-                &Registry::default(),
-                socket,
-                vault,
-                std::future::ready(()),
-            )
+            run_new(self::settings(&root), socket, vault, std::future::ready(()))
         }
         "slow" => {
             settings.slow_call = Duration::ZERO;
             let pace = Pace { look: MS, ..PACE };
-            run_with(
-                settings,
-                &Registry::default(),
-                Files,
-                pace,
-                socket,
-                vault,
-                quit,
-            )
+            run_with_new(settings, Files, pace, socket, vault, quit)
         }
         "seed" => {
             fs::write(root.join("seed"), seed().to_string()).unwrap();
@@ -210,6 +160,36 @@ fn the_program() {
     })
 }
 
+/// [`run`] with a registry of its own.
+fn run_new(
+    settings: Settings,
+    socket: impl FnOnce() -> io::Result<Socket>,
+    connect: impl Connect + Send + 'static,
+    quit: impl Future<Output = ()>,
+) -> End {
+    run(settings, &Registry::default(), socket, connect, quit)
+}
+
+/// [`run_with`] with a registry of its own.
+fn run_with_new<S: Store>(
+    settings: Settings,
+    store: impl FnOnce(&'static Spool) -> S,
+    pace: Pace,
+    socket: impl FnOnce() -> io::Result<Socket>,
+    connect: impl Connect + Send + 'static,
+    quit: impl Future<Output = ()>,
+) -> End {
+    run_with(
+        settings,
+        &Registry::default(),
+        store,
+        pace,
+        socket,
+        connect,
+        quit,
+    )
+}
+
 /// Starts with a socket that leaves the file `socket` when it is asked for.
 fn swept_by(
     settings: Settings,
@@ -223,15 +203,7 @@ fn swept_by(
         Socket::bind(root.join("s"))
     };
     let pace = Pace { start, ..PACE };
-    run_with(
-        settings,
-        &Registry::default(),
-        Files,
-        pace,
-        socket,
-        vault,
-        quit,
-    )
+    run_with_new(settings, Files, pace, socket, vault, quit)
 }
 
 /// The real disk, but no call to remove a name ever comes back.
@@ -1752,9 +1724,8 @@ fn the_program_that_panics() {
     let socket = || Socket::bind(root.join("s"));
     let store = |spool| Panicking(Files(spool));
     let settings = settings(&root);
-    finish(run_with(
+    finish(run_with_new(
         settings,
-        &Registry::default(),
         store,
         PACE,
         socket,

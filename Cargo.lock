@@ -1046,8 +1046,11 @@ version = "0.0.0"
 dependencies = [
  "inkfold-config",
  "inkfold-obs",
+ "landlock",
+ "libc",
  "proptest",
  "rustix",
+ "seccompiler",
  "tokio",
 ]
 

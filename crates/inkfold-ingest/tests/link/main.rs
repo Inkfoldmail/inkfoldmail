@@ -15,6 +15,8 @@ mod migration;
 #[cfg(test)]
 mod order;
 #[cfg(test)]
+mod out;
+#[cfg(test)]
 mod own;
 
 use std::io::{Read, Write};
@@ -26,7 +28,9 @@ use inkfold_evp::{
     AuditHead, Budget, Deliver, DeliverPiece, EdgeToVault, FRAME, LARGEST_FRAME, SILENT, Uuid,
     VaultToEdge,
 };
-use inkfold_ingest::{Checked, End, Notice, Outcome, OwnLink, Port, Take, Times, Why, Work, serve};
+use inkfold_ingest::{
+    Checked, End, Notice, OutSaid, Outcome, OwnFrame, OwnLink, Port, Take, Times, Why, Work, serve,
+};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex};
 use tokio::runtime::Builder;
 use tokio::select;
@@ -252,6 +256,8 @@ struct Saying {
     takes: Duration,
     asked: usize,
     written: usize,
+    /// How many frames of outgoing mail it got.
+    heard: usize,
 }
 
 #[cfg(test)]
@@ -284,7 +290,7 @@ impl OwnLink for Says {
         }
     }
 
-    async fn ask(&self) -> Option<Vec<u8>> {
+    async fn ask(&self) -> Option<OwnFrame> {
         // What it will say is fixed when it is asked.
         let (answer, takes) = self.set(|state| {
             state.asked += 1;
@@ -294,7 +300,12 @@ impl OwnLink for Says {
             (state.bytes.clone(), state.takes)
         });
         sleep(takes).await;
-        answer
+        answer.map(OwnFrame::KeyBundle)
+    }
+
+    fn heard(&self, _: OutSaid) -> bool {
+        self.state.lock().unwrap().heard += 1;
+        true
     }
 
     fn written(&self) {

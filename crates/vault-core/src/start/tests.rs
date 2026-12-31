@@ -1241,9 +1241,10 @@ mod with_keys {
             plant_device(&home);
             fs::write(home.path("data/closing"), "").unwrap();
             let mut started = start(&home, &[(SWAP, at)]);
+            // The log has no line for serving, so health is asked while the process lives.
             until("the end", || {
-                let log = started.log();
-                assert!(!log.contains("serving"), "{at}: {log}");
+                let health = home.health("GET /healthz").unwrap_or_default();
+                assert!(!health.ends_with(SERVING), "{at}: it serves");
                 started.child.try_wait().unwrap().is_some()
             });
             assert_eq!(started.end(), Some(1), "{at}: {}", started.log());

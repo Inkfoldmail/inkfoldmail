@@ -224,8 +224,9 @@ fn the_whole_answer_counts() {
 fn a_call_with_one_id_always_passes() {
     let vault = Vault::new();
     two(&vault);
-    // No delivery of the product is so long; the rule does not depend on that.
-    let email = large(&vault, 1, 3, 7_000_000);
+    // No delivery of the product is so long; the rule does not depend on that. `pkesk` and `envelope` are
+    // 8,388,608 characters, which the store lets through, so only the rule of the whole answer can refuse.
+    let email = large(&vault, 1, 3, 6_291_453);
     let answer = vault.answer(1, GET, &ids(&[email, email]));
     assert!(answer.len() > MOST, "{}", answer.len());
     // Two different ids, one of them not there.

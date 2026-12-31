@@ -935,7 +935,8 @@ mod tests {
         // This line does not compile unless the buffer is wiped on drop.
         let held: &Zeroizing<Vec<u8>> = talk.frame.held();
         let (at, room) = (held.as_ptr(), held.capacity());
-        assert!(room >= 398_648, "{room}");
+        // Room for the largest `Directory` frame, and not that of the largest frame of any type.
+        assert!((398_648..LARGEST_FRAME).contains(&room), "{room}");
         talk.frame.wipe();
         assert!(talk.frame.is_empty());
         talk.say_own(Duration::ZERO, &directory(LARGEST_DIRECTORY));

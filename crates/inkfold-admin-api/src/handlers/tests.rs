@@ -275,7 +275,7 @@ fn the_examples_of_scr_073() {
     );
     assert_eq!(
         log,
-        r#"["AuditLog/query",{"accountId":"install","list":[{"seq":3,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}],"hasMore":true},"a3"]"#
+        r#"["AuditLog/query",{"accountId":"install","list":[{"seq":3,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null,"domain":null}],"hasMore":true},"a3"]"#
     );
     let offboarded = call(
         &vault,
@@ -824,8 +824,8 @@ fn a_role_and_a_limit_are_set_and_logged() {
         updated(BEN)
     );
     let log = call(&vault, ANNA, &request("AuditLog/query", r#","limit":2"#));
-    assert!(log.contains(r#""action":"quotaChanged","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":5}"#));
-    assert!(log.contains(r#""action":"roleChanged","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":"admin","quotaBytes":null}"#));
+    assert!(log.contains(r#""action":"quotaChanged","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":5,"domain":null}"#));
+    assert!(log.contains(r#""action":"roleChanged","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":"admin","quotaBytes":null,"domain":null}"#));
 }
 
 #[test]

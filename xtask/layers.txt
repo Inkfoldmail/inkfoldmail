@@ -118,6 +118,9 @@ names inkfold-tenancy open_database inkfold-authsvc vault-core
 names inkfold-tenancy create_database inkfold-authsvc vault-core
 names inkfold-tenancy migrate inkfold-authsvc vault-core
 names inkfold-tenancy SystemDb vault-core
+# Card T30c; SCR-078, decision 3: the closing of system.db and of auth.db after a restore.
+names inkfold-tenancy SystemAfterRestore vault-core
+names inkfold-authsvc AuthAfterRestore vault-auth
 # Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
 names inkfold-tenancy AdminScope vault-core inkfold-admin-api
 # Card T32c5; SCR-070, decision 10: invites, and what a member's own call may write in system.db.

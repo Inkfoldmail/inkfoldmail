@@ -130,8 +130,11 @@ fn a_vault_that_serves_no_account_takes_none_of_the_three() {
                 let reply = vault.send(bytes.as_bytes()).await;
                 assert_eq!(reply.said(), "503 serverUnavailable", "{path}");
             }
-            let old = good.replacen("HTTP/1.1", "HTTP/1.0", 1);
-            assert_eq!(vault.send(old.as_bytes()).await.status, "400 Bad Request");
+            let no_host = good.replacen("Host: vault.example.org\r\n", "", 1);
+            assert_eq!(
+                vault.send(no_host.as_bytes()).await.said(),
+                "400 notRequest"
+            );
         }
         assert_eq!(vault.asked(), [] as [&str; 0]);
     });
@@ -163,7 +166,7 @@ fn inv_5_a_revocation_that_hangs_ends_at_the_deadline() {
         let reply = vault
             .send(&vault.signed(SEED, REFRESHED, &body, Some(&nonce)))
             .await;
-        assert_eq!(reply.said(), "403 deviceRevoked nonce");
+        assert_eq!(reply.said(), "403 deviceRevoked");
         assert_eq!(vault.revoked(), 1);
     });
 }
@@ -356,7 +359,8 @@ fn inv_4_a_reused_token_revokes_before_it_is_told() {
         // The same token once more: the same answer, and still one device.
         let token = refresh_body(REFRESH);
         let again = vault.signed(SEED, REFRESHED, &token, Some(&nonce));
-        assert_eq!(vault.send(&again).await.said(), "403 deviceRevoked nonce");
+        // By now the device is known to be revoked, so the proof says it, without a nonce.
+        assert_eq!(vault.send(&again).await.said(), "403 deviceRevoked");
         assert_eq!(vault.revoked(), 1);
     });
 }

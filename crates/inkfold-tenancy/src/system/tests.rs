@@ -15,6 +15,7 @@ use super::*;
 
 mod admin;
 mod audit;
+mod close;
 mod intents;
 mod joining;
 mod lookup;

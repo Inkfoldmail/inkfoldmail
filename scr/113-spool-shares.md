@@ -17,7 +17,7 @@ B5.1 caps what one sender network holds in the spool at 5%. At the default limit
 - **Now** (`spec/SPEC.md:396`): "- sealed size: the sum of sealed bytes for one message across its recipients ≤ 512 MiB; any one /24 or /64 may hold at most 5% of the spool; above either cap reply `452 4.3.1`."
 - **Proposed**:
 
-  > - sealed size: the sum of sealed bytes for one message across its recipients ≤ 512 MiB; any one /24 or /64 may hold at most 5% of the spool limit or the floor, whichever is larger, counted in whole files as the spool's byte limit counts them; the floor is 512 MiB or more and covers the whole-file overhead of one message at the size cap (figure not yet written); the count starts at zero when `edge-spool` starts (**open with the CEO**); above either cap reply `452 4.3.1`.
+  > - sealed size: the sum of sealed bytes for one message across its recipients ≤ 512 MiB; any one /24 or /64 may hold at most 5% of the spool limit or the floor, whichever is larger, counted in whole files as the spool's byte limit counts them; the floor covers the whole-file overhead of one message at the size cap (figure not yet written); the count starts at zero when `edge-spool` starts (**open with the CEO**); above either cap reply `452 4.3.1`.
 
 - **Why**:
   - *The larger of the two.* 5% of the default 8 GB is 400,000,000 bytes, less than the 512 MiB (536,870,912) one message may hold (card T14, OP-11). The floor must also cover what whole files add to such a message (open question 1).

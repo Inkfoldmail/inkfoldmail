@@ -586,8 +586,10 @@ fn inv_7_no_debug_shows_a_part() {
             size: 4_242,
         }],
     };
+    // The whole of each: no name, type, size or hash.
     let shown = format!("{checked:?} {:?}", checked.attachments);
-    for hidden in ["canary", "4242", "201", "c9"] {
-        assert!(!shown.contains(hidden), "{shown}");
-    }
+    assert_eq!(
+        shown,
+        "Checked { mailbox: Junk, spam_score: 6, .. } [Attached(..)]"
+    );
 }

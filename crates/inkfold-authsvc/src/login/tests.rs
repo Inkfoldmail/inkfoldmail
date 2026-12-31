@@ -854,6 +854,8 @@ fn nothing_in_the_product_evaluates_the_password_function_without_the_count() {
             ("login.rs", "login_start", 4),
             // One call inside `evaluate`.
             ("login.rs", "registration_start", 1),
+            // The client of vault-auth: it sends the question and evaluates nothing.
+            ("logins.rs", "login_start", 1),
             // The two functions, and nothing else that reaches the library.
             ("opaque.rs", "ServerLogin::start", 1),
             ("opaque.rs", "ServerRegistration::<Suite>::start", 1),

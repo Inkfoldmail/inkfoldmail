@@ -73,6 +73,8 @@ mod sandbox;
 #[cfg(test)]
 #[cfg(target_os = "linux")]
 mod sandbox_tests;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T12c4d asks for a seal"))]
+mod seal;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c starts the first session")

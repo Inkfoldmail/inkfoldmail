@@ -312,10 +312,12 @@ jobs:
           binary=$(cargo test --release --locked --package edge-smtpd --bin edge-smtpd --target "$MUSL_TARGET" --no-run --message-format=json \
             | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
           # Root starts the test, and UIDs without a home folder run the same program again.
-          test=handover::tests::uids::only_the_real_uid_of_edge_spool_is_trusted
           install --mode 0755 "$binary" /tmp/edge-smtpd-tests
-          sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
-          grep --quiet "^test $test \.\.\. ok\$" root.txt
+          for test in handover::tests::uids::only_the_real_uid_of_edge_spool_is_trusted \
+            seal::tests::only_the_real_uid_of_edge_keyd_is_trusted; do
+            sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
+            grep --quiet "^test $test \.\.\. ok\$" root.txt
+          done
 
       # The tests put an install on this machine, start the program under its own UID, and remove the install again.
       - name: Run edge-gate as it starts on a host (card T39b)

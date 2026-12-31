@@ -24,11 +24,16 @@ pub(crate) const LISTS: Lists = Lists {
 /// The spec's 8 GB (B5.3).
 const SPOOL_BYTES: u64 = 8_000_000_000;
 
-/// The most a test install has keys for (SCR-074, part 2, rule 6), and the number in the sum of SCR-033, decision 1.
-const MAX_DKIM: usize = 7;
+/// The number of `domains` of the Directory (SCR-088), for every install (SCR-003, part a, decision 6). In the sum of
+/// SCR-033, decision 1, it is 160 items for 20 `dkim` entries: 434 without the list `pins`, and 1,934 with its 250
+/// entries, below the 2,048 of the budget (SCR-004, part b, K1).
+const MAX_DKIM: usize = 20;
 
 /// One for each account that an install can have (SCR-004, part b, K1).
 const MAX_PINS: usize = 250;
+
+/// The bytes of the certificate of the listener for clients, at most (SCR-112, decision 2).
+const MAX_CLIENT_CERTIFICATE: usize = 2_048;
 
 /// The one schema.
 #[derive(Deserialize)]
@@ -98,6 +103,7 @@ struct ClientText {
     api_name: String,
     web_name: Option<String>,
     web_listen: Option<String>,
+    certificate: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -191,6 +197,8 @@ pub struct Client {
     pub api_name: HostName,
     /// `web_name`, which is not `api_name`, and `web_listen`. The file has both or neither.
     pub web: Option<(HostName, SocketAddr)>,
+    /// The certificate of the listener for clients: DER, not looked into.
+    pub certificate: Option<Vec<u8>>,
 }
 
 /// The table `public`.
@@ -339,10 +347,17 @@ fn client(text: ClientText) -> Option<Client> {
     if web.as_ref().is_some_and(|(name, _)| *name == api_name) {
         return None;
     }
+    let certificate = match text.certificate {
+        Some(text) => {
+            Some(hex(&text).filter(|der| (1..=MAX_CLIENT_CERTIFICATE).contains(&der.len()))?)
+        }
+        None => None,
+    };
     Some(Client {
         listen: reached(&text.listen)?,
         api_name,
         web,
+        certificate,
     })
 }
 

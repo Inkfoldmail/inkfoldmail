@@ -363,8 +363,8 @@ impl Answers {
     /// before the budget of the account and before the password function, and moves neither.
     async fn register_start(&self, question: RegisterStart) -> Result<Frame, No> {
         let account = AccountId(question.account.0);
-        let record = on(&self.reader, move |db| db.record(account)).await??;
-        match (question.first, record.is_some()) {
+        let record = on(&self.reader, move |db| db.has_record(account)).await??;
+        match (question.first, record) {
             (true, true) => return Err(AuthRefusal::AlreadyStored.into()),
             // `vault-core` never asks this: a recovery key without a record cannot be stored.
             (false, false) => return Err(AuthRefusal::Failed.into()),

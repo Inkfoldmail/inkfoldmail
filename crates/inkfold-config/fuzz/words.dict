@@ -31,6 +31,7 @@
 "mail-api.a.b"
 "web_name"
 "web_listen"
+"certificate"
 "[public]"
 "gate_listen"
 "pages_listen"

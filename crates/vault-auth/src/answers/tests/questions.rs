@@ -203,7 +203,8 @@ fn a_missing_and_a_damaged_record_look_like_a_wrong_password() {
     let mut core = vault.connect();
     for (counted, change) in [
         "DELETE FROM credential",
-        "INSERT INTO credential VALUES(x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', zeroblob(192))",
+        // Since card T30c, 192 zero bytes are a closed record and read as none.
+        "INSERT INTO credential VALUES(x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', unhex(replace(hex(zeroblob(192)), '0', 'F')))",
     ]
     .into_iter()
     .enumerate()

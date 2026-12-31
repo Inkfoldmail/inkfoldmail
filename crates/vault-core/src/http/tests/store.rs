@@ -739,3 +739,178 @@ fn inv_7_no_failure_names_the_account_the_device_or_a_path() {
         }
     });
 }
+
+/// The measurement of card T19a2, deliverable 5. Not to be merged. `PHASE` is `fill` or one of the shapes, and `DIR`
+/// is an empty directory for the first run. Each run is a process of its own.
+mod measure {
+    use inkfold_store::{Delivery, InsertDelivery, Inserted, MailboxSet, NewMailbox};
+
+    use super::*;
+
+    const MOST: usize = 8_388_608;
+    const HALF: usize = 524_288;
+    /// A call id that nearly fills the request.
+    const LONG: usize = 1_047_000;
+    const NUMBERS: [&str; 9] = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9"];
+
+    fn status_line(name: &str) -> u64 {
+        let text = fs::read_to_string("/proc/self/status").unwrap();
+        let line = text.lines().find(|line| line.starts_with(name)).unwrap();
+        let kib: u64 = line.split_whitespace().nth(1).unwrap().parse().unwrap();
+        kib * 1024
+    }
+
+    /// The status line, the length of the body, and the body if it is wanted.
+    async fn exchange(address: SocketAddr, request: &[u8], keep: bool) -> (String, usize, Vec<u8>) {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        stream.write_all(request).await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+        let status = head.lines().next().unwrap().to_owned();
+        let length: usize = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length: "))
+            .map_or(0, |value| value.parse().unwrap());
+        let (mut left, mut body) = (length, Vec::new());
+        let mut piece = vec![0; 0x1_0000];
+        while left > 0 {
+            let read = stream.read(&mut piece).await.unwrap();
+            assert!(read > 0);
+            left -= read;
+            if keep {
+                body.extend_from_slice(&piece[..read]);
+            }
+        }
+        (status, length, body)
+    }
+
+    fn get(sixth: &str, id_of_call: &str) -> String {
+        let mut ids: Vec<&str> = NUMBERS[..5].to_vec();
+        ids.push(sixth);
+        let account = id(1);
+        format!(
+            r#"["EncryptedEmail/get",{{"accountId":"{account}","ids":{ids:?}}},"{id_of_call}"]"#
+        )
+    }
+
+    #[test]
+    fn measure_encrypted_email_get() {
+        on_loopback(run());
+    }
+
+    async fn run() {
+        let phase = std::env::var("PHASE").unwrap();
+        let data = PathBuf::from(std::env::var("DIR").unwrap());
+        let (root, started) = (data.clone(), Instant::now());
+        let path = move |a: &AccountUuid| database_path(&root, *a);
+        let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
+        let joined = Joined(Arc::new(pool), Arc::new(Asked::default()));
+        let store = AccountStore::new(&data, joined).unwrap();
+        let a = AccountUuid([1; 16]);
+        let filling = phase == "fill";
+        if filling {
+            let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
+            fs::create_dir_all(database_path(&data, a).parent().unwrap()).unwrap();
+            assert_eq!(create.create(a, 1_000_000_000), Created::Made);
+            let handle = store
+                .account(a, &AuthContext::made_by_vault_core(a))
+                .ok()
+                .unwrap();
+            let inbox = NewMailbox {
+                role: Some("inbox"),
+                enc_name: b"name",
+                parent: None,
+                sort: 0,
+            };
+            let set = MailboxSet {
+                if_in_state: None,
+                create: &[inbox],
+                update: &[],
+                destroy: &[],
+                most: 256,
+            };
+            handle.set_mailboxes(&set, |_| Some(())).unwrap();
+        }
+        let names = AtomicUsize::new(1);
+        let random = move || Some((names.fetch_add(1, Ordering::Relaxed) as u128).to_le_bytes());
+        let insert = InsertDelivery::made_by_vault_core(Arc::clone(&store), random);
+        let methods: StoreMethods<Devices, Who> =
+            StoreMethods::new(store, Arc::new(Devices::default()), inkfold_jmap::HANDLERS);
+        let api = Api::new(base(), Served::new(&SERVED), Alice, methods);
+        let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = bound.local_addr().unwrap();
+        let settings = Settings::new(base(), Limits::START).unwrap();
+        tokio::spawn(listen(
+            bound,
+            settings,
+            Gate,
+            api,
+            Arc::new(World::default()),
+        ));
+
+        if filling {
+            let deliver = |number: u8, pkesk: usize, envelope: usize| {
+                let delivery = Delivery {
+                    id: [number; 16],
+                    routing: &[7; 39],
+                    pkesk: &vec![1; pkesk],
+                    envelope: &vec![2; envelope],
+                    edge_sig: [3; 64],
+                    seal_epoch: 1,
+                    received_hour: 494_112,
+                    size_bucket: 2,
+                    mailbox: inkfold_store::Role::Inbox,
+                    body_length: 4,
+                    body: &mut &b"body"[..],
+                    budget: &mut Budget::new(16_777_216),
+                    now: std::time::SystemTime::now(),
+                };
+                assert_eq!(insert.insert(a, delivery), Inserted::Committed);
+            };
+            for number in 1..=5 {
+                deliver(number, HALF, HALF);
+            }
+            deliver(6, 3, 3);
+            let request = post(1, "1.m", &[get("e6", "c0")]);
+            let (_, _, body) = exchange(address, &request, true).await;
+            let body = String::from_utf8(body).unwrap();
+            let from = body.find(r#"["EncryptedEmail/get","#).unwrap() + 22;
+            let to = body.rfind(r#","c0"]],"sessionState""#).unwrap();
+            let base = to - from;
+            // e7: the answer has exactly the most. e8: the most less what a short call id takes beside it. e9: less
+            // what a long one takes.
+            for (number, target) in [(7, MOST), (8, MOST - 28), (9, MOST - 26 - LONG)] {
+                let characters = target - base + 4;
+                let (pkesk, characters) = match characters % 4 {
+                    1 => (4, characters - 2),
+                    _ => (3, characters),
+                };
+                deliver(number, pkesk, characters * 3 / 4);
+            }
+            return;
+        }
+
+        let long = "a".repeat(LONG);
+        let calls = match phase.as_str() {
+            "one" => vec![get("e7", "c0")],
+            "short" => vec![get("e8", "c0"), get("e7", "c1")],
+            "long-second" => vec![get("e8", "c0"), get("e7", &long)],
+            "long-first" => vec![get("e9", &long), get("e7", "c1")],
+            _ => panic!("{phase}"),
+        };
+        let request = post(1, "1.m", &calls);
+        let before = status_line("VmRSS:");
+        fs::write("/proc/self/clear_refs", "5").unwrap();
+        let reset = status_line("VmHWM:");
+        let (status, length, _) = exchange(address, &request, false).await;
+        let peak = status_line("VmHWM:");
+        println!(
+            "MEASURE {phase} request={} status=\"{status}\" answer={length} before={before} reset={reset} peak={peak} delta={}",
+            request.len(),
+            peak - before
+        );
+    }
+}

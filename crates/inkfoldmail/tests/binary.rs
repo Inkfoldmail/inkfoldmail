@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
 use std::process::{Command, Output};
 
-const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --data <dir> [--web-name <name> --ca-account <uri> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n";
+const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --vault <dir> [--web-name <name> --ca-account <uri> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n";
 
 fn run(words: &[&OsStr]) -> std::io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_inkfoldmail"))
@@ -26,7 +26,7 @@ fn init_is_not_built_yet() {
 fn the_vault_form_without_a_web_name_ends_with_the_two_web_lines() {
     let output = run(&[
         "doctor".as_ref(),
-        "--data".as_ref(),
+        "--vault".as_ref(),
         "/nonexistent".as_ref(),
     ])
     .unwrap();

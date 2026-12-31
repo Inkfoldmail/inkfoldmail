@@ -6,7 +6,7 @@
 //! makes one `Line` for each check. Only `gather` asks anything. A fact that is missing is a value, so that
 //! a check that was not made cannot look like one that passed.
 //!
-//! `inkfoldmail doctor --data <dir>` looks at the vault's files instead (card T44d1, module `vault_files`),
+//! `inkfoldmail doctor --vault <dir>` looks at the vault's files instead (card T44d1, module `vault_files`),
 //! and with `--web-name` at the DNS records of the web page (card T44c1, module `web`).
 
 mod facts;
@@ -41,11 +41,11 @@ fn main() -> ExitCode {
             });
             settle(result, &mut errors)
         }
-        Ok(Command::Vault(data, web)) => {
+        Ok(Command::Vault(vault, web)) => {
             let result =
                 web_lines(web.as_ref(), product, &MonotonicClock::new()).and_then(|lines| {
                     let mut out = std::io::stdout().lock();
-                    Ok(vault_files::doctor(&data, lines, &mut out)?)
+                    Ok(vault_files::doctor(&vault, lines, &mut out)?)
                 });
             settle(result, &mut errors)
         }

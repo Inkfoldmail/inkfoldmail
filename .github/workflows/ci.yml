@@ -703,6 +703,21 @@ jobs:
             chmod 755 . data
             chown -R 47201:47201 data
             chown -R 47202:47202 auth'
+          expected='. 0:0 755
+          data 47201:47201 755
+          data/accounts 47201:47201 700
+          data/snapshots 47201:47201 700
+          data/tls 47201:47201 700
+          auth 47202:47202 700
+          backup 0:0 700'
+          if [ "$(host 'cd vault && stat -c "%n %u:%g %a" . data data/accounts data/snapshots data/tls auth backup')" != "$expected" ]; then
+            echo "setup: an owner or a mode is not as T45c and T44e3 give it"; failed=1
+          fi
+
+          # Where owner and mode would let doctor write, so that only the mount can refuse it.
+          refusal() {
+            part doctor 'said=$(touch /vault/backup/written 2>&1) || echo "$said"' | grep --only-matching 'Read-only file system' || true
+          }
 
           # Question 1. Each container prints its user, its capabilities and what it sees.
           seen() { # service, mounted path, paths that must not be there
@@ -711,13 +726,13 @@ jobs:
               echo \$(ls -A $2)" | tr '\n' ' ' || true
           }
           answer '1 vault-core (47201:47201, no capability) mounts data alone' \
-            "$(seen vault-core /data '/auth /vault')" '47201:47201 0000000000000000 accounts in-data snapshots tls '
+            "$(seen vault-core /data '/auth /vault /backup')" '47201:47201 0000000000000000 accounts in-data snapshots tls '
           answer '1 vault-auth (47202:47202, no capability) mounts auth alone' \
-            "$(seen vault-auth /auth '/data /vault')" '47202:47202 0000000000000000 in-auth '
+            "$(seen vault-auth /auth '/data /vault /backup')" '47202:47202 0000000000000000 in-auth '
           answer '1 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) mounts the whole' \
             "$(seen admin /vault '/data /auth')" '0:0 000000000000000b auth backup data '
           answer '1 doctor (0:0, DAC_READ_SEARCH) mounts the whole, read-only' \
-            "$(seen doctor /vault '/data /auth')" '0:0 0000000000000004 auth backup data '
+            "$(seen doctor /vault '/data /auth')$(refusal)" '0:0 0000000000000004 auth backup data Read-only file system'
 
           # The two faults. Each must be refused for the folder's sake, and must not make the folder.
           fault() { # label, service, subfolder
@@ -744,8 +759,15 @@ jobs:
               elif [ \$? = 1 ] && [ -z \"\$said\" ]; then echo refused
               fi" || true
           }
+          who() { # service
+            case "$1" in
+              vault-core) echo "$1 (47201:47201, no capability)" ;;
+              vault-auth) echo "$1 (47202:47202, no capability)" ;;
+              admin) echo "$1 (0:0, DAC_OVERRIDE FOWNER CHOWN)" ;;
+            esac
+          }
           through() { # holder, its path, asker, its path
-            local label="2 $3 asks $4" got
+            local label="2 $(who "$3") asks $4" got
             got=$(ask "$3" "$4")
             echo "$label, no holder (control): ${got:-no answer}"
             [ "$got" = granted ] || failed=1
@@ -756,7 +778,7 @@ jobs:
               sleep 0.5
             done
             if docker logs t45f-held 2> /dev/null | grep --quiet --line-regexp held; then
-              answer "$label, while $1 holds $2, is refused" "$(ask "$3" "$4")" refused
+              answer "$label, while $(who "$1") holds $2, is refused" "$(ask "$3" "$4")" refused
             else
               echo "$label: the holder did not get the lock"; failed=1
             fi
@@ -768,8 +790,9 @@ jobs:
           through admin /vault/data vault-core /data
 
           # Question 3. The same device and inode afterwards: mv would copy where rename(2) refuses.
-          part vault-core 'umask 077; echo mail > /data/blob; echo mail > /data/move-me' || failed=1
-          part vault-auth 'umask 077; echo record > /auth/move-me-too' || failed=1
+          part vault-core 'umask 077; echo mail > /data/blob; echo mail > /data/move-me' || { echo "3 setup: vault-core could not write its files"; failed=1; }
+          part vault-auth 'umask 077; echo record > /auth/move-me-too' ||
+            { echo "3 setup: vault-auth could not write its file"; failed=1; }
           renamed() { # from, to
             part admin "was=\$(stat -c %d:%i $1) && mv $1 $2 && [ ! -e $1 ] && [ \$(stat -c %d:%i $2) = \$was ] && echo done" || true
           }
@@ -781,16 +804,23 @@ jobs:
               stat -c %h /vault/backup/blob' || true)" 2
           answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from auth to backup' \
             "$(renamed /vault/auth/move-me-too /vault/backup/moved-too)" 'done'
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from backup to data' \
+            "$(renamed /vault/backup/moved /vault/data/move-me)" 'done'
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) hard-links from backup to data' \
+            "$(part admin 'ln /vault/backup/blob /vault/data/blob-back &&
+              [ "$(stat -c %d:%i /vault/backup/blob)" = "$(stat -c %d:%i /vault/data/blob-back)" ] &&
+              stat -c %h /vault/data/blob-back' || true)" 3
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from backup to auth' \
+            "$(renamed /vault/backup/moved-too /vault/auth/move-me-too)" 'done'
 
-          # Question 5, before question 4 replaces a folder. The write is tried where the owner and mode would
-          # let it through, so only the mount can refuse it. The job does not fail on this answer: the card
+          # Question 5, before question 4 replaces a folder. The job does not fail on this answer: the card
           # stops T45c on a no to 1, 2 or 3.
           decided=$failed
           files=$(host 'find vault -type f | wc -l')
           answer "5 doctor (0:0, DAC_READ_SEARCH) reads all $files files through the read-only mount" \
             "$(part doctor 'list=$(find /vault -type f) && cat $list > /dev/null && echo "$list" | wc -l' || true)" "$files"
           answer '5 doctor (0:0, DAC_READ_SEARCH) is refused a write by the read-only mount' \
-            "$(part doctor 'said=$(touch /vault/backup/written 2>&1) || echo "$said"' | grep --only-matching 'Read-only file system' || true)" \
+            "$(refusal)" \
             'Read-only file system'
           failed=$decided
 

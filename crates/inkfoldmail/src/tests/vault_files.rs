@@ -371,6 +371,7 @@ fn accounts_that_cannot_be_listed_fail_both_of_their_checks() {
         assert_eq!(lines[check].outcome, Fail);
         assert!(lines[check].text.contains("the directory accounts"));
     }
+    assert_eq!(lines[OWNERS].outcome, Fail);
     fs::remove_file(vault.path("data/accounts")).unwrap();
     assert!(vault.lines()[OWNERS].text.contains("not every file"));
 }

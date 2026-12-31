@@ -52,6 +52,10 @@ const OWNERS: Owners = Owners {
 /// What `<vault>` gets. `backup` is last, as in [`is_leftover`] and in the order of the moves.
 const MADE: [&str; 3] = ["data", "auth", "backup"];
 const IN_DATA: [&str; 3] = ["accounts", "tls", "snapshots"];
+/// The folder of each database, and its name.
+const DATABASES: [(&str, &str); 2] = [("data", "system.db"), ("auth", "auth.db")];
+/// A database, and `SQLite`'s files beside one that was being made.
+const SIDES: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 const INIT: &str = ".init";
 const DONE: &str = ".init-done";
 
@@ -177,7 +181,7 @@ fn make_vault(
     match fs::symlink_metadata(&new) {
         Ok(found) if found.is_dir() && found.uid() == root.uid => {
             // Only an empty folder can be removed like this.
-            fs::remove_dir(&new)?;
+            fs::remove_dir(&new).map_err(|_| STRANGER)?;
         }
         Ok(_) => return Err(STRANGER.into()),
         Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -220,10 +224,21 @@ fn leftovers(vault: &Path) -> Result<Vec<(PathBuf, bool)>, Box<dyn Error>> {
             }
         }
     }
+    // By these names and no walk: `remove_file` and `remove_dir` take nothing else with them.
     let mut list = Vec::new();
     for base in [vault, &init] {
-        for name in MADE {
-            below(&base.join(name), &mut list)?;
+        let files = DATABASES.iter().flat_map(|(folder, file)| {
+            SIDES.map(|end| (base.join(folder).join(format!("{file}{end}")), false))
+        });
+        let folders = IN_DATA
+            .map(|name| base.join("data").join(name))
+            .into_iter()
+            .chain(MADE.map(|name| base.join(name)))
+            .map(|path| (path, true));
+        for (path, is_folder) in files.chain(folders) {
+            if exists(&path)? {
+                list.push((path, is_folder));
+            }
         }
     }
     Ok(list)
@@ -234,41 +249,26 @@ fn is_leftover(folder: &Path, name: &str) -> io::Result<bool> {
     if !fs::symlink_metadata(folder)?.is_dir() {
         return Ok(false);
     }
-    // `SQLite`'s files beside a database that was being made.
-    let database = |file: &str, database: &str| {
-        file.strip_prefix(database)
-            .is_some_and(|end| ["", "-wal", "-shm", "-journal"].contains(&end))
+    let database = |file: &str| {
+        DATABASES.iter().any(|(folder, database)| {
+            *folder == name
+                && file
+                    .strip_prefix(database)
+                    .is_some_and(|end| SIDES.contains(&end))
+        })
     };
     for (path, entry, found) in entries(folder)? {
         let ours = match name {
             "data" if IN_DATA.contains(&entry.as_str()) => {
                 found.is_dir() && entries(&path)?.is_empty()
             }
-            "data" => found.is_file() && database(&entry, "system.db"),
-            "auth" => found.is_file() && database(&entry, "auth.db"),
-            _ => false,
+            _ => found.is_file() && database(&entry),
         };
         if !ours {
             return Ok(false);
         }
     }
     Ok(true)
-}
-
-/// Adds what is below `path`, then `path`, if it is there. Only after [`is_leftover`]: it follows no link and
-/// goes two levels at most.
-fn below(path: &Path, list: &mut Vec<(PathBuf, bool)>) -> io::Result<()> {
-    if !exists(path)? {
-        return Ok(());
-    }
-    let is_folder = fs::symlink_metadata(path)?.is_dir();
-    if is_folder {
-        for (child, ..) in entries(path)? {
-            below(&child, list)?;
-        }
-    }
-    list.push((path.to_owned(), is_folder));
-    Ok(())
 }
 
 /// The entries of a folder, without following a link. A name that is not UTF-8 is none of ours.

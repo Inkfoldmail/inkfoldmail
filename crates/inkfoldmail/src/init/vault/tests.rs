@@ -343,6 +343,18 @@ fn a_stranger_ends_the_run_and_nothing_is_removed() {
 }
 
 #[test]
+fn the_other_name_of_the_vaults_folder_is_removed_only_when_empty() {
+    let empty = Scratch::new();
+    empty.folder("vault.init-new", 0o700);
+    assert_eq!(empty.run(), Ok(()));
+    assert!(!empty.path("vault.init-new").exists());
+
+    let used = Scratch::new();
+    used.folder("vault.init-new/one", 0o755);
+    used.refused_and_unchanged(STRANGER);
+}
+
+#[test]
 fn a_link_is_never_followed() {
     for name in [
         "vault/lost+found",

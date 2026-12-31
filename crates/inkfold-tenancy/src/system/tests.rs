@@ -1425,15 +1425,36 @@ fn the_directory_and_the_primary_address_refuse_what_they_should() {
          INSERT INTO address SELECT randomblob(32),1,uuid,'alias','active',NULL FROM account WHERE login='ben';",
     )
     .unwrap();
+    let started: (i64, String) = conn
+        .query_row(
+            "SELECT last_version, typeof(last_version) FROM directory",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(started, (0, "integer".to_owned()));
     for sql in [
         "INSERT INTO directory(id, dir_key) VALUES(2,zeroblob(32))",
         "UPDATE directory SET dir_key=zeroblob(31)",
         "UPDATE directory SET dir_key='abcdefghijklmnopqrstuvwxyz012345'",
+        "UPDATE directory SET dir_key=NULL",
         "UPDATE directory SET last_version=-1",
+        "UPDATE directory SET last_version=NULL",
+        "UPDATE directory SET last_version='x'",
+        "UPDATE directory SET last_version=1.5",
         "INSERT INTO address SELECT randomblob(32),1,uuid,'primary','active',NULL FROM account WHERE login='ben'",
     ] {
         let refused = conn.execute(sql, []).unwrap_err().sqlite_error_code();
         let expected = Some(rusqlite::ErrorCode::ConstraintViolation);
         assert_eq!(refused, expected, "{sql}");
     }
+    // The id is the rowid: a row made without one is row 1.
+    conn.execute_batch(
+        "DELETE FROM directory; INSERT INTO directory(dir_key) VALUES(zeroblob(32))",
+    )
+    .unwrap();
+    let id: Option<i64> = conn
+        .query_row("SELECT id FROM directory", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(id, Some(1));
 }

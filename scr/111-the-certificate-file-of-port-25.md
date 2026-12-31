@@ -36,8 +36,8 @@ Each sentence is added to SCR-033's text on the two certificates.
    Looked at again with the request for the certificate (T13, D-5), because whoever renews it must be able to write it.
 4. "It is read once, at start, in a step of its own in the order of SCR-074, part 1: after step 3 (the port is bound, no
    capability is left) and before step 4 (the sandbox). A refusal there is the constant line of SCR-074 for a refusal before
-   step 5. A configuration that is refused leaves the file unopened, so this refusal comes before the one for a missing
-   Directory, in every build. A new chain takes effect at the next start: the writer replaces the file by rename, and then
+   step 5. A configuration that is refused leaves the file unopened. By the step, this refusal comes before the one for a
+   missing Directory, in every build. A new chain takes effect at the next start: the writer replaces the file by rename, and then
    restarts `edge-smtpd`."
 5. "`edge-smtpd` does not start without a chain. If the file is missing or refused, it writes one constant line with a reason
    from the closed list below and ends with its failure code, and port 25 is never listened on."

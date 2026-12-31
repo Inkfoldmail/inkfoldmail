@@ -4133,6 +4133,7 @@ dependencies = [
  "inkfold-authsvc",
  "inkfold-config",
  "inkfold-evp",
+ "inkfold-ingest",
  "inkfold-jmap",
  "inkfold-obs",
  "inkfold-store",
@@ -4143,6 +4144,7 @@ dependencies = [
  "rustls",
  "sha2 0.11.3",
  "tokio",
+ "tokio-rustls",
  "zeroize",
 ]
 

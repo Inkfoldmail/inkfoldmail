@@ -113,8 +113,11 @@ fn a_newer_links_object_never_hears_the_older_links_frames() {
         // Half a frame is on the old link when the newer one takes its place.
         old.say(&said[..said.len() - 1]).await;
         let mut new = vault.link(0).await;
+        // Its last byte, which a link that still lived would take for a second frame.
+        old.stream.write_all(&said[said.len() - 1..]).await.ok();
         new.say(&said).await;
-        until(|| vault.mine.state.lock().unwrap().heard.len() == 2).await;
-        assert_eq!(vault.mine.state.lock().unwrap().heard, [0, 1]);
+        sleep(seconds(1)).await;
+        let heard = vault.mine.state.lock().unwrap().heard.clone();
+        assert_eq!(heard, [0, 1]);
     });
 }

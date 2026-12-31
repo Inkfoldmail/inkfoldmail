@@ -176,6 +176,15 @@ fn the_selectors_of_a_day() {
         (951_782_400, "s20000229"),
         (LAST_OF_2026, "s20261231"),
         (LAST_OF_2026 + 1, "s20270101"),
+        // The ends and starts of months inside a year, and a 29 February with the day after it.
+        (2_592_000, "s19700131"),
+        (2_678_400, "s19700201"),
+        (15_552_000, "s19700630"),
+        (15_638_400, "s19700701"),
+        (18_230_400, "s19700731"),
+        (23_500_800, "s19700930"),
+        (68_169_600, "s19720229"),
+        (68_256_000, "s19720301"),
         (1_835_395_200, "s20280229"),
         (4_107_542_400, "s21000301"),
         (253_402_300_799, "s99991231"),
@@ -189,6 +198,65 @@ fn the_selectors_of_a_day() {
         Some(MakeRefused::Time)
     );
     assert_eq!(refused_before_a_key(u64::MAX, &[]), Some(MakeRefused::Time));
+}
+
+/// Every day up to the last one, counted here by months and leap years, at its first and its last second.
+#[test]
+fn every_day_up_to_the_year_9999_has_its_date() {
+    let (mut year, mut month, mut date) = (1970_u64, 1_usize, 1_u64);
+    let mut first = 0;
+    while year <= 9999 {
+        let expected = format!("{year:04}{month:02}{date:02}");
+        assert_eq!(day(first), expected);
+        assert_eq!(day(first + 86_399), expected);
+        let leap =
+            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+        let february = if leap { 29 } else { 28 };
+        let length = [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+        date += 1;
+        if date > length {
+            (date, month) = (1, month + 1);
+        }
+        if month > 12 {
+            (month, year) = (1, year + 1);
+        }
+        first += 86_400;
+    }
+    assert_eq!(first, LAST_TIME + 1);
+    assert_eq!(first / 86_400, 2_932_897);
+}
+
+#[test]
+fn a_domain_name_that_the_loader_refuses_is_an_error() {
+    for name in [
+        "",
+        "example",
+        "Example.org",
+        "-example.org",
+        "example..org",
+        "example.org.",
+    ] {
+        let made = pair_from(
+            name,
+            0,
+            &[],
+            || Ok((secret(ed25519_key()), [0; 32])),
+            || Ok((secret(rsa_key()), Vec::new())),
+        );
+        let refused = MakeRefused::Dkim(DomainRefused::Name);
+        assert_eq!(made.err(), Some(refused), "{name:?}");
+    }
+}
+
+/// An Ed25519 key in PKCS #8 version 1 (RFC 8410, 7): 48 bytes with the version 0, and no public half.
+#[test]
+fn a_made_ed25519_key_is_pkcs8_version_1() {
+    let link = link_key().ok().unwrap();
+    assert_eq!(link.private.0.len(), 48);
+    assert_eq!(
+        link.private.0[..16],
+        *b"\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20"
+    );
 }
 
 #[test]

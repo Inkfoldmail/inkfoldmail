@@ -175,5 +175,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [139](139-a-planned-stop-of-edge-smtpd.md) | B5.1 | A planned stop of `edge-smtpd`: a test install treats a stop as a crash; for real mail, options for how it hears a signal, what a sender gets (one new row of SCR-029, 46) and how long it waits | Proposed |
 | [141](141-t15k-turned-test.md) | none | Card T15k turns `a_directory_ends_the_link_as_an_unknown_type` of `edge-spool` round: the link now takes the `Directory` and stays up. No spec text | Accepted by the CTO under the CEO's delegation, 2026-12-31 |
 | [142](142-t20d2-changed-tests.md) | B10.4 | Card T20d2: three merged tests of the start change what they assert, and one is renamed; the line "a database is older than this version" can no longer be reached | Accepted by the CTO under the CEO's delegation, 2026-12-31 |
+| [143](143-the-door-keeps-room-for-a-full-answer.md) | B5.6 (through SCR-060) | The door runs no later call once the answers so far are above 7,339,008 bytes, so that a full answer always fits its share; and what an answer takes of memory against that share. A protected part | Proposed (working reading of the CTO, 2026-12-31) |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

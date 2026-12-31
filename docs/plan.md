@@ -166,6 +166,7 @@ card's own branch and arrives here when that card merges.
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | merged (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
+| [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | none | none | card written, not released: waits for the CTO's read, the acceptance of SCR-143 (proposed) and its Fable 5.2 check |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | none | none | not released; T18b2c, which alone it waited for, is merged (293). It owes the figure for `into_type` with a real handler (SCR-092) |
 | [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | none | none | not released; waits for T19a1, and before its merge for a change to SCR-060 with a measurement (T18, O-5) |
 | [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 |

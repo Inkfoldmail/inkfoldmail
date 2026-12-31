@@ -277,7 +277,7 @@ pub struct EmailSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub update: Option<BTreeMap<EmailId, EmailPatch>>,
-    /// Each one is answered `forbidden` until the order of shredding is decided (SCR-061, 3.4).
+    /// Each one is to be destroyed for good (SCR-006, the part on shredding; SCR-061, 3.4). The method is card T19b1.
     #[serde(
         default,
         deserialize_with = "never_null",

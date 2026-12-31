@@ -114,6 +114,14 @@ fn a_record_that_is_not_stored_does_not_call() {
 }
 
 #[test]
+fn an_insert_that_fails_does_not_call() {
+    let (_data, vault) = vault_with_handles();
+    let ended = Record::new(D, A, b"body").store(&vault.ingest_without_random());
+    assert_eq!(ended, Outcome::Refused(Why::Failure));
+    assert_eq!(vault.pushed(), []);
+}
+
+#[test]
 fn inv_11_a_delivery_to_one_account_gives_no_handle_of_another() {
     let (_data, vault) = vault_with_handles();
     assert_eq!(

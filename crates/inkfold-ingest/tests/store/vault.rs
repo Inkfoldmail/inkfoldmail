@@ -202,6 +202,13 @@ impl Vault {
         Arc::new(Ingest::new(insert, sink))
     }
 
+    /// A second [`Ingest`] on the same store and sink, whose source of random bytes gives none.
+    pub fn ingest_without_random(&self) -> Arc<Ingest> {
+        let insert = InsertDelivery::made_by_vault_core(Arc::clone(&self.store), || None);
+        let sink = Arc::clone(&self.sink) as Arc<dyn PushSink>;
+        Arc::new(Ingest::new(insert, sink))
+    }
+
     /// The calls of the sink since the last time.
     pub fn pushed(&self) -> Vec<Call> {
         std::mem::take(&mut *self.sink.0.lock().unwrap())

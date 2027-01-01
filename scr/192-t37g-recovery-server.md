@@ -74,4 +74,4 @@ The code change is reversible before serving member traffic. Once a member recov
 
 ## Local T37g1 evidence
 
-The offline, single-job tenancy library suite passed 339 tests, with six existing measurement tests ignored. It exercised the migration and schema parity, the version 5 and 6 crash suites, write 3 rollback, and account-scoped completion after revocation. The contract check matched all 80 entries, with only the system schema digest changed. The server workflow and live-service acceptance remain outside T37g1.
+The offline, single-job tenancy library suite passed 339 tests, with six existing measurement tests ignored. It exercised the migration and schema parity, the version 5 and 6 crash suites, write 3 rollback, and account-scoped completion after revocation. The contract check matched all 80 entries, with only the system schema digest changed. The server workflow and live-service acceptance remain outside T37g1. The CTO additionally granted the feature-only legacy fixture change in `vault-core/src/start/tests/with_keys/link.rs::older`: remove the version 6 column while constructing the version 3 schema. Keep every existing assertion.

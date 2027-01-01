@@ -1484,7 +1484,7 @@ fn a_crash_while_migrating_to_version_6_leaves_version_5_or_6_whole() {
             assert_eq!(log[..5], old_log);
             assert_eq!(log[5], log_row(6, 7));
         } else {
-            assert!(tables(&conn) == before);
+            assert_eq!(tables(&conn), before);
             assert_eq!(table(&conn, "migration"), old_log);
         }
         migrate_system(&conn, 8).unwrap();

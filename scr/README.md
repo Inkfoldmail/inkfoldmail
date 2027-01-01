@@ -180,5 +180,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [145](145-t47a-changed-tests.md) | none | Card T47a: a merged test of `vault-core` picks its unbuilt method by search, and a test of `inkfold-jmap` reads one file more. No assert removed. No spec text | Accepted by the CTO under the CEO's delegation, 2026-12-31 |
 | [146](146-t33c-changed-tests.md) | none | Card T33c: three sandbox tests of `edge-smtpd` gain cases for the folder of the key bundles. No assert removed. No spec text | Accepted by the CTO under the CEO's delegation, 2026-12-31 |
 | [147](147-the-watch-of-the-started-vault-in-tests.md) | none | The vault that the start tests of `vault-core` run looks at its upkeep every 60 s and not every second, so that a slow disk adds no line to a log that a test compares whole. No assert changed. No spec text | Accepted by the CTO under the CEO's delegation, 2026-12-31 |
+| [148](148-the-kill-test-counts-lives.md) | none | The kill test of `inkfold-ingest` ends with "no progress" after 200 lives of the vault and not after 300 s, which a slow disk spent on the copies that the test itself checks. No check of what is stored changed. No spec text | Accepted by the CTO under the CEO's delegation, 2026-12-31 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

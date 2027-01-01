@@ -1501,3 +1501,178 @@ fn the_workspace_lints_fire() -> Test {
     }
     Ok(())
 }
+
+/// `image-check` with a stand-in for the container engine, to reach what a real build does not make. Its `save` copies
+/// a made archive and its `inspect` reports `reported` layers.
+struct Engine {
+    root: PathBuf,
+    path: String,
+    reported: String,
+}
+
+/// A marked file in a layer.
+const MARKED: &str = "inkfoldmail test-install: disposable keys, never real mail";
+
+impl Engine {
+    fn new(name: &str, reported: usize) -> Result<Engine, Box<dyn Error>> {
+        let script = "#!/bin/sh\ncase $2 in\nsave) cp \"$ARCHIVE\" \"$4\" ;;\ninspect) echo \"$REPORTED\" ;;\nesac\n";
+        let root = repo(name, &[("script", script), ("target/keep", "")])?;
+        fs::create_dir_all(root.join("bin"))?;
+        // Another process writes the program: a test beside this one that forks now would hold it open for writing.
+        let mut install = Command::new("install");
+        install.args(["-m", "755", "script", "bin/docker"]);
+        assert!(install.current_dir(&root).status()?.success());
+        let path = std::env::var("PATH")?;
+        let path = format!("{}:{path}", root.join("bin").display());
+        let layers = vec![""; reported];
+        let reported = format!("{layers:?}");
+        Ok(Engine {
+            root,
+            path,
+            reported,
+        })
+    }
+
+    /// A layer archive `file` below the root that holds `data/f` with `content`.
+    fn layer(&self, file: &str, content: &str) -> Test {
+        write(&self.root, "made/data/f", content)?;
+        self.tar(file, "made", "data")
+    }
+
+    fn tar(&self, file: &str, folder: &str, what: &str) -> Test {
+        fs::create_dir_all(self.root.join(file).parent().ok_or("no parent")?)?;
+        let mut tar = Command::new("tar");
+        tar.args(["-cf", file, "-C", folder, what]);
+        assert!(tar.current_dir(&self.root).status()?.success());
+        Ok(())
+    }
+
+    /// The archive that `save` gives: these images, each with these layer paths.
+    fn saves(&self, images: &[&[&str]]) -> Test {
+        let images: Vec<String> = images
+            .iter()
+            .map(|layers| format!("{{\"Layers\":{layers:?}}}"))
+            .collect();
+        let manifest = format!("[{}]", images.join(","));
+        write(&self.root, "saved/manifest.json", &manifest)?;
+        self.tar("image.tar", "saved", ".")
+    }
+
+    fn env(&self) -> [(&str, String); 3] {
+        let archive = self.root.join("image.tar").display().to_string();
+        [
+            ("PATH", self.path.clone()),
+            ("ARCHIVE", archive),
+            ("REPORTED", self.reported.clone()),
+        ]
+    }
+
+    /// `image-check --expect-marker`.
+    fn control(&self) -> Result<(Option<i32>, String), Box<dyn Error>> {
+        let env = self.env();
+        let env: Vec<_> = env
+            .iter()
+            .map(|(name, value)| (*name, &value[..]))
+            .collect();
+        xtask_with(&self.root, &["image-check", "--expect-marker", "id"], &env)
+    }
+}
+
+#[test]
+fn a_layer_count_that_is_not_the_engines_fails_the_command() -> Test {
+    for (reported, code) in [(1, 0), (2, 1)] {
+        let engine = Engine::new(&format!("image-count-{reported}"), reported)?;
+        engine.layer("saved/0.tar", MARKED)?;
+        engine.saves(&[&["0.tar"]])?;
+        let (status, text) = engine.control()?;
+        assert_eq!(status, Some(code), "{text}");
+        let why = "1 layers unpacked, the engine reports 2";
+        assert_eq!(text.contains(why), code == 1, "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_layer_path_out_of_the_saved_image_is_refused() -> Test {
+    for (name, outside) in [("image-absolute", true), ("image-parent", false)] {
+        let engine = Engine::new(name, 1)?;
+        // A whole layer with the marker is there: a check that reads it passes.
+        engine.layer("outside.tar", MARKED)?;
+        let path = if outside {
+            engine.root.join("outside.tar").display().to_string()
+        } else {
+            // From `target/image-check-*/saved` to the root.
+            "../../../outside.tar".into()
+        };
+        engine.saves(&[&[&path]])?;
+        let (status, text) = engine.control()?;
+        assert_eq!(status, Some(1), "{text}");
+        assert!(
+            text.contains("is not a path inside the saved image"),
+            "{text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn what_an_earlier_run_left_is_not_searched() -> Test {
+    let engine = Engine::new("image-leftover", 1)?;
+    engine.layer("saved/0.tar", "clean")?;
+    engine.saves(&[&["0.tar"]])?;
+    write(&engine.root, "leftover", MARKED)?;
+    // `exec` keeps the process id, which names the work folder.
+    let script =
+        "d=target/image-check-$$-0/layers/999; mkdir -p $d && cp leftover $d && exec \"$0\" \"$@\"";
+    let env = engine.env();
+    let out = Command::new("sh")
+        .args(["-c", script, env!("CARGO_BIN_EXE_xtask")])
+        .args(["image-check", "--expect-marker", "id"])
+        .env("CARGO_MANIFEST_DIR", engine.root.join("xtask"))
+        .envs(env.iter().map(|(name, value)| (name, value)))
+        .current_dir(&engine.root)
+        .output()?;
+    let text = String::from_utf8(out.stdout)?;
+    assert!(text.contains("no marker in the 1 files"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_saved_archive_with_two_images_is_refused() -> Test {
+    let engine = Engine::new("image-two", 1)?;
+    engine.layer("saved/0.tar", MARKED)?;
+    engine.saves(&[&["0.tar"], &["0.tar"]])?;
+    let (status, text) = engine.control()?;
+    assert_eq!(status, Some(1), "{text}");
+    assert!(text.contains("2 images were saved, not 1"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_folder_that_a_layer_locks_does_not_stay_behind() -> Test {
+    use std::os::unix::fs::PermissionsExt;
+    let engine = Engine::new("image-locked", 1)?;
+    write(&engine.root, "made/data/f", MARKED)?;
+    let data = engine.root.join("made/data");
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o555))?;
+    let made = engine.tar("saved/0.tar", "made", "data");
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o755))?;
+    made?;
+    engine.saves(&[&["0.tar"]])?;
+    let (status, text) = engine.control()?;
+    assert_eq!(status, Some(0), "{text}");
+    let left: Vec<_> = fs::read_dir(engine.root.join("target"))?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(left, ["keep"]);
+    Ok(())
+}
+
+#[test]
+fn image_check_without_a_program_is_a_usage_error() -> Test {
+    let root = repo("image-no-program", &[("out/SHA256SUMS", "")])?;
+    let (status, text) = xtask(&root, &["image-check", "id", "out"])?;
+    assert_eq!(status, Some(2), "{text}");
+    assert!(text.starts_with("usage:"), "{text}");
+    Ok(())
+}

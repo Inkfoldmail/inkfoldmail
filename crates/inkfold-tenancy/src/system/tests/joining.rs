@@ -930,6 +930,143 @@ fn the_install_is_written_once() {
     assert_eq!(count(&init.0, "install WHERE access_mode='public'"), 1);
 }
 
+#[test]
+fn reading_the_install_after_reopen_preserves_its_metadata_and_files() {
+    for (access_mode, name, created) in [
+        (AccessMode::Tailnet, "a".to_owned(), i64::MIN),
+        (AccessMode::Public, "é".repeat(32), i64::MAX),
+    ] {
+        let dir = Dir::new();
+        drop(Founding::create(&dir.file(), NOW).unwrap());
+        let init = Founding::open(&dir.file()).unwrap();
+        let before = contents(&dir);
+        assert!(matches!(init.read_install(), Ok(None)));
+        assert!(
+            contents(&dir) == before,
+            "reading an empty install changed a file"
+        );
+
+        let expected = Install {
+            id: *b"install-id-12345",
+            identity_pub: *b"0123456789abcdefghijklmnopqrstuv",
+            access_mode,
+            name,
+            created,
+        };
+        assert_eq!(init.write_install(&expected), Ok(Ok(())));
+        drop(init);
+
+        let init = Founding::open(&dir.file()).unwrap();
+        let before_rows = all(&init.0);
+        let before_files = contents(&dir);
+        let stored = init.read_install().unwrap().unwrap();
+        assert!(
+            stored == expected,
+            "the install metadata changed after reopen"
+        );
+        assert!(
+            contents(&dir) == before_files,
+            "reading the install changed a file"
+        );
+        assert!(
+            all(&init.0) == before_rows,
+            "reading the install changed a row"
+        );
+        refused(&init.0, &Ok(Ok(())), || init.write_install(&stored));
+        let new_time = Install {
+            created: NOW,
+            ..stored
+        };
+        refused(&init.0, &Ok(Err(InstallRefusal::Another)), || {
+            init.write_install(&new_time)
+        });
+    }
+}
+
+#[test]
+fn reading_the_install_refuses_each_malformed_field() {
+    for (column, value) in [
+        ("id", "NULL"),
+        ("id", "zeroblob(15)"),
+        ("id", "'0123456789abcdef'"),
+        ("name", "x'61'"),
+        ("name", "''"),
+        ("name", "printf('%065d', 0)"),
+        ("name", "char(97, 133)"),
+        ("name", "CAST(x'61ff' AS TEXT)"),
+        ("identity_pub", "zeroblob(33)"),
+        ("identity_pub", "printf('%032d', 0)"),
+        ("access_mode", "'other'"),
+        ("access_mode", "x'7461696c6e6574'"),
+        ("created", "5.5"),
+        ("created", "'unknown'"),
+    ] {
+        let dir = Dir::new();
+        let init = Founding::create(&dir.file(), NOW).unwrap();
+        assert_eq!(init.write_install(&install()), Ok(Ok(())));
+        run(
+            &init.0,
+            &format!(
+                "PRAGMA ignore_check_constraints=ON; UPDATE main.install SET {column}={value}"
+            ),
+        );
+        drop(init);
+
+        let init = Founding::open(&dir.file()).unwrap();
+        let before = contents(&dir);
+        assert_eq!(
+            init.read_install().err(),
+            Some(SystemError::DamagedRow),
+            "{column}"
+        );
+        assert!(
+            contents(&dir) == before,
+            "reading a malformed install changed a file"
+        );
+    }
+}
+
+#[test]
+fn reading_the_install_refuses_two_valid_rows() {
+    let dir = Dir::new();
+    let init = Founding::create(&dir.file(), NOW).unwrap();
+    assert_eq!(init.write_install(&install()), Ok(Ok(())));
+    run(
+        &init.0,
+        "INSERT INTO main.install VALUES(zeroblob(16),'other',zeroblob(32),'public',5)",
+    );
+    drop(init);
+
+    let init = Founding::open(&dir.file()).unwrap();
+    let before = contents(&dir);
+    assert_eq!(init.read_install().err(), Some(SystemError::DamagedRow));
+    assert!(
+        contents(&dir) == before,
+        "reading two install rows changed a file"
+    );
+}
+
+#[test]
+fn reading_the_install_reports_a_redacted_database_error() {
+    let dir = Dir::new();
+    let init = Founding::create(&dir.file(), NOW).unwrap();
+    run(&init.0, "DROP TABLE main.install");
+    drop(init);
+
+    let init = Founding::open(&dir.file()).unwrap();
+    let before = contents(&dir);
+    let error = init.read_install().err().unwrap();
+    assert_eq!(
+        error,
+        SystemError::Database(crate::Error::Sqlite { code: 1 })
+    );
+    assert_eq!(error.to_string(), "SQLite failed with code 1");
+    assert!(
+        contents(&dir) == before,
+        "the database read failure changed a file"
+    );
+}
+
 /// SCR-070, test 8.
 #[test]
 fn a_first_owner_who_was_never_activated_is_replaced() {

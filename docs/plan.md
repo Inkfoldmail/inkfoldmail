@@ -22,9 +22,10 @@ four merged pull requests that belong to no card. The task graph will be
 card's own branch and arrives here when that card merges.
 
 Finish server development first. The vault client listener (T20d3) merged in train 25.
-Complete and verify the remaining server cards, including the SMTP listener (T12c5b1) and
-confined Directory intake (T15n), before starting client development. Develop the client
-against the server, then run local end-to-end tests with both in a test install.
+Complete the remaining server cards, including the SMTP listener (T12c5b1) and confined
+Directory intake (T15n). Merge all server delivery pull requests and pass the full local
+server end-to-end suite before starting work in the separate client repository. After
+developing the client, run the full local end-to-end suite with both in a test install.
 
 [Train 25 (#431)](https://github.com/Inkfoldmail/inkfoldmail/pull/431) merged as `b1e6bce4`
 with #413, #417, #419, #422, #424, #425 and #427.
@@ -401,7 +402,8 @@ with #413, #417, #419, #422, #424, #425 and #427.
 - **250-account vault startup and idle CPU (T20d3c).** The optimized `test-install` fixture
   on hosted Linux reached `serving` after 82.186 ms on x86-64 and 142.853 ms on arm64.
   Over 15 seconds it used 0.600% and 0.267% of one logical CPU, respectively.
-  [Pull request #434](https://github.com/Inkfoldmail/inkfoldmail/pull/434)
+  Resident memory over the window was 13,488 to 13,484 KiB on x86-64 and 13,600 to 13,588 KiB
+  on arm64. [Hosted Linux run](https://github.com/Inkfoldmail/inkfoldmail/actions/runs/53158380358)
 
 ## Owed measurements
 

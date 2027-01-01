@@ -161,8 +161,12 @@ fn the_bytes_on_the_socket_are_the_bytes_on_the_link() {
         &[&key[..], &[0xf0, 0xa2, 4, 1]].concat(),
     );
     let send = example([0, 0, 0, 0x23, 0x03], &[1, 1]);
-    let first = [&[0, 1, 0, 4, 0x89, 0x80, 0x80, 4][..], &[0x5a; PIECE]].concat();
-    let second = [&[0, 0, 0x11, 0x73, 0x89, 0xf0, 0x22][..], &[0x5b; 4_464]].concat();
+    let first = [&[0, 1, 0, 4, 0x89, 0x80, 0x80, 4][..], &vec![0x5a; PIECE]].concat();
+    let second = [
+        &[0, 0, 0x11, 0x73, 0x89, 0xf0, 0x22][..],
+        &vec![0x5b; 4_464],
+    ]
+    .concat();
     let accepted = example([0, 0, 0, 0x24, 0x03], &[4, 0xad, 2]);
     let delivered = example([0, 0, 0, 0x23, 0x03], &[5, 0]);
     let out_done = example([0, 0, 0, 0x21, 0x8b], &[]);
@@ -241,9 +245,9 @@ fn a_caller_that_takes_nothing_loses_its_socket_after_60_s_and_the_link_lives() 
         vault
             .say(&[submit(1), piece(1), ack(1), pong[..3].to_vec()].concat())
             .await;
-        sleep(seconds(60) - Duration::from_millis(1)).await;
+        sleep(Duration::from_millis(59_999)).await;
         assert!(caller.stands());
-        assert!(vault.port.delivered().is_empty());
+        assert_eq!(vault.port.delivered(), [] as [u8; 0]);
         sleep(TICK).await;
         assert_eq!(caller.why().await, Why::TookNothing);
         assert_eq!(vault.port.delivered(), [1]);
@@ -263,7 +267,7 @@ fn a_caller_that_takes_one_byte_every_59_s_loses_its_socket_60_s_after_the_hand_
         vault.say(&submit(1)).await;
         sleep(seconds(59)).await;
         caller.stream.read_u8().await.unwrap();
-        sleep(seconds(1) - Duration::from_millis(1)).await;
+        sleep(Duration::from_millis(999)).await;
         assert!(caller.stands());
         sleep(TICK).await;
         assert!(!caller.stands(), "the wait started again");
@@ -299,13 +303,16 @@ fn the_link_reads_nothing_while_a_frame_is_held() {
         let pipe = vault.port.pipe.clone();
         vault.record().await;
         let mut caller = Caller::said(&pipe, &mut vault, 10).await;
-        vault.say(&done(1)).await;
+        // With the start of a frame behind it, whose time must not run while the link waits.
+        let pong = pong();
+        vault.say(&[done(1), pong[..3].to_vec()].concat()).await;
         sleep(TICK).await;
         // Said once the frame is held, so that only an open read arm would take them.
+        vault.say(&pong[3..]).await;
         vault.say(&ack(1)).await;
         vault.say(&done(2)).await;
         sleep(seconds(30)).await;
-        assert!(vault.port.delivered().is_empty());
+        assert_eq!(vault.port.delivered(), [] as [u8; 0]);
         assert_eq!(vault.port.outgoing(), [done(1)]);
         hears(&mut caller.stream, &done(1)).await;
         hears(&mut caller.stream, &done(2)).await;
@@ -672,7 +679,7 @@ fn a_frame_of_edge_out_has_60_s_from_its_first_byte() {
         sleep(seconds(100)).await;
         vault.say(&pong()).await;
         caller.say(&store()[..1]).await;
-        sleep(seconds(60) - Duration::from_millis(1)).await;
+        sleep(Duration::from_millis(59_999)).await;
         assert!(caller.stands());
         sleep(TICK).await;
         assert_eq!(caller.why().await, Why::Fault);

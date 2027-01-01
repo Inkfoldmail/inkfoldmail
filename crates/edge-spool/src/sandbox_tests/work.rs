@@ -7,9 +7,9 @@ use std::sync::{Arc, Barrier, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use inkfold_evp::{
-    Ack, Budget, Deliver, EdgeSig, EdgeToVault, HANDSHAKE, LARGEST_FRAME, LARGEST_PIECE,
-    LARGEST_RECORD, PROTO, Piece, Record, SessionToSpool, SpoolToStaging, Stage, Staged,
-    StagingToSpool, Uuid, VaultToEdge, Welcome,
+    Ack, Budget, Deliver, EdgeSig, EdgeToVault, FRAME, HANDSHAKE, LARGEST_FRAME, LARGEST_PIECE,
+    LARGEST_RECORD, OutDone, OutStore, PROTO, Piece, Record, SessionToSpool, SpoolToStaging, Stage,
+    Staged, StagingToSpool, Uuid, VaultToEdge, Welcome,
 };
 use inkfold_spool::Spool;
 use tokio::select;
@@ -23,6 +23,7 @@ use crate::keys::tests::{
 };
 use crate::link::Link;
 use crate::link::tests::fakes::REAL;
+use crate::out::{self, Pipe};
 use crate::port::{OFFERED, SpoolPort};
 use crate::routes::tests::{INSTALL, container, says, signer};
 use crate::routes::{HOST, Routes};
@@ -146,6 +147,75 @@ pub fn keys(place: &Place) {
     let out = fs::rename(place.keys().join(ANN.name()), place.routes().join("out"));
     let out = out.err().and_then(|error| error.raw_os_error());
     println!("\nresult: {:?} {out:?}", notices.lock().unwrap());
+}
+
+/// The pipe of `edge-out` (card T15i) on a link that is up, with the parent test as `edge-out`.
+pub fn pipe(place: &Place) {
+    let directory = place.0.join("o");
+    let (uid, gid) = place.ids();
+    let view = View {
+        spool: &place.spool(),
+        routes: &place.routes(),
+        keys: &place.keys(),
+        socket: &place.socket(),
+        keyd: None,
+        out: Some(&directory),
+        vault_port: port(),
+    };
+    confine_as_it_is(&view).unwrap();
+    inkfold_obs::log_to_stderr("edge-spool").unwrap();
+    let listener = socket::bind(&directory, uid, gid).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut runtime = tokio::runtime::Builder::new_current_thread();
+    let runtime = runtime.enable_all().build().unwrap();
+    runtime.block_on(async {
+        let listener = tokio::net::UnixListener::from_std(listener).unwrap();
+        let pipe = Pipe::default();
+        pipe.link(true);
+        tokio::spawn(out::serve(listener, pipe.clone(), uid, FRAME));
+        drop(pipe.next().await);
+        pipe.frame(&VaultToEdge::OutDone(done())).unwrap();
+        std::future::pending::<()>().await;
+    });
+}
+
+fn done() -> OutDone {
+    OutDone {
+        submission_id: [1; 16],
+        account: Uuid([2; 16]),
+    }
+}
+
+#[test]
+fn the_pipe_of_edge_out_works_in_the_sandbox() {
+    let place = Place::new();
+    let directory = place.0.join("o");
+    fs::create_dir(&directory).unwrap();
+    fs::set_permissions(&directory, Permissions::from_mode(0o710)).unwrap();
+    let mut service = place.start(&mut place.program("the pipe"));
+    let socket = directory.join("socket");
+    let mut stream = None;
+    until("the listener", || {
+        service.still_runs();
+        stream = UnixStream::connect(&socket).ok();
+        stream.is_some()
+    });
+    let mut stream = stream.unwrap();
+    stream.set_read_timeout(Some(GUARD)).unwrap();
+    let mut store = Vec::new();
+    EdgeToVault::OutStore(OutStore {
+        store: [3; 16],
+        accepted: 4,
+    })
+    .write(&mut store)
+    .unwrap();
+    stream.write_all(&store).unwrap();
+    let mut expected = Vec::new();
+    VaultToEdge::OutDone(done()).write(&mut expected).unwrap();
+    let mut heard = vec![0; expected.len()];
+    stream.read_exact(&mut heard).unwrap();
+    assert!(heard == expected, "{}", service.log());
+    service.still_runs();
 }
 
 /// The check of a Directory and the replacement of its file (card T15k), with the real clock and disk.

@@ -207,6 +207,10 @@ impl Link {
         Ended { why, not_in_flight }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one select, whose arms share these locals"
+    )]
     async fn run<P: Port>(
         &mut self,
         stream: impl Stream,

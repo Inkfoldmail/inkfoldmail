@@ -129,6 +129,10 @@ pub fn finish(end: End) -> ! {
 }
 
 /// [`run`] with the store and the times, which the tests choose.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "all that `run` takes, and two for the tests"
+)]
 fn run_with<S: Store>(
     settings: Settings,
     registry: &Registry,
@@ -153,7 +157,7 @@ fn run_with<S: Store>(
     let port = SpoolPort::new(spool, stop.clone(), Arc::clone(&calls), log_port);
     let port = Arc::new(port.with_keys(Arc::clone(&keys)));
     // Behind the lock of the spool, as the first socket is.
-    let out = match out.map(|out| bound(out)).transpose() {
+    let out = match out.map(bound).transpose() {
         Ok(out) => out,
         Err(error) => return end(Err(error)),
     };

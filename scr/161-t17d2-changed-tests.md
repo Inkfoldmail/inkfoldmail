@@ -6,7 +6,7 @@
 - Spec sections changed: none
 - Protected parts touched: none
 - Human review needed: none for this request
-- Sources: card T17d2 ([T15](../plan/tasks/T15.md)); the diff of `crates/vault-core/src/start/tests.rs`, `crates/vault-core/src/start/tests/with_keys/link.rs`, `crates/vault-core/src/http/tls/tests.rs` and `crates/vault-core/tests/main.rs` against the card's base
+- Sources: card T17d2 ([T15](../plan/tasks/T15.md)); the diff of `crates/vault-core/src/start/tests.rs`, `crates/vault-core/src/start/tests/with_keys/link.rs`, `crates/vault-core/src/http/tls/tests.rs` `crates/vault-core/tests/main.rs` and `crates/inkfold-testkit/tests/install.rs` against the card's base
 
 ## What is asked
 
@@ -19,6 +19,7 @@ Deliverable 1 of card T17d2 gives step 6 a second item, the seed of the Director
 | `crates/vault-core/src/start/tests/with_keys/link.rs` | `each_deadline_of_the_link_is_that_of_inkfold_evp`, and the fake edge that every test of the link uses | unchanged |
 | `crates/vault-core/src/http/tls/tests.rs` | `an_input_that_cannot_be_read_to_its_end_gives_no_key` | unchanged |
 | `crates/vault-core/tests/main.rs` | the tests that start the program with a configuration or with keys | unchanged |
+| `crates/inkfold-testkit/tests/install.rs` | `start_vault`, the helper of the tests that start the real `vault-core` (card T31a2); the change is granted by the CTO | unchanged |
 
 Nothing else is allowed by this request. No test is removed, renamed, moved or skipped.
 
@@ -38,6 +39,7 @@ Nothing else is allowed by this request. No test is removed, renamed, moved or s
 | `an_input_that_cannot_be_read_to_its_end_gives_no_key` | `unlock` takes the input and the link | It also takes a directory key of zeroes. The expected refusal is unchanged |
 | the tests of `tests/main.rs` | Two configurations with `[link]` alone, signed by a disposable owner key; one item on standard input | The configurations have `[vault]` too, so they are signed anew by another disposable owner key, whose seed is published in the file; two items. No assert changed |
 | `a_program_without_the_feature_refuses_at_step_6` of `tests/main.rs`, joined with pull request 370 | Its two starts, the one that refuses at `/data/auth` and the one after it, have the link's key on standard input | Both have the link's key and the seed, as every start of that file. This build reads neither, and `/data/auth` is refused at step 4, before the input. No assert changed |
+| `start_vault` of `inkfold-testkit/tests/install.rs` | The real `vault-core` gets one item on standard input, the link's key | It gets two: the link's key, then the 32-byte seed of the install's Directory key. No assert changed |
 
 ## Open questions
 

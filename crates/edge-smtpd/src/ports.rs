@@ -60,8 +60,10 @@ pub trait Messages: Send {
 }
 
 pub trait Message: Send {
-    /// The next bytes, never empty. The client is not read until this returns.
-    fn piece(&mut self, bytes: &[u8]) -> impl Future<Output = ()> + Send;
+    /// The next bytes, never empty. The client is not read until this returns. `Some`: the message will not be
+    /// stored, and no more of it is taken. By `DATA` the reply comes at its end, by `BDAT` when this chunk ends
+    /// (SCR-107, R4).
+    fn piece(&mut self, bytes: &[u8]) -> impl Future<Output = Option<Outcome>> + Send;
 
     /// The message is complete. `Stored` means that it is safe on disk (B5.3): `250` is sent after it.
     fn end(self) -> impl Future<Output = Outcome> + Send;
@@ -74,6 +76,12 @@ pub enum Outcome {
     NoKey,
     /// The caps on sealed size, or a full spool.
     NoRoom,
+    /// A broken limit, or no readable structure: `554 5.6.0` (SCR-107, R8).
+    Refused,
+    /// A blocked attachment, or a score of 15 or more: `550 5.7.1`.
+    Policy,
+    /// Ours: `451 4.3.0`.
+    Failed,
 }
 
 pub trait Upgrade: Send {

@@ -164,17 +164,40 @@ struct Session<'a, R, M: Messages, U> {
 struct Incoming {
     /// The reply to give at the end, if the bytes are only read to be dropped.
     refusal: Option<Reply>,
+    /// The reply to give because the store took no more of it, in this `DATA` or this chunk (SCR-107, R4).
+    failed: Option<Reply>,
     /// The bytes so far, as they were on the wire.
     read: usize,
     handed_on: usize,
 }
 
 impl Incoming {
+    fn new(refusal: Option<Reply>) -> Self {
+        Self {
+            refusal,
+            failed: None,
+            read: 0,
+            handed_on: 0,
+        }
+    }
+
     /// The bytes that were not handed on.
     // In `DATA`, the stuffed dots and the last line count.
     fn kept_back(&self) -> usize {
         // Less than nothing if the chunk before ended in the CR of a CRLF.
         self.read.saturating_sub(self.handed_on)
+    }
+}
+
+/// The reply to a message that is not stored; `None` for `Stored`.
+fn refusal(outcome: Outcome) -> Option<Reply> {
+    match outcome {
+        Outcome::Stored => None,
+        Outcome::NoKey => Some(reply::NO_KEY),
+        Outcome::NoRoom => Some(reply::NO_ROOM),
+        Outcome::Refused => Some(reply::REFUSED_CONTENT),
+        Outcome::Policy => Some(reply::REFUSED_BY_POLICY),
+        Outcome::Failed => Some(reply::FAILED),
     }
 }
 
@@ -316,10 +339,20 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
         match event {
             Event::Command(command) => return self.command(&command).await,
             Event::Message(bytes) => {
-                if let (Some(message), Some(incoming)) = (&mut self.message, &mut self.incoming) {
-                    message.piece(bytes).await;
-                    self.no_byte &= bytes.is_empty();
-                    incoming.handed_on += bytes.len();
+                if let Some(incoming) = &mut self.incoming {
+                    if let Some(message) = &mut self.message {
+                        let ended = message.piece(bytes).await;
+                        self.no_byte &= bytes.is_empty();
+                        incoming.handed_on += bytes.len();
+                        if let Some(outcome) = ended {
+                            // `Stored` is no answer to a piece: never `250` for a message that did not end.
+                            incoming.failed = Some(refusal(outcome).unwrap_or(reply::FAILED));
+                            self.message = None;
+                        }
+                    } else if incoming.failed.is_some() {
+                        // Dropped, and counted as the bytes before them (R8).
+                        incoming.handed_on += bytes.len();
+                    }
                 }
             }
             Event::OverBudget => {
@@ -333,8 +366,8 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                 self.say(reply);
             }
             Event::EndOfChunk { last } => {
-                let refused =
-                    matches!(&self.incoming, Some(incoming) if incoming.refusal.is_some());
+                let refused = matches!(&self.incoming, Some(incoming)
+                    if incoming.refusal.is_some() || incoming.failed.is_some());
                 let reply = if last || refused {
                     self.end_of_message().await?
                 } else {
@@ -360,23 +393,27 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             self.dropped += incoming.kept_back();
             return Ok(refusal);
         }
+        if let Some(failed) = incoming.failed {
+            return self.refused_at_end(failed, incoming.handed_on);
+        }
         let Some(message) = self.message.take() else {
             return Err(defect);
         };
         // SCR-107, R8: dropped without `end`. Nothing was handed on, so nothing counts as dropped.
         if self.no_byte {
+            info!("message not stored", reason = "empty", ms = 0_u8);
             return Ok(reply::EMPTY_MESSAGE);
         }
-        let refusal = match message.end().await {
-            Outcome::Stored => {
-                self.record.stored += 1;
-                return Ok(reply::STORED);
-            }
-            Outcome::NoKey => reply::NO_KEY,
-            Outcome::NoRoom => reply::NO_ROOM,
+        let Some(refused) = refusal(message.end().await) else {
+            self.record.stored += 1;
+            return Ok(reply::STORED);
         };
-        // What was handed on has been dropped after all (rule 7).
-        self.dropped += incoming.handed_on;
+        self.refused_at_end(refused, incoming.handed_on)
+    }
+
+    /// What was handed on has been dropped after all (rule 7).
+    fn refused_at_end(&mut self, refusal: Reply, handed_on: usize) -> Result<Reply, Stop> {
+        self.dropped += handed_on;
         if self.dropped > MESSAGE_BYTES {
             return Err(Stop(End::TooMuchDropped, Some(reply::TOO_MUCH_DROPPED)));
         }
@@ -397,11 +434,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     }
                     // Its bytes come all the same, and the reply after them.
                     Command::Bdat { .. } => {
-                        self.incoming = Some(Incoming {
-                            refusal: Some(reply::OUT_OF_ORDER),
-                            read: 0,
-                            handed_on: 0,
-                        });
+                        self.incoming = Some(Incoming::new(Some(reply::OUT_OF_ORDER)));
                     }
                     _ => self.say(reply::OUT_OF_ORDER),
                 }
@@ -462,11 +495,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Command::Data => {
                 self.state = next;
                 self.begin().await;
-                self.incoming = Some(Incoming {
-                    refusal: None,
-                    read: 0,
-                    handed_on: 0,
-                });
+                self.incoming = Some(Incoming::new(None));
                 return Ok(Step::Data);
             }
             Command::Bdat { .. } => {
@@ -474,11 +503,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     self.begin().await;
                 }
                 self.state = next;
-                self.incoming = Some(Incoming {
-                    refusal: None,
-                    read: 0,
-                    handed_on: 0,
-                });
+                self.incoming = Some(Incoming::new(None));
             }
         }
         Ok(Step::Next)

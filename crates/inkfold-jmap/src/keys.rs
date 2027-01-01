@@ -164,6 +164,8 @@ fn key_bytes_or_null<const MIN: usize, const MAX: usize>(
 
 #[cfg(test)]
 mod tests {
+    mod key_get;
+
     use super::*;
 
     /// A limit without a form on the wire cannot be stored by the test vault, so the conversions are asked here.

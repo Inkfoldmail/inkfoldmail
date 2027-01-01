@@ -227,7 +227,8 @@ card's own branch and arrives here when that card merges.
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
 | [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | merged (416, in train 23) |
 | [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | in review, waiting for T15i. T24c1 is merged ([status](../plan/status/T24c2.md)); in train 25, checks pending |
-| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal and the B3 report wording; T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md); not on the first-delivery path |
+| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | seal decision still owed; B3 accepted in SCR-194 (T24d1 for fixtures); T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md); not on the first-delivery path |
+| [T24d1](../plan/tasks/T24.md#t24d1-the-ascii-report-writer) | pure ASCII delay and terminal report writer | `620-t24d-report` | none | released for fixture-only use under SCR-194; product caller comes with B1/T24f2b |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | `570-t24f2a` | 418 | merged (418, in train 23) |

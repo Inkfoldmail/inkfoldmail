@@ -1,6 +1,6 @@
 # SCR-194 — The content of a delay notice and bounce
 
-- Status: proposed, pending CTO and independent review
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01, after independent review
 - Date: 2027-01-01
 - Spec section affected: B5.4, including the explicit exception for terminal uncertainty in §1
 - Protected parts and invariants changed: none proposed. The report is an RFC message body. No inkfold wire, journal, queue, or envelope format change is requested.
@@ -10,7 +10,7 @@
 
 The report has constant English wording and includes no original headers or body, raw SMTP diagnostics, or remote host names. RFC 6522 §3 permits two parts and recommends returning content by default when no explicit return preference was supplied. B3 omits that content for confidentiality and bounded size. The journal's three-digit SMTP reply is distinct from the enhanced status. Use RFC 3463 values and omit optional `Diagnostic-Code`, since the current model lacks enough information for accurate attribution.
 
-**Proposed amendment to B5.4.** If any recipient in a reserved terminal report has an uncertain delivery outcome, send the original sender one plain-text notice with the outcome of every selected recipient in order. This replaces the DSN for the entire reserved report, including mixed reports containing definite failures or expiry. The notice contains no machine-readable DSN part or fields for any row. A terminal uncertain recipient is shown as unknown and never as failed. Use the existing bounce reservation, null reverse path and spool-before-settlement order. Other terminal reports and delay reports use the DSN format as before.
+**Amendment to B5.4.** If any recipient in a reserved terminal report has an uncertain delivery outcome, send the original sender one plain-text notice with the outcome of every selected recipient in order. This replaces the DSN for the entire reserved report, including mixed reports containing definite failures or expiry. The notice contains no machine-readable DSN part or fields for any row. A terminal uncertain recipient is shown as unknown and never as failed. Use the existing bounce reservation, null reverse path and spool-before-settlement order. Other terminal reports and delay reports use the DSN format as before.
 
 RFC 3464 §2.3 requires a per-recipient block for each recipient for whom a DSN is issued. This exception issues no DSN for any recipient in that report. A machine-only DSN consumer receives no failure record even for the definite rows in a mixed report. The sender reads all outcomes in one notice. RFC 3464 §2.3.3 has no terminal `unknown` action. `failed` with an extension can still be treated as definitive failure by generic clients, and `delayed` would promise another attempt. A mixed multipart report with only definite machine rows is another possible reading of the format. It creates different recipient sets for machine and human consumers and can hide terminal uncertainty from automated handling. Using plain text for the whole report makes the exception explicit and avoids a second report or a change to the reserved recipient set.
 

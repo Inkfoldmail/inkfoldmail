@@ -30,6 +30,7 @@ fn a_good_request_gives_its_caller() {
     );
     let once = [(FindAccess, Some(NOW + 5)), (Asked::Device, None)];
     assert_eq!(vault.log_with_times(), [once, once].concat());
+    assert_eq!(caller.key(), key_of(PHONE).verifying_key().to_bytes());
 
     // The text that `door::Caller` takes is never empty and never `install`.
     let text = String::from_utf8(inkfold_wire::write(&caller.account()).unwrap()).unwrap();
@@ -295,9 +296,12 @@ fn a_logout_ends_every_token_with_the_time_of_the_second_step() {
     vault.log();
     let _done = good(run(vault.gate.log_out(caller)));
     assert_eq!(vault.log_with_times(), [(LogOut, Some(NOW + 9))]);
-    assert!(vault.stored().iter().all(Vec::is_empty));
-    let gone = Some((Refusal::InvalidToken, false));
-    assert_eq!(refusal(vault.refresh(&first.refresh_token, NOW + 20)), gone);
+    // Only the *spent* one stays, and it is a late copy for 120 s.
+    let [newest_one, replaced, spent, access] = vault.stored();
+    assert!(newest_one.is_empty() && replaced.is_empty() && access.is_empty());
+    assert_eq!(spent, [sha256(first.refresh_token.as_bytes())]);
+    let late = Some((Refusal::InvalidToken, true));
+    assert_eq!(refusal(vault.refresh(&first.refresh_token, NOW + 20)), late);
 
     // Two at once: the token has ended by then.
     let pair = vault.state().log_in(PHONE, NOW + 20);

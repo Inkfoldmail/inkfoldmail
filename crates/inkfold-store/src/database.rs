@@ -35,7 +35,7 @@ mod upload;
 
 pub use create::Created;
 pub use email::{Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, Listed, Thread};
-pub use insert::{Delivery, Inserted, Role};
+pub use insert::{Delivery, Inserted, LARGEST_PKESK_AND_ENVELOPE, Role};
 pub use keys::{Device, FirstKeys, Joined, Keys, KeysNow, KeysPatch, NewDevice};
 pub use label::AliasLabel;
 pub use limit::LimitSet;

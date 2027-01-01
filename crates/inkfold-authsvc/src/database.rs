@@ -375,7 +375,7 @@ impl AuthDb {
         self.with_access(hash, now, Tokens::use_access)
     }
 
-    /// Ends every token of the device that has this access token.
+    /// Ends every live token of the device that has this access token. The *spent* ones stay (SCR-091).
     ///
     /// # Errors
     /// [`Error::Time`], or a failure of the database.

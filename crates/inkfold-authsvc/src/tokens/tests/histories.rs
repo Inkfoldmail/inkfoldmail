@@ -23,6 +23,8 @@ proptest! {
         store.rules.max_access = max_access;
         let mut made: Vec<Made> = Vec::new();
         let mut login = 0;
+        // How many pairs the last logout ended.
+        let mut ended = 0;
         for (event, back) in events {
             // Mostly one of the last pairs.
             let at = made.len().checked_sub(back + 1);
@@ -60,7 +62,7 @@ proptest! {
                 }
                 (6, Some((_, access))) => {
                     if back == 0 && store.logout(&access) {
-                        login += 1;
+                        ended = made.len();
                     }
                     None
                 }
@@ -78,10 +80,14 @@ proptest! {
             }
 
             let mut live = 0;
-            for old in &made {
+            for (index, old) in made.iter().enumerate() {
                 let judgment = store.judge(&old.pair.refresh_token);
                 let access = store.origin(&old.pair.access_token);
                 live += usize::from(judgment == Judgment::Live);
+                if index < ended {
+                    prop_assert_ne!(judgment, Judgment::Live);
+                    prop_assert_eq!(access, None);
+                }
                 if old.login != login || store.now >= old.at + 30 * DAY {
                     prop_assert_eq!(judgment, Judgment::Unknown);
                 }

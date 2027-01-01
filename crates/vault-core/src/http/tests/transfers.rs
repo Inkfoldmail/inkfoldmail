@@ -2,6 +2,7 @@
 //! route outside the API.
 
 use std::io::{self, Read};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::io::{DuplexStream, duplex};
@@ -676,9 +677,10 @@ struct Pipes(UnboundedReceiver<DuplexStream>);
 impl Listener for Pipes {
     type Stream = DuplexStream;
 
-    async fn accept(&mut self) -> io::Result<DuplexStream> {
+    async fn accept(&mut self) -> io::Result<(DuplexStream, SocketAddr)> {
         match self.0.recv().await {
-            Some(stream) => Ok(stream),
+            // Nobody here is counted by an address.
+            Some(stream) => Ok((stream, SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))),
             None => std::future::pending().await,
         }
     }

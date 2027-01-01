@@ -478,6 +478,8 @@ fn nonces_and_used_ids_are_those_of_the_account() {
         jti: login.jti,
         ..door.proof(&key("recovery"), "/recovery/wrap")
     };
+    // The caches are apart (SCR-091): the id of the device's proof is new to a joiner, once.
+    let _step = good(door.first::<Recovery>(&same_id));
     assert_eq!(refusal(door.first::<Recovery>(&same_id)), BAD);
 
     let strange_nonce = Proof {
@@ -865,7 +867,7 @@ proptest! {
             let proofs = vault.gate.proofs.account(ALICE);
             let stored = Standing::Registered(own);
             let checked = proofs
-                .check_without_token(&proof, &mut { WITHOUT_TOKEN }, stored, &request, NOW);
+                .check_without_token(None, &proof, &mut { WITHOUT_TOKEN }, stored, &request, NOW);
             // The url is another one, so a good proof gets that far.
             let refused = checked.err();
             if matches!(refused, Some(dpop::Error::Refused(
@@ -875,4 +877,47 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn inv_4_callers_without_a_device_have_one_cache_apart() {
+    let mut door = Door::new();
+    let settings = Settings {
+        max_entries: 1,
+        limits: dpop::Limits::new(60, 60, 64).unwrap(),
+        nonce_seconds: 300,
+    };
+    door.vault.gate = Gate::new(door.vault.store.clone(), door.vault.store.clone(), settings);
+    let full = Some((Refusal::FreshNonce, true));
+    let link = door.proof(&key("link"), "/link/collect");
+    let _link = good(door.first::<Link>(&link));
+    // The id of one joining key is used for the other: they share the cache.
+    let same_id = Proof {
+        jti: link.jti.clone(),
+        ..door.proof(&key("invite"), "/enrol/account")
+    };
+    assert_eq!(refusal(door.first::<Invite>(&same_id)), BAD);
+    for (signer, path) in [("recovery", "/recovery/wrap"), ("invite", "/enrol/account")] {
+        let proof = door.proof(&key(signer), path);
+        let refused = match signer {
+            "recovery" => refusal(door.first::<Recovery>(&proof)),
+            _ => refusal(door.first::<Invite>(&proof)),
+        };
+        assert_eq!(refused, full, "{signer}");
+    }
+    // A registered device passes, and its own full cache does not stop a joiner.
+    let pair = door.vault.state().log_in(PHONE, NOW);
+    good(door.vault.refresh(&pair.refresh_token, NOW));
+    assert_eq!(refusal(door.vault.refresh(&pair.refresh_token, NOW)), full);
+    door.vault.gate.forget_device(PHONE);
+    // The drop of a device leaves the joiners' cache as full as it was.
+    let recovery = door.proof(&key("recovery"), "/recovery/wrap");
+    assert_eq!(refusal(door.first::<Recovery>(&recovery)), full);
+
+    let mut door = Door::new();
+    door.vault.gate = Gate::new(door.vault.store.clone(), door.vault.store.clone(), settings);
+    let pair = door.vault.state().log_in(PHONE, NOW);
+    good(door.vault.refresh(&pair.refresh_token, NOW));
+    assert_eq!(refusal(door.vault.refresh(&pair.refresh_token, NOW)), full);
+    let _joiner = good(door.whole::<Link>(&door.proof(&key("link"), "/link/collect")));
 }

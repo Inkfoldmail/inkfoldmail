@@ -5,6 +5,9 @@
 /// The seed of the link's key. It is text, so that it is found if any output has it.
 pub const SEED: &[u8; 32] = b"T20d1a-planted-marker-link-key!!";
 
+/// The seed of the key of the Directory.
+pub const DIRECTORY_SEED: &[u8; 32] = b"T17d2-planted-marker-dir-key!!!!";
+
 /// The public half of that key, in hex.
 const PUBLIC: &str = "a186b06137782fa3d7561e192859cb3a09f6331d2bff92c24d158651a8a9cc81";
 /// A certificate of the link up to the public key, and after it up to the 64 bytes `00` in the place of a signature.

@@ -99,6 +99,52 @@ pub fn open(method: &Method, target: &Uri) -> Option<Result<Open, Refusal>> {
     })
 }
 
+/// The paths of an enrolment (card T37e2): the three calls without a device, and the two files.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Enrol {
+    Call(EnrolCall),
+    Page,
+    Install,
+}
+
+/// A call of an enrolment. Its path fixes the kind of key that may sign it (SCR-070, decision 5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EnrolCall {
+    PasswordStart,
+    Account,
+    Activate,
+}
+
+/// Rows 3 and 4 for them: `None` if the target is none of the five.
+pub fn enrol(method: &Method, target: &Uri) -> Option<Result<Enrol, Refusal>> {
+    if target.scheme().is_some() || target.authority().is_some() {
+        return None;
+    }
+    let found = match target.path() {
+        "/enrol/password/start" => Enrol::Call(EnrolCall::PasswordStart),
+        "/enrol/account" => Enrol::Call(EnrolCall::Account),
+        "/enrol/activate" => Enrol::Call(EnrolCall::Activate),
+        "/.well-known/inkfoldmail/enrol" => Enrol::Page,
+        "/.well-known/inkfoldmail/install" => Enrol::Install,
+        _ => return None,
+    };
+    let takes = match found {
+        Enrol::Call(_) => Method::POST,
+        Enrol::Page | Enrol::Install => Method::GET,
+    };
+    Some(if *method != takes {
+        Err(Refusal::WrongMethod(if takes == Method::GET {
+            "GET"
+        } else {
+            "POST"
+        }))
+    } else if target.query().is_some() {
+        Err(Refusal::NotRequest)
+    } else {
+        Ok(found)
+    })
+}
+
 /// Compares the path as received, before any decoding: decoded, `/` and `%2F` look alike.
 fn find(path: &str) -> Option<Route> {
     Some(match path {

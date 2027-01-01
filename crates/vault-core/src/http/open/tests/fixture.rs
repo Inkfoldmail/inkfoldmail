@@ -24,7 +24,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::callers::Callers;
+use crate::callers::{Callers, Enrolling};
+use crate::enrol::NoEdge;
 use crate::http::api::{Api, Logins as LoginNames, Methods, NoLogin};
 use crate::http::serve::{Limits, Settings as ServerSettings, listen};
 use crate::logins::fake::{Fake, Reply as Says, answers, frame};
@@ -436,7 +437,20 @@ impl Vault {
         let read = Arc::clone(&clock);
         let read = move || read.load(Ordering::SeqCst);
         let flag = Arc::clone(&serving);
-        let callers = Callers::new(db, logins, Arc::clone(&store), flag, read, &registry);
+        let enrolling = Enrolling {
+            data: data.clone(),
+            edge: Arc::new(NoEdge),
+            locks: Arc::default(),
+        };
+        let callers = Callers::new(
+            db,
+            logins,
+            Arc::clone(&store),
+            flag,
+            read,
+            &registry,
+            enrolling,
+        );
 
         let base = BaseAddress::new(BASE).unwrap();
         let api = Api::new(base, Served::new(&[]), Nobody, Nobody);
@@ -561,4 +575,25 @@ pub fn request(path: &str, fields: &str, body: &str) -> Vec<u8> {
          Content-Length: {length}\r\n{fields}\r\n{body}"
     )
     .into_bytes()
+}
+
+/// A second device of Anna (card T22d4e), and the seed of its key.
+pub const TABLET: [u8; 16] = [0xd1; 16];
+pub const TABLET_SEED: u8 = 2;
+
+pub fn tablet_refresh_body() -> String {
+    refresh_body(REFRESH).replace(&hex(PHONE), &hex(TABLET))
+}
+
+impl Vault {
+    /// Puts the second device into both stores.
+    pub fn add_tablet(&self) {
+        let pubkey = key(TABLET_SEED).verifying_key().to_bytes();
+        self.state().devices.insert(TABLET, (ANNA, pubkey));
+        self.sql(&format!(
+            "INSERT INTO device_index(device_id,account_uuid) VALUES(x'{}',x'{}')",
+            hex(TABLET),
+            hex(ANNA)
+        ));
+    }
 }

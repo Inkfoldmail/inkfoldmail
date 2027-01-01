@@ -29,7 +29,7 @@ use tokio::time::{Instant as Deadline, timeout, timeout_at};
 use zeroize::Zeroizing;
 
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 

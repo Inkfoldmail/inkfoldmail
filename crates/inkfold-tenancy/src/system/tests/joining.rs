@@ -1753,10 +1753,10 @@ fn can_found_true_does_not_override_the_transactional_refusal() {
         other.found(&dir_key(), &names(&["example.org"]), &founder(), NOW),
         Ok(Ok(OVER)),
     );
-    assert_eq!(first.can_found(), Ok(false));
     refused(&first.0, &Ok(Err(FoundRefusal::Again)), || {
         first.found(&dir_key(), &[], &founder(), NOW)
     });
+    assert_eq!(first.can_found(), Ok(false));
 }
 
 /// SCR-003, part a, test 5, on `Founding`.

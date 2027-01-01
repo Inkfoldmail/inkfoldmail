@@ -1,22 +1,40 @@
 //! The call into the real store, and what its result means for the edge.
 
 use std::io::Read;
+use std::sync::Arc;
 use std::time::SystemTime;
 
-use inkfold_store::{AccountUuid, Budget, Delivery, InsertDelivery, Inserted, Role};
+use inkfold_store::{AccountUuid, Budget, Delivery, InsertDelivery, Inserted, PushSink, Role};
 use inkfold_wire::Mailbox;
 
 use crate::{Checked, Outcome, Take, Why};
 
 /// The one [`Take`] of the product. It asks the store nothing before the call, and calls it once.
+///
+/// **It holds the sink of the push handles, the one thing of an account that leaves the insert** (the third exception to
+/// the account-data rule; SCR-077, decision 3(a)). It hands them on: it does not open, keep or log them. It has no
+/// `Debug`, so that no text of it can hold a sink's content.
+///
+/// The example below fails for its own reason only, as this shows, which compiles:
+///
+/// ```
+/// fn hold(ingest: inkfold_ingest::Ingest) -> impl Send + Sync { ingest }
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn show(ingest: inkfold_ingest::Ingest) -> String { format!("{ingest:?}") }
+/// ```
 pub struct Ingest {
     insert: InsertDelivery,
+    sink: Arc<dyn PushSink>,
 }
 
 impl Ingest {
+    /// `sink` gets the handles of each new message for the Inbox, once, after its commit, and an empty list for one for
+    /// Junk. Nothing else calls it. It runs before the answer to the edge, so it must not block.
     #[must_use]
-    pub const fn new(insert: InsertDelivery) -> Self {
-        Self { insert }
+    pub const fn new(insert: InsertDelivery, sink: Arc<dyn PushSink>) -> Self {
+        Self { insert, sink }
     }
 }
 
@@ -50,7 +68,16 @@ impl Take for Ingest {
             // Only for `ingest_dedupe.at`. No deadline uses it.
             now: SystemTime::now(),
         };
-        outcome(self.insert.insert(AccountUuid(record.account()), delivery))
+        let account = AccountUuid(record.account());
+        let inserted = self.insert.insert(account, delivery);
+        // The exception again: the handles go from the insert to the sink, after the commit, and nowhere else.
+        match inserted {
+            Inserted::Committed(handles) => {
+                self.sink.committed(account, handles);
+                Outcome::Stored
+            }
+            other => outcome(other),
+        }
     }
 }
 
@@ -58,7 +85,7 @@ impl Take for Ingest {
 /// its copy. Without a wildcard, so that a new result is decided here.
 fn outcome(inserted: Inserted) -> Outcome {
     match inserted {
-        // The push handles are dropped here, and so wiped. Card T26c2a gives them to a sink.
+        // For the table of the test: `take` gives the handles to the sink and does not come here with them.
         Inserted::Committed(handles) => {
             drop(handles);
             Outcome::Stored

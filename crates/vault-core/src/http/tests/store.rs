@@ -18,8 +18,7 @@ use inkfold_store::{
 };
 use inkfold_tenancy::{AccountDbPool, Error};
 use inkfold_wire::{
-    AccountId, Answer, Arguments, DeviceId, LoginFinish, LoginStart, MethodErrorType,
-    RefreshRequest,
+    AccountId, Answer, Arguments, DeviceId, LoginStart, MethodErrorType, RefreshRequest,
 };
 
 use super::bodies::{announced, of};
@@ -28,7 +27,7 @@ use super::limits::logged;
 use super::*;
 use crate::http::answer::{Nonce, Refusal};
 use crate::http::api::{Api, Logins, Member, NoLogin};
-use crate::http::serve::{Caller, Checks, Ended, FirstStep, Looked, Strangers, Told};
+use crate::http::serve::{Caller, Checks, Ended, Finish, FirstStep, Looked, Strangers, Told};
 use zeroize::Zeroizing;
 
 use crate::methods::{NotKnown, Standing, StoreMethods};
@@ -272,7 +271,7 @@ impl Strangers for Gate {
         ready(not_here())
     }
 
-    fn login_finish(&self, _: LoginFinish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+    fn login_finish(&self, _: Finish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
         ready(not_here())
     }
 

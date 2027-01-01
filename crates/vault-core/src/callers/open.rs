@@ -4,14 +4,13 @@
 use inkfold_authsvc::gate::{self, Signed};
 use inkfold_authsvc::tokens::Pair;
 use inkfold_wire::{
-    Dpop, FixedBytes, LoginFinish, LoginStart, LoginStartAnswer, RefreshRequest, TokenPair,
-    TokenText, UnsignedInt, write,
+    Dpop, FixedBytes, LoginStart, LoginStartAnswer, RefreshRequest, TokenPair, TokenText,
+    UnsignedInt, write,
 };
-use zeroize::{Zeroize, Zeroizing};
 
 use super::{Callers, nonce};
 use crate::http::answer::{Answer, Refusal, Secret};
-use crate::http::serve::{Strangers, Told};
+use crate::http::serve::{Finish, Strangers, Told};
 
 /// `expires_in`: the 15 minutes of B5.7 (SCR-060), and not what is left when the answer is sent.
 const EXPIRES_IN: u64 = 900;
@@ -62,11 +61,9 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Strangers for Callers<C> {
         }
     }
 
-    async fn login_finish(&self, mut body: LoginFinish, signed: Signed<'_>) -> Told {
-        let ke3 = Zeroizing::new(body.ke3.0);
-        body.ke3.0.zeroize();
+    async fn login_finish(&self, body: Finish, signed: Signed<'_>) -> Told {
         let now = (self.clock)();
-        let call = self.gate.login_finish(body.device_id, &ke3, &signed, now);
+        let call = self.gate.login_finish(body.device, &body.ke3, &signed, now);
         match call.await {
             Ok(answer) => (tokens(answer.value), nonce(&answer.nonce)),
             Err(refused) => self.open_refused(&refused),

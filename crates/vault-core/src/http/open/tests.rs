@@ -566,7 +566,7 @@ fn inv_5_a_stranger_has_a_bounded_number_of_places() {
         };
         let vault = Vault::with(limits).await;
         let body = start_body(PHONE);
-        vault.state().slow_device = Duration::from_millis(1_500);
+        vault.state().slow_device = Duration::from_secs(3);
         let mut waiting = Vec::new();
         for _ in 0..2 {
             let mut client = vault.connect().await;

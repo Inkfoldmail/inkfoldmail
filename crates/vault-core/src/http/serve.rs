@@ -21,7 +21,7 @@ use hyper::{Request, Response, Version};
 use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_jmap::{BaseAddress, MAX_CONCURRENT_REQUESTS, MAX_SIZE_REQUEST, MAX_SIZE_UPLOAD};
 use inkfold_obs::warn;
-use inkfold_wire::{LoginFinish, LoginStart, RefreshRequest};
+use inkfold_wire::{DeviceId, LoginStart, RefreshRequest};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -238,6 +238,13 @@ impl From<Ended> for Refusal {
     }
 }
 
+/// The body of a login finish. KE3 is on the heap from the reader on: a move of this copies a pointer and not KE3.
+pub struct Finish {
+    pub device: DeviceId,
+    /// Wiped when dropped.
+    pub ke3: Box<Zeroizing<[u8; 64]>>,
+}
+
 /// The three calls without a token (SCR-060, decision 5). The proof is checked inside, against the device that the body
 /// names. The deadline is the server's; a client that leaves does not end a call.
 pub trait Strangers: Send + Sync + 'static {
@@ -247,12 +254,7 @@ pub trait Strangers: Send + Sync + 'static {
         signed: Signed<'_>,
     ) -> impl Future<Output = Told> + Send;
 
-    /// `body.ke3` is wiped.
-    fn login_finish(
-        &self,
-        body: LoginFinish,
-        signed: Signed<'_>,
-    ) -> impl Future<Output = Told> + Send;
+    fn login_finish(&self, body: Finish, signed: Signed<'_>) -> impl Future<Output = Told> + Send;
 
     /// A reused refresh token revokes the device, and *revoked* is told only once that is stored.
     fn refresh(

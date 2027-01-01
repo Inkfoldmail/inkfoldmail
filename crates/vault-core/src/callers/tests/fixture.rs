@@ -24,8 +24,8 @@ use inkfold_tenancy::system::{
 };
 use inkfold_tenancy::{AccountDbPool, open_database};
 use inkfold_wire::{
-    AccountId, Answer as Written, Arguments, Bytes, LoginFinish, LoginStart, MethodErrorType,
-    RefreshRequest, write,
+    AccountId, Answer as Written, Arguments, Bytes, LoginStart, MethodErrorType, RefreshRequest,
+    write,
 };
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -36,7 +36,7 @@ use super::super::*;
 use crate::http::answer::Nonce;
 use crate::http::answer::{Answer, Refusal};
 use crate::http::api::{Api, Logins as LoginNames, Methods, NoLogin};
-use crate::http::serve::{Limits, Settings as ServerSettings, Strangers, listen};
+use crate::http::serve::{Finish, Limits, Settings as ServerSettings, Strangers, listen};
 use crate::logins::fake::{Fake, Reply as Says, answers, frame};
 use crate::logins::{Pool, Settings};
 use crate::upload_store::UploadStore;
@@ -328,7 +328,7 @@ impl Strangers for Shared {
         ready((Answer::Refused(Refusal::Fault), None))
     }
 
-    fn login_finish(&self, _: LoginFinish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+    fn login_finish(&self, _: Finish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
         ready((Answer::Refused(Refusal::Fault), None))
     }
 

@@ -10,12 +10,12 @@ use hyper::header::AUTHORIZATION;
 use hyper::http::request::Parts;
 use inkfold_authsvc::gate::Signed;
 use inkfold_wire::{Budget, Error, LoginFinish, LoginStart, RefreshRequest, read};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::answer::{Answer, Refusal};
 use super::body::{Failure, gather};
 use super::path::Open;
-use super::serve::{Checks, DPOP, Server, Stop, Way, Work, fields_of_a_body, length, only};
+use super::serve::{Checks, DPOP, Finish, Server, Stop, Way, Work, fields_of_a_body, length, only};
 use crate::ports::Store;
 
 /// SCR-060, decision 5: a body of these calls, and what its JSON may take.
@@ -29,7 +29,7 @@ const BODY: Budget = Budget {
 /// A body that has been read.
 enum Request {
     LoginStart(LoginStart),
-    LoginFinish(LoginFinish),
+    LoginFinish(Finish),
     Refresh(RefreshRequest),
 }
 
@@ -68,7 +68,14 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
     let share = server.ceiling.take(2 * most).ok_or(Refusal::NotServing)?;
     let request = match call {
         Open::LoginStart => read(&bytes, &mut { BODY }).map(Request::LoginStart),
-        Open::LoginFinish => read(&bytes, &mut { BODY }).map(Request::LoginFinish),
+        Open::LoginFinish => read(&bytes, &mut { BODY }).map(|mut body: LoginFinish| {
+            let ke3 = Box::new(Zeroizing::new(body.ke3.0));
+            body.ke3.0.zeroize();
+            Request::LoginFinish(Finish {
+                device: body.device_id,
+                ke3,
+            })
+        }),
         Open::Refresh => read(&bytes, &mut { BODY }).map(Request::Refresh),
     };
     drop(bytes);

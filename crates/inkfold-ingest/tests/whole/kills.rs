@@ -60,10 +60,11 @@ fn chance(below: u64) -> u64 {
 fn nfr_no_acknowledged_mail_is_lost_when_the_vault_is_killed() {
     let dir = vault();
     let mut edge = Edge::new(records(200));
-    let started = Instant::now();
     let (mut kills, mut in_work) = (0, 0);
     while edge.acked.len() < 200 {
-        assert!(started.elapsed() < Duration::from_secs(300), "no progress");
+        // Lives, not seconds: a life brings 3.5 `Ack`s or more on average, so about 60 are enough on any machine, and
+        // the time goes to the copies that are checked. Each wait inside a life has its own limit.
+        assert!(kills < 200, "no progress");
         let vault = Running::start(&dir);
         let mut link = edge.connect(vault.port);
         let life = Duration::from_micros(chance(250_000));

@@ -1,6 +1,6 @@
 # SCR-182: The idle window in the merged 250-account measurement
 
-- Status: reserved for T20d3c by the CTO, 2027-01-01. Acceptance pending.
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01, at `3a5cc27955775f6cdd50e01de7d9c39ef47a0ecf`.
 - Spec sections changed: none
 - Protected parts touched: none
 - Invariants changed: none

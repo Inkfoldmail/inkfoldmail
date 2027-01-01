@@ -205,6 +205,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [177](177-t18b2d-changed-test.md) | none | Card T18b2d requires at least one unbuilt method in a merged test of `vault-core` and keeps every existing assertion | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [178](178-t44d1d-changed-tests.md) | none | The T44d1d fixtures and report assertions account for the additional `folders above` line. No assertions removed. No spec text | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [179](179-t26c2d-changed-tests.md) | none | Card T26c2d adds the new push store call to the 28-entry account-method matrix and extends the test that keeps one account's row out of another's view | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
-| [182](182-t20d3c-idle-measurement.md) | none | T20d3c adds Linux idle CPU and RSS samples to the existing ignored 250-account test. Existing assertions stay | Reserved by the CTO, 2027-01-01. Acceptance pending |
+| [182](182-t20d3c-idle-measurement.md) | none | T20d3c adds Linux idle CPU and RSS samples to the existing ignored 250-account test. Existing assertions stay | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

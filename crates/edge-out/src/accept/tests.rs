@@ -873,15 +873,16 @@ fn a_code_is_said_again_at_3600_s_and_not_at_3599() {
 }
 
 #[test]
-fn a_code_that_row_1_said_first_is_not_said_again_at_once() {
-    let (root, ports) = (Root::new("row1-first"), Ports::default());
+fn a_repeat_of_a_confirmed_submit_takes_no_place_among_the_64() {
+    let (root, ports) = (Root::new("confirmed-repeat"), Ports::default());
     let store = root.open();
     let mut taker = taker(&store, &ports);
-    ended(&store, &mut taker, 1);
-    let one = [(1, Code::Delivered)];
-    assert_eq!(say(&mut taker, &submit(1)), one);
-    assert_eq!(finals(&mut taker, NOW), []);
-    assert_eq!(finals(&mut taker, NOW + AGAIN), one);
+    ended(&store, &mut taker, 65);
+    for n in 1..=64 {
+        say(&mut taker, &done(n));
+        assert_eq!(say(&mut taker, &submit(n)), [(n, Code::Delivered)]);
+    }
+    assert_eq!(finals(&mut taker, NOW), [(65, Code::Delivered)]);
 }
 
 #[test]
@@ -931,6 +932,7 @@ fn no_keys_expires_everything() {
     let (root, ports) = (Root::new("no-keys"), Ports::default());
     let store = root.open();
     let mut taker = Taker::new(&store, &NoKeys, &ports.daily, &ports.checks);
+    assert!(NoKeys.ends(&[1; 32]).is_none());
     for key in [0, 1, u8::MAX] {
         assert_eq!(
             say(&mut taker, &submit_of(id(1), 1, key)),

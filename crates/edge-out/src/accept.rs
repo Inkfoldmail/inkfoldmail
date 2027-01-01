@@ -222,9 +222,9 @@ impl<'s> Taker<'s> {
             Err(_) => return Err(Fault::Stopped(vec![status(id, OutCode::Later(LATER))])),
             Ok(Answer::Accepted(number)) => OutCode::Accepted(number),
             Ok(Answer::Final(end)) => {
-                // Said, so `finals` does not say it again at once. The list keeps its bound.
-                if self.waiting.len() < WAITING || self.waiting.contains_key(&id) {
-                    self.waiting.insert(id, now);
+                // Only `finals` adds to the list: a confirmed code is `Final` too and would never leave it.
+                if let Some(said) = self.waiting.get_mut(&id) {
+                    *said = now;
                 }
                 last_code(end)
             }

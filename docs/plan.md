@@ -35,9 +35,13 @@ post-merge run on `main` was still in progress at the last check.
 #429, #430, #432, #433 and #434. Its hosted checks were still in progress at the last check.
 
 Train 27 is staged locally with #426 (kept submission keys), #436 (T24e decisions), #437
-(push subscription transaction), #438 (private test-install endpoint documentation) and #439
+(push subscription transaction), #438 (private test-install endpoint documentation), #439
 (founding preflight) and #440 (pinned DSN references). It has no pull request and waits for
 train 26 to merge to `main`.
+
+Train 28 is staged locally on Train 27 at `6c2455db` with #441 (DKIM parser split),
+#442 (disposable founder fixture), #443 (private `Invite/set`) and #444 (private
+`Device/get`). Combined verification is tracked in [Train 28 status](../plan/status/train-28.md).
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|

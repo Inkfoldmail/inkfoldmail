@@ -1,7 +1,8 @@
 # Endpoints for a UI
 
 What a client app needs from the server: how it connects, signs in, and reads and sends mail. For developers who have not read the
-specification. Implementation status as of 2027-01-01, from server main at `b1e6bce4`.
+specification. Implementation status as of 2027-01-01. The listener first merged at `b1e6bce4`. This
+guide also covers the local Train 28 tree, which includes the staged Train 26 and Train 27 changes.
 
 > **Private test-install HTTPS is available.** With `test-install` and disposable keys, `vault-core` serves the routes marked **Test HTTPS**
 > below on the private network. Use an already enrolled test device. Public mode binds no client listener, and ordinary release startup
@@ -35,7 +36,7 @@ together from the rules of the requests; `<…>` stands for bytes that they do n
 
 ## 1. The endpoints
 
-| Method and path | What | Proof | Status on main |
+| Method and path | What | Proof | Status in the local train |
 |---|---|---|---|
 | `POST /auth/login/start`, `POST /auth/login/finish` | sign in with the password | device | **Test HTTPS** |
 | `POST /auth/refresh` | a new pair of tokens | device | **Test HTTPS** |
@@ -329,13 +330,15 @@ The password only signs in. It does not decrypt mail. That takes a trusted devic
 ### 6.5 Adding a device
 
 The private test listener routes `POST /enrol/password/start`, `POST /enrol/account` and `POST /enrol/activate`.
-A request that reaches the edge authority check receives `503` (`urn:x-inkfoldmail:error:edgeUnreachable`).
-Successful first-device enrolment awaits the edge authority integration.
+The listener uses the `NoEdge` authority. A request that reaches that check receives `503`
+(`urn:x-inkfoldmail:error:edgeUnreachable`). Successful first-device enrolment awaits the edge authority integration.
 
 `GET /.well-known/inkfoldmail/enrol` returns a plain-text instruction to install the app and scan the code.
 `GET /.well-known/inkfoldmail/install` returns the stored descriptor bytes when available and `404` otherwise.
 The server leaves signature verification to the client.
-Automatic descriptor creation (T44e1), the network join for `Invite/set`, device linking and recovery remain pending.
+Operators still need to supply the descriptor. T44e1a exercises first-owner founding only in a disposable fixture.
+The operator founding command (T44e1), device linking and recovery remain pending. The listener serves
+[`Invite/set`](#128-administration) for authorized callers under the install scope.
 [Enrolment contract](../../scr/070-invites-and-enrolment.md) · [HTTP routes and checks](../../crates/vault-core/src/http/joining.rs) ·
 [Descriptor loading](../../crates/vault-core/src/callers/joining.rs) · [Enrolment HTTP tests](../../crates/vault-core/src/http/joining/tests.rs)
 
@@ -385,7 +388,7 @@ The answer is `200`. This contract example includes capabilities that the test l
 
 | Member | Meaning |
 |---|---|
-| `capabilities` | what this server advertises. The example shows all five. The private test listener advertises `core`, `submission` and `crypto`. Use the handler list in section 9 when integrating against this version. The limits are in 9, point 6 |
+| `capabilities` | what this server advertises. The example shows all five. The private test listener advertises `core`, `submission`, `crypto` and `admin` at top level. The member account advertises `submission` and `crypto`. Use the handler list in section 9 when integrating against this version. The limits are in 9, point 6 |
 | `accounts` | exactly one: the caller's own. `name` and `username` are the login name |
 | `accountCapabilities` | `maxDelayedSend` is the longest hold of a message, in seconds: 7 days. `submissionExtensions` is empty |
 | `primaryAccounts` | the same account again |
@@ -695,10 +698,11 @@ The private test listener serves these methods for the caller's own account:
 - `EncryptedEmail/get`, `EncryptedEmail/set`, `EncryptedEmail/query`, `EncryptedEmail/changes`
 - `Thread/get`, `Quota/get`, `EmailSubmission/get`, `EmailSubmission/set`
 
-An otherwise valid call to an unserved method returns `unknownMethod`. **`Key/get` is pending on main.**
-T47b1 implements its backend, and T47b1a wires it into private test-install startup. Both are pending relative to
-`b1e6bce4`. [Main handler table](../../crates/inkfold-jmap/src/handlers.rs) ·
-[T47b1 #429](https://github.com/Inkfoldmail/inkfoldmail/pull/429) · [T47b1a #432](https://github.com/Inkfoldmail/inkfoldmail/pull/432)
+- `Key/get` and `Device/get` with the crypto capability, on the caller's own account
+
+For installation administration it also serves [`Invite/set`](#128-administration) with the admin capability
+and `accountId: "install"`. An otherwise valid call to an unserved method returns `unknownMethod`.
+[Startup wiring](../../crates/vault-core/src/clients.rs) · [Method dispatch](../../crates/vault-core/src/methods.rs)
 
 ## 10. Reading mail
 
@@ -1218,13 +1222,15 @@ look up only when the person asks for it. Too many calls: `rateLimit` for the ca
 
 Private test installs serve `Invite/set` through the native authenticated JMAP listener. The Session
 lists `urn:x-inkfoldmail:admin` at top level. Send that capability in `using` and the exact
-`accountId: "install"`. Owners may invite any role and administrators may invite members. Send
+`accountId: "install"`. The admin capability appears in every authenticated Session, while each
+call still checks the caller’s role and device standing. Owners may invite any role and administrators
+may invite members. Member callers receive `forbidden`. Send
 optional `create` entries with `accountUuid`, `inviteKey`, `login`, `role`, `quotaBytes`,
 `outboundPerDay` and `expiresIn` (1 to 86,400 seconds), or `destroy` with unused invite account IDs.
 A created entry returns its account ID and expiry in Unix seconds. An invalid server clock gives
 `serverFail`. This listener requires a native device access token and DPoP proof. A browser
-cookie alone receives the HTTP 401 DPoP challenge. The running test listener still refuses
-enrolment while edge authority is unavailable.
+cookie alone receives the HTTP 401 DPoP challenge. [Section 6.5](#65-adding-a-device) covers the
+`NoEdge` refusal when the recipient tries to enrol.
 
 The administration design also covers `Account/*`, `Domain/*`, `Address/*`, `Device/revoke` for other
 accounts, `AuditLog/query`, `OrgRecovery/*` and `Install/*`. These methods await their runtime joins.
@@ -1278,7 +1284,7 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 | Completing enrolment, device link, recovery, reset | Mock successful flows. For the reachable enrolment routes and their limits, see 6.5 |
 | A place for the keys that open old mail on a new device | Nothing. A new device could not read old mail yet |
 | The push relay | Poll `/changes` over JMAP while the app is open |
-| Admin methods; making an alias | Draw the screens. Do not fix the calls |
+| Administration beyond `Invite/set`, and making an alias | Use mocks for these screens |
 | When an unused upload expires | Create the submission right after the upload |
 | The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
 | How a device signs in after its certificate has run out (public mode) | Draw the screen only |
@@ -1300,10 +1306,11 @@ Use mocks for the remaining flows and for screens that need unimplemented client
 | Conversations | yes, with test hints |
 | Compose, undo, scheduled send, outbox with every state | yes, with a made-up sealed message |
 | Storage used | yes |
-| Devices: list, rename, revoke | yes, with test names. The reset after a theft is Open |
+| Devices: list, rename, revoke | Use `Device/get` to list devices on the test listener. Mock rename and revoke. The reset after a theft is Open |
 | Aliases: list, label, switch off | yes, with test labels |
 | "Revoked", "suspended", "server unavailable" and "failed its check" | yes. Build these early |
-| Add a device, recovery, administration, push set-up | drawings only |
+| Create or withdraw an invite | Use `Invite/set` on the test listener with an owner or administrator |
+| Complete enrolment, recovery, remaining administration, push set-up | drawings only |
 
 Build the mock strict: it should refuse unknown members, a second use of a proof, a request above 1,048,576 bytes and more than 256 entries,
 and now and then answer `use_dpop_nonce`. That shows early what the real server will refuse.

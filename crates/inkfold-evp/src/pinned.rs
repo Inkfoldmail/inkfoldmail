@@ -189,7 +189,7 @@ impl Pinned {
     }
 }
 
-/// TLS 1.2 is off, so nothing asks. If something does: no.
+/// The configurations name TLS 1.3 alone, so nothing asks. If something does: no.
 fn no_tls12() -> Result<HandshakeSignatureValid, Error> {
     Err(PeerIncompatible::ServerTlsVersionIsDisabledByOurConfig.into())
 }

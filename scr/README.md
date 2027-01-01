@@ -216,5 +216,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [188](188-t24d-pin-dsn-texts.md) | none | Pin the original RFC 3464 and RFC 6522 texts and their provenance README for T24d. Three new `contracts.lock` entries | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [197](197-t24d-pin-more-dsn-texts.md) | none | Pin the original RFC 2045, 2046, 3461, 6532 and 6533 texts for T24d and refresh the provenance README pin | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [200](200-device-set-test-install.md) | B5.5, B5.6 through SCR-061 | Account-scoped Device/set batch on the private test install and its changed tests | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
+| [206](206-device-revoke-confirmed-eviction.md) | B5.6 through SCR-060 and SCR-061 | Test-only Device/revoke ownership, commit-gated eviction and push cleanup | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

@@ -23,6 +23,11 @@ All files are under `crates/inkfold-authsvc/src/`.
 | `database/tests/crash.rs`, `a_crash_at_any_step_leaves_a_whole_event_or_none` | After a logout 1 row of `refresh_token` is left | After a logout 3 rows of `refresh_token` are left, not 1 | Stronger: it also asks what each row answers |
 | `gate/tests/with_token.rs`, `a_logout_ends_every_token_with_the_time_of_the_second_step` | Nothing stays stored; the first refresh token is unknown | The spent token stays stored, and the first refresh token 20 s later is a late copy, refused after the proof, no longer unknown | Every live token and access token is still gone: the same test |
 | `gate/tests/joining.rs`, `nonces_and_used_ids_are_those_of_the_account` (already recorded: SCR-091, the amendment of 2026-12-30 on the cache for callers without a device, and row 7 of the card's table) | A recovery proof with the `jti` of the device's refresh is refused | It passes once; the same proof sent again is refused. The nonce half is unchanged | `inv_4_callers_without_a_device_have_one_cache_apart` |
+| `gate/tests/with_token.rs`, `a_good_request_gives_its_caller` | Does not ask for the caller's key | One assert added: the caller's key is the phone's | Nothing is lost: stronger |
+
+Some merged tests only pass the new argument, and no expectation of theirs changes: the helper of `proofs/tests.rs`; `inv_4_a_panic_in_one_call_neither_locks_the_account_nor_forgets_a_proof` in `proofs/tests/shared.rs`, where one comment of another test also changes; `a_proof_without_a_token_may_have_12_items` in `gate/tests/whole.rs`; the one call in the random test of `gate/tests/joining.rs`.
+
+The model that the merged tests of `tokens/tests/model.rs` run gained the logout and the thief; those tests' own lines are unchanged.
 
 ## Open questions
 

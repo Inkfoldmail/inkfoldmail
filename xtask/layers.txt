@@ -222,6 +222,8 @@ allow inkfoldmail inkfold-tenancy
 allow inkfoldmail rustix
 # Card T44e3: `init vault` makes auth.db.
 allow inkfoldmail inkfold-authsvc
+# SCR-184: the disposable first-owner fixture uses the existing joining APIs only in tests.
+dev-allow inkfoldmail getrandom inkfold-crypto inkfold-wire zeroize
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.

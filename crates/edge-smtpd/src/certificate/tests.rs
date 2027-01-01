@@ -194,6 +194,21 @@ fn a_torn_file_is_not_taken_in_part() {
             good.replace("CERTIFICATE-----\n", "CERTIFICATE----- \n"),
             Refused::OtherBlock,
         ),
+        // Text after the dashes of an `END` line.
+        (
+            good.replace(
+                "-----END CERTIFICATE-----\n",
+                "-----END CERTIFICATE----- \n",
+            ),
+            Refused::NoDecode,
+        ),
+        (
+            good.replace(
+                "-----END CERTIFICATE-----\n",
+                "-----END CERTIFICATE-----x\n",
+            ),
+            Refused::NoDecode,
+        ),
     ] {
         assert_eq!(refused(&file), why, "{file}");
     }
@@ -231,6 +246,10 @@ fn inv_8_the_first_block_must_be_a_certificate() {
     );
     let second = chain(format!("{}{other}", good()).as_bytes()).unwrap();
     assert_eq!(second[1].as_ref(), b"no certificate");
+    // A certificate entry has at least one byte: an empty later block does not decode.
+    let empty = "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n";
+    assert_eq!(refused(&format!("{}{empty}", good())), Refused::NoDecode);
+    assert_eq!(refused(empty), Refused::NotCertificate);
 }
 
 #[test]

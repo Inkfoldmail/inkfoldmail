@@ -741,13 +741,11 @@ mod tests {
 
     /// New keys for `edge-keyd`, planted for the search of the logs. The link's is the install's.
     fn keyd_keys(install: &mut Install) -> io::Result<KeydKeys> {
-        // The port-25 key is the install's, whose certificate it has. One more new Ed25519 key: what its field is called
-        // means nothing here.
-        let port = install.keys.port_25.clone();
+        // Two more new Ed25519 keys. What the fields are called means nothing here.
         let more = DisposableKeys::random()?;
         let rsa = rsa_key()?;
         for (what, secret) in [
-            (PORT_25, &port.as_bytes()[..]),
+            (PORT_25, &more.owner.as_bytes()[..]),
             (DKIM_ED25519, &more.directory.as_bytes()[..]),
             (DKIM_RSA, &rsa[..]),
         ] {
@@ -755,9 +753,9 @@ mod tests {
             install.plant(what, hex(secret).as_bytes())?;
         }
         Ok(KeydKeys {
-            port_25: port.verifying_key(),
+            port_25: more.owner.verifying_key(),
             input: vec![
-                pkcs8(&port),
+                pkcs8(&more.owner),
                 pkcs8(&install.keys.edge_link),
                 pkcs8(&more.directory),
                 rsa,

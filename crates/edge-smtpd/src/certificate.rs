@@ -91,7 +91,7 @@ impl Budget {
 #[cfg(target_os = "linux")]
 pub fn read(path: &Path) -> Result<Vec<CertificateDer<'static>>, Refused> {
     use std::fs::File;
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
 
     let file = File::options()
         .read(true)
@@ -102,7 +102,14 @@ pub fn read(path: &Path) -> Result<Vec<CertificateDer<'static>>, Refused> {
             Some(libc::ELOOP) => Refused::NotRegular,
             _ => Refused::Unreadable,
         })?;
-    // Of the opened file, not of the name.
+    opened(file)
+}
+
+/// Everything after the open. It has no name of a file, so no check can take one.
+#[cfg(target_os = "linux")]
+fn opened(file: std::fs::File) -> Result<Vec<CertificateDer<'static>>, Refused> {
+    use std::os::unix::fs::MetadataExt;
+
     let metadata = file.metadata().map_err(|_| Refused::Unreadable)?;
     look(metadata.is_file(), metadata.uid(), metadata.mode())?;
     chain(&bounded(file)?)
@@ -197,6 +204,10 @@ fn chain(text: &[u8]) -> Result<Vec<CertificateDer<'static>>, Refused> {
         .into_iter()
         .map(|block| CertificateDer::from_pem_slice(block).map_err(|_| Refused::NoDecode))
         .collect::<Result<Vec<_>, _>>()?;
+    // A certificate entry has at least one byte. An empty first block is refused by the parse below.
+    if chain.iter().skip(1).any(|block| block.is_empty()) {
+        return Err(Refused::NoDecode);
+    }
     let leaf = chain.first().ok_or(Refused::NoCertificate)?;
     ParsedCertificate::try_from(leaf).map_err(|_| Refused::NotCertificate)?;
     Ok(chain)

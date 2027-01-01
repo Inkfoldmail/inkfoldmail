@@ -983,6 +983,7 @@ async fn the_parcels_of_ended_submissions_are_removed_every_600_s() {
             let mut vault = world.vault();
             assert_eq!(vault.hear().await, Heard::Store(0));
             vault.take(1, 1).await;
+            vault.take(2, 2).await;
             world.end(1, End::Delivered);
         })
         .await;
@@ -990,12 +991,16 @@ async fn the_parcels_of_ended_submissions_are_removed_every_600_s() {
     world
         .run(async {
             settle().await;
-            assert_eq!(world.root.files("ready"), 2);
+            assert_eq!(world.root.files("ready"), 4);
             advance(Duration::from_millis(599_999)).await;
             settle().await;
-            assert_eq!(world.root.files("ready"), 2);
+            assert_eq!(world.root.files("ready"), 4);
             advance(Duration::from_millis(1)).await;
-            until(|| world.root.files("ready") == 1).await;
+            until(|| world.root.files("ready") == 3).await;
+            // And again 600 s later.
+            world.end(2, End::Delivered);
+            advance(Duration::from_secs(600)).await;
+            until(|| world.root.files("ready") == 2).await;
         })
         .await;
 }

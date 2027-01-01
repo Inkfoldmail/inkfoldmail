@@ -345,6 +345,11 @@ fn inv_4_a_proof_moved_to_a_device_with_the_same_key_has_no_effect() {
         body_sha256: sha256(b"another body, which names the laptop"),
         ..signed(&proof, &url_of)
     };
+    // The phone uses it first, whatever the answer: its `jti` is then used.
+    let sent = signed(&proof, &url_of);
+    let _used = run(vault.gate.login_start(PHONE, &[0; KE1_LEN], &sent, NOW));
+    vault.log();
+    // It passes the laptop's own cache and fails at step 2.
     let refused = run(vault.gate.login_start(LAPTOP, &[0; KE1_LEN], &moved, NOW));
     assert_eq!(refusal(refused), Some((Refusal::BadProof, true)));
     assert!(!vault.log().contains(&LoginStart));

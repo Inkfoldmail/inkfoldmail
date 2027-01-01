@@ -670,8 +670,23 @@ fn a_late_answer_is_dropped() {
 /// Logouts among lost and late messages, with the vault's clock right: a clock that jumps revokes honest devices
 /// (SCR-091, "What the model shows").
 fn logouts() -> impl Strategy<Value = (usize, Vec<Event>)> {
+    (
+        prop_oneof![Just(3_usize), Just(32)],
+        vec(event_with_logouts(), 1..60),
+    )
+}
+
+/// The same histories with the thief's calls among them.
+fn thefts() -> impl Strategy<Value = Vec<Event>> {
+    use Theft::{LogoutNew, LogoutStolen, Refresh, RefreshBefore, Use};
+    let theft = prop::sample::select(vec![Refresh, RefreshBefore, Use, LogoutStolen, LogoutNew]);
+    let event = prop_oneof![4 => event_with_logouts(), 1 => theft.prop_map(Event::Thief)];
+    vec(event, 1..60)
+}
+
+fn event_with_logouts() -> impl Strategy<Value = Event> {
     let at = 0..4_usize;
-    let event = prop_oneof![
+    prop_oneof![
         1 => Just(Event::Use),
         2 => Just(Event::Refresh),
         3 => Just(Event::Logout),
@@ -685,8 +700,21 @@ fn logouts() -> impl Strategy<Value = (usize, Vec<Event>)> {
         1 => Just(Event::WholeLogout),
         3 => prop::sample::select(HOURS.0).prop_map(Event::Wait),
         1 => Just(Event::Login),
-    ];
-    (prop_oneof![Just(3_usize), Just(32)], vec(event, 1..60))
+    ]
+}
+
+/// A revocation that the thief's act has caused is not counted against the client's rule, and these histories make
+/// some. Nothing is claimed of the others here: the claim is for histories without a thief.
+#[test]
+fn the_histories_with_a_thief_reach_his_detection() {
+    let mut runner = TestRunner::deterministic();
+    let mut caught = 0;
+    for _ in 0..2000 {
+        let events = thefts().new_tree(&mut runner).unwrap().current();
+        caught += usize::from(outcome(120, 32, &events).caught > 0);
+    }
+    println!("of 2000 devices with a thief: {caught} revoked by his act");
+    assert!(caught > 0);
 }
 
 proptest! {

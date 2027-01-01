@@ -914,8 +914,10 @@ fn inv_4_callers_without_a_device_have_one_cache_apart() {
     let recovery = door.proof(&key("recovery"), "/recovery/wrap");
     assert_eq!(refusal(door.first::<Recovery>(&recovery)), full);
 
-    let door = Door::new();
+    let mut door = Door::new();
+    door.vault.gate = Gate::new(door.vault.store.clone(), door.vault.store.clone(), settings);
     let pair = door.vault.state().log_in(PHONE, NOW);
     good(door.vault.refresh(&pair.refresh_token, NOW));
+    assert_eq!(refusal(door.vault.refresh(&pair.refresh_token, NOW)), full);
     let _joiner = good(door.whole::<Link>(&door.proof(&key("link"), "/link/collect")));
 }

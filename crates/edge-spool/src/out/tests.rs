@@ -694,7 +694,6 @@ fn a_broken_frame_closes_the_socket() {
     closed_for(&[store(), broken]);
 }
 
-/// Only the header is said: a `SubmissionKey`, whose type allows the length, and 49 bytes in all.
 #[test]
 fn an_out_status_of_48_bytes_passes_whole() {
     paused(async {
@@ -753,6 +752,7 @@ fn simultaneous_socket_and_link_closure_is_reported_as_link_ended() {
     });
 }
 
+/// Only the header is said: a `SubmissionKey`, whose type allows the length, and 49 bytes in all.
 #[test]
 fn a_frame_of_49_bytes_closes_the_socket_before_its_body_is_read() {
     closed_for(&[vec![0, 0, 0, 45, 0x04]]);

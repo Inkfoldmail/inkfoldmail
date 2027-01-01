@@ -133,7 +133,7 @@ card's own branch and arrives here when that card merges.
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory | `410-t15j` | 286 | merged (286) |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | `476-t15k` | 344 | merged (344, in train 14); released by the CTO on 2026-12-31; T15j (merged, 286) and T15g3b (merged, 284, in train 5) are done; merges before T17d2; T15g4 (merged, 329, in train 11) only for a real start; test installs only ([status](../plan/status/T15k.md)) |
-| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | `568-t15i` | 417 | held after review, [fix round](../plan/status/T15i.md) |
+| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | `568-t15i` | 417 | review fixes built, [held for checks and review](../plan/status/T15i.md) |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |

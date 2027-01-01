@@ -104,8 +104,7 @@ fn main() -> ExitCode {
             group: socket::EDGE_SMTPD,
         };
         let (outbound, uid) = out_socket();
-        let (inbound, outbound) = socket::bind_pair(inbound, outbound)?;
-        Ok((inbound, Some((uid, outbound))))
+        service::bind_sockets(inbound, outbound, uid)
     };
     // Nothing reads it yet: the error line of a refusal is the alert (card T15k, deliverable 6).
     let registry = Registry::default();

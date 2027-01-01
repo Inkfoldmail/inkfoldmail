@@ -29,6 +29,7 @@ use crate::out;
 use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
 use crate::routes::{self, Routes, Why};
+use crate::socket;
 use crate::staging::{self, Disk, START, Space, Stages, Staging, Start, Unnamed};
 use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
@@ -83,6 +84,16 @@ pub struct Settings {
 
 /// The inbound listener and the optional outgoing listener with the UID it serves.
 pub type Sockets = (Socket, Option<(u32, Socket)>);
+
+/// Binds both listeners after the spool has taken its lock.
+pub fn bind_sockets(
+    inbound: socket::Directory<'_>,
+    outbound: socket::Directory<'_>,
+    out_uid: u32,
+) -> io::Result<Sockets> {
+    let (inbound, outbound) = socket::bind_pair(inbound, outbound)?;
+    Ok((inbound, Some((out_uid, outbound))))
+}
 
 /// How [`run`] ended. [`finish`] is what the process does with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

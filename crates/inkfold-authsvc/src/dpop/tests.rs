@@ -12,6 +12,7 @@ use super::{
 
 mod cache;
 mod fixture;
+mod memory;
 mod proof;
 mod properties;
 mod published;

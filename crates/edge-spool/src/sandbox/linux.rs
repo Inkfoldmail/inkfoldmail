@@ -25,7 +25,7 @@ const NEWEST: ABI = ABI::V10;
 /// The rights in the root of the spool. `Refer` is the move, and no other path has it.
 pub const SPOOL: BitFlags<AccessFs> =
     make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Refer});
-/// The same without the move: the file there is replaced by one beside it.
+/// The same without the move: a file there is replaced by one beside it. For the folders of the Directory and of the keys.
 const ROUTES: BitFlags<AccessFs> =
     make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile});
 /// The lock on the directory, a dead socket that goes, and the new one.
@@ -63,6 +63,7 @@ fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Re
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
     let open = |path| PathFd::new(path).map_err(|_| Refused::PathMissing);
     let (spool, routes, socket) = (open(view.spool)?, open(view.routes)?, open(view.socket)?);
+    let bundles = open(view.keys)?;
     let keyd = view.keyd.map(open).transpose()?;
 
     let hard = CompatLevel::HardRequirement;
@@ -70,6 +71,7 @@ fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Re
         let rules = rules
             .add_rule(PathBeneath::new(spool, spool_rights).set_compatibility(hard))?
             .add_rule(PathBeneath::new(routes, ROUTES).set_compatibility(hard))?
+            .add_rule(PathBeneath::new(bundles, ROUTES).set_compatibility(hard))?
             .add_rule(PathBeneath::new(socket, SOCKET).set_compatibility(hard))?
             .add_rule(NetPort::new(view.vault_port, AccessNet::ConnectTcp))?;
         let rules = match keyd {

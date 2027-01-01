@@ -7,13 +7,13 @@ use std::path::PathBuf;
 
 const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> \
     [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] \
-    [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --data <dir> [--web-name <name> --ca-account <uri> \
+    [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --vault <dir> [--web-name <name> --ca-account <uri> \
     --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]";
 
 /// What the command line asks for.
 pub(crate) enum Command {
     Doctor(Options),
-    /// `doctor` on the vault's data directory, an absolute path, and on the web name if one is given.
+    /// `doctor` on the vault's folder, an absolute path, and on the web name if one is given.
     Vault(PathBuf, Option<Web>),
     Init,
 }
@@ -112,7 +112,7 @@ pub(crate) fn parse(
         .map_err(|_| WrongCommandLine)?;
     match words.split_first() {
         Some((command, options)) if command == "doctor" => {
-            let on_vault = options.iter().step_by(2).any(|option| option == "--data");
+            let on_vault = options.iter().step_by(2).any(|option| option == "--vault");
             let command = if on_vault {
                 vault(options)
             } else {
@@ -127,15 +127,15 @@ pub(crate) fn parse(
 
 /// The web options come all together, but for `--edge-ipv6`, or not at all (SCR-086, decision 1).
 fn vault(words: &[String]) -> Option<Command> {
-    let (mut data, mut name, mut ca_account) = (None, None, None);
+    let (mut dir, mut name, mut ca_account) = (None, None, None);
     let (mut edge_ipv4, mut edge_ipv6, mut resolver) = (None, None, None);
     let (pairs, []) = words.as_chunks::<2>() else {
         return None;
     };
     for [option, value] in pairs {
         match option.as_str() {
-            "--data" => set(
-                &mut data,
+            "--vault" => set(
+                &mut dir,
                 Some(PathBuf::from(value)).filter(|dir| dir.is_absolute()),
             ),
             "--web-name" => set(&mut name, DomainName::parse(value)),
@@ -157,7 +157,7 @@ fn vault(words: &[String]) -> Option<Command> {
         }),
         _ => return None,
     };
-    Some(Command::Vault(data?, web))
+    Some(Command::Vault(dir?, web))
 }
 
 /// What can stand as a parameter's value in a CAA record (RFC 8659, section 4.2), with the colon that every

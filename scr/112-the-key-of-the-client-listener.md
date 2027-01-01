@@ -157,9 +157,9 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 | Card | What |
 |---|---|
 | **T27c4** | the field `client.certificate` |
-| **T20c5** (its card is in T20) | the TLS listener, the second item, the use of the field, and the harness's part, **in one pull request**. So no test that starts `vault-core` needs a key for clients before T20c5 brings both. Its wait for T38 then holds for the public part only |
+| **T20c5** (its card is in T20) | the TLS listener, the second item, the use of the field, and the harness's part, **in one pull request** (see the dated line in decision 1). So no test that starts `vault-core` needs a key for clients before T20c5 brings both. Its wait for T38 then holds for the public part only |
 | T17d | the Directory's key is the third item |
-| T20d1a, and card T20, step 6 | stay at "one item on standard input"; T20c5 makes it two |
+| T20d1a, and card T20, step 6 | stay at "one item on standard input"; T20c5 makes it two (see the dated line in decision 1) |
 | T31a2 | has a client of `vault-core` only after T20c5. Its stage, a sealed record from the spool to a row in the vault, needs none |
 | **The harness** (`install.rs`, of the merged T31a1; T20c5 is granted it) | its configuration opens the listener: `access = "tailnet"`, `client.certificate` of the fixed test key; the ports stay as they are on `main` (`[client] listen = 127.0.0.1:8444`, `gate_listen = 127.0.0.1:8443`). The table `public` stays, for the programs that take it. It gives the key as the second item, and plants for its search the 32 bytes of the private number, their hex and the whole item. A test that needs a real `edge-gate` in public mode writes a configuration of its own: what `access = "public"` means does not change |
 | T28e3 | the filter lets `vault-core` bind, listen and accept on `client.listen` |
@@ -170,7 +170,7 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 
 ## For the CTO
 
-**Ruled by the CTO, 2026-12-30, and written in above:** the key is ECDSA P-256 only; ALPN `http/1.1` only and SNI not looked at; no session resumption and no early data; dates not looked at; the port (a); no client listener in public mode before T38; `spki` over the DER `SubjectPublicKeyInfo`; T20c5 brings the second item; the tests use a fixed key; the upper bound of `client.certificate`, 2,048 bytes (a judgment of size, ruled). **One question was open; it is ruled under it:**
+**Ruled by the CTO, 2026-12-30, and written in above:** the key is ECDSA P-256 only; ALPN `http/1.1` only and SNI not looked at; no session resumption and no early data; dates not looked at; the port (a); no client listener in public mode before T38; `spki` over the DER `SubjectPublicKeyInfo`; T20c5 brings the second item (see the dated line in decision 1); the tests use a fixed key; the upper bound of `client.certificate`, 2,048 bytes (a judgment of size, ruled). **One question was open; it is ruled under it:**
 
 1. **The TLS adapter for `vault-core`, at G3 (as it was asked; the ruling is below).** T20c5 needs `rustls` 0.23.49 (in `Cargo.lock`) and its lines in `xtask/layers.txt`. *a)* Grant `rustls` and `tokio-rustls` 0.26.6 (not in the lock file; T26 and T40 wait for it too) with T20c5. *b)* No new package: T20c5 writes the glue between `rustls` and `tokio` itself, which is more code of our own on the path of every client byte. **Recommendation: a**, high.
 

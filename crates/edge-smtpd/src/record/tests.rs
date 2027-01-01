@@ -435,7 +435,7 @@ async fn staging_serve(
                 if stream.write_all(&first.concat()).await.is_err() {
                     return;
                 }
-                if number > 1 && lock(&read).gated {
+                if lock(&read).gated {
                     while !lock(&spooled).records.last().is_some_and(|record| {
                         record.bytes.len() > record.lengths[0] + record.lengths[1]
                     }) {

@@ -225,19 +225,6 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
             Ok(Err(refusal)) => return refusal.log(),
             Err(_) => return Refusal::Opening.log(),
         };
-        let Opened {
-            data,
-            system,
-            databases,
-            store,
-            sweep,
-            insert,
-            #[cfg(feature = "test-install")]
-            restored,
-            #[cfg(feature = "test-install")]
-            routes_unconfirmed,
-            ..
-        } = opened;
         // Step 8: only here, after every account is migrated and a restore is closed, is anybody listened to. The order
         // of `Opening::open` stays: migrate, close, then listen here. The link first; the clients are the last socket.
         let lines = Lines::new(setup.clock);
@@ -257,23 +244,19 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
         #[cfg(not(feature = "test-install"))]
         let accounts = true;
         #[cfg(feature = "test-install")]
-        let accounts = {
-            let locks = Arc::new(crate::account_locks::AccountLocks::default());
-            let parts = clients::Parts {
-                data: &data,
-                locks: &locks,
-                system: &system,
-                store: &store,
-                random: setup.random,
-                wall: setup.wall,
-                registry: &registry,
-            };
-            let marks = [restored, routes_unconfirmed];
-            match join_clients(&setup.clients, unlocked.tls, marks, &parts, &mut tasks) {
-                Ok(accounts) => accounts,
-                Err(refusal) => return refusal.log(),
-            }
+        let accounts = match join_clients(setup, unlocked.tls, &opened, &registry, &mut tasks) {
+            Ok(accounts) => accounts,
+            Err(refusal) => return refusal.log(),
         };
+        let Opened {
+            data,
+            system,
+            databases,
+            store,
+            sweep,
+            insert,
+            ..
+        } = opened;
         match socket {
             Some(_) => serving(&health, accounts),
             None => health.set(State::Degraded),
@@ -339,21 +322,31 @@ fn sweeper(setup: &Setup, data: PathBuf, sweep: SweepAccount, system: Arc<System
     }
 }
 
-/// Binds the listener for clients and serves it, unless it is held back. `marks` is `restored` and
-/// `routes-unconfirmed`. Whether clients are served.
+/// Binds and serves the clients unless access mode or a restore mark holds them back.
 #[cfg(feature = "test-install")]
 fn join_clients(
-    clients: &Clients,
+    setup: &Setup,
     tls: Arc<rustls::ServerConfig>,
-    [restored, routes_unconfirmed]: [bool; 2],
-    parts: &clients::Parts<'_>,
+    opened: &Opened,
+    registry: &Registry,
     tasks: &mut JoinSet<()>,
 ) -> Result<bool, Refusal> {
-    if clients::held(clients, restored, routes_unconfirmed).is_some() {
+    let clients = &setup.clients;
+    if clients::held(clients, opened.restored, opened.routes_unconfirmed).is_some() {
         return Ok(false);
     }
     let bound = clients::bind(clients.listen).ok_or(Refusal::ClientSocket)?;
-    let served = clients::serve(clients, bound, tls, parts).ok_or(Refusal::Clients)?;
+    let locks = Arc::new(crate::account_locks::AccountLocks::default());
+    let parts = clients::Parts {
+        data: &opened.data,
+        locks: &locks,
+        system: &opened.system,
+        store: &opened.store,
+        random: setup.random,
+        wall: setup.wall,
+        registry,
+    };
+    let served = clients::serve(clients, bound, tls, &parts).ok_or(Refusal::Clients)?;
     tasks.spawn(served);
     Ok(true)
 }

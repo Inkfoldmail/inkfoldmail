@@ -24,6 +24,7 @@ use start::{NAME, Setup};
     expect(dead_code, reason = "a release serves nothing (O-31)")
 )]
 mod account_locks;
+mod administration;
 #[cfg_attr(
     not(any(test, feature = "test-install")),
     expect(dead_code, reason = "a release serves nothing (O-31)")
@@ -62,10 +63,6 @@ mod health;
     expect(dead_code, reason = "a release serves nothing (O-31)")
 )]
 mod http;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the join card of administration calls it")
-)]
 mod invites;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T37f calls it"))]
 mod links;

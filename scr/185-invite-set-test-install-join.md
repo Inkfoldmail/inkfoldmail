@@ -1,6 +1,6 @@
 # SCR-185: Serve Invite/set on the private test-install listener
 
-- Status: **proposed**. The CTO approved the scope for drafting on 2027-01-01. Implementation waits for independent review of this text and CTO acceptance.
+- Status: **accepted by the CTO under the CEO’s delegation**, 2027-01-01. The CTO read the whole text after independent Astra approval at `35637dd7`.
 - Date: 2027-01-01. Baseline: Train 26, `79672e39`. Card: T37e4.
 - Amends: [SCR-073, change 2](073-admin-methods.md#change-2-the-door), for Session timing, and the rollout ruling in [T34c](../plan/status/T34c.md), for runtime method recognition.
 - Protected parts touched: B5.6 capability timing and which method reaches the administration door. Existing wire forms, method errors and invariants are unchanged.
@@ -29,7 +29,8 @@ including repeated destroy IDs, up to 256. `update` is unknown to the typed
 reader and does not add to this count. Pass the table's `Allowed` into the existing
 `vault-core` handler. Its transaction still rechecks the caller's current device,
 active state and role. The invite lifetime of 1–86,400 seconds and the existing
-withdrawal, storage and audit rules continue to apply.
+withdrawal, storage and audit rules continue to apply. A wall clock before the Unix
+epoch or outside the timestamp range gives `serverFail` before writing anything.
 
 Grant T37e4 the internal `allow vault-core inkfold-admin-api` layer edge and the
 matching workspace manifest and lockfile edge. `InviteScope` stays confined to
@@ -38,7 +39,9 @@ receives the startup's shared system database, the data directory and the wall
 clock. The integrated T47b1a `Key/get` Arc and dispatch stay in place. This grant
 adds no account-store authority, new storage operation or external dependency.
 
-The staged listener is the private test install using disposable keys. The existing
+The staged listener is the private test install using disposable keys. It has no web
+identity. A browser cookie without a device access token and DPoP proof receives the
+existing HTTP 401 DPoP challenge at the native boundary. The existing
 `NoEdge` authority still refuses enrolment when the edge's authority is unavailable.
 The release, public-mode and restore holds still apply. Real enrolment and real
 mail remain gated by their existing prerequisites.

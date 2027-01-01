@@ -4169,6 +4169,7 @@ version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
  "hyper",
+ "inkfold-admin-api",
  "inkfold-authsvc",
  "inkfold-config",
  "inkfold-evp",

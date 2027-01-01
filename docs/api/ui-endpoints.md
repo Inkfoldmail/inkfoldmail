@@ -1177,10 +1177,19 @@ look up only when the person asks for it. Too many calls: `rateLimit` for the ca
 ["error",{"type":"unknownMethod"},"c0"]
 ```
 
-### 12.8 Administration: Open
+### 12.8 Administration
 
-Names are listed, shapes are not: `Account/*`, `Domain/*`, `Address/*`, `Invite/set`, `Device/revoke` for others, `AuditLog/query`,
-`OrgRecovery/*`, `Install/*`. The specification plans three roles:
+Private test installs serve `Invite/set` through the native authenticated JMAP listener. The Session
+lists `urn:x-inkfoldmail:admin` at top level. Send that capability in `using` and the exact
+`accountId: "install"`. Owners may invite any role and administrators may invite members. Send
+optional `create` entries with `accountUuid`, `inviteKey`, `login`, `role`, `quotaBytes`,
+`outboundPerDay` and `expiresIn` (1 to 86,400 seconds), or `destroy` with unused invite account IDs.
+A created entry returns its account ID and expiry in Unix seconds. An invalid server clock gives
+`serverFail`. This listener requires a native device access token and DPoP proof. A browser
+cookie alone receives the HTTP 401 DPoP challenge. The running test listener still refuses
+enrolment while edge authority is unavailable.
+
+Other administration methods await their runtime joins. The specification plans three roles:
 
 | | Owner | Admin | Member |
 |---|---|---|---|

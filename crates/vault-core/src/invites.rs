@@ -1,13 +1,14 @@
 //! `Invite/set` (SCR-070, decision 10; card T37e3): an owner or an administrator makes and withdraws invites.
 //! It writes `system.db` alone, through [`InviteScope`], and opens no account database.
 //!
-//! The caller has run the door's `judge` first: this handler takes no role. `InviteScope` reads the actor again
+//! The caller supplies the door's judgment. This handler takes no role. `InviteScope` reads the actor again
 //! in the transaction that writes, and judges the role that is given.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::Path;
 
+use inkfold_admin_api::{AdminMethod, Allowed};
 use inkfold_store::{AccountUuid, database_path};
 use inkfold_tenancy::system::{self as tenancy, SystemDb};
 use inkfold_wire::{
@@ -26,7 +27,9 @@ mod tests;
 /// # Errors
 ///
 /// `invalidArguments`, `forbidden` or `serverFail`.
+#[expect(clippy::needless_pass_by_value, reason = "one judged call runs once")]
 pub fn invite_set(
+    allowed: Allowed,
     db: &SystemDb,
     actor: AccountId,
     device: DeviceId,
@@ -34,6 +37,9 @@ pub fn invite_set(
     now: i64,
     arguments: Arguments,
 ) -> Result<Answer, MethodErrorType> {
+    if allowed.method() != AdminMethod::InviteSet {
+        return Err(MethodErrorType::ServerFail);
+    }
     let request: InviteSet = arguments.into_type().map_err(invalid)?;
     let mut asked = Vec::new();
     let mut make = Vec::new();

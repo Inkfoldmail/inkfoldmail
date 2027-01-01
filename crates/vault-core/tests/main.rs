@@ -57,7 +57,7 @@ mod as_root {
     use inkfold_config::TEST_MARKER;
     use inkfold_tenancy::system::SystemDb;
 
-    use super::fixtures::{SEED, certificate, input, pkcs8};
+    use super::fixtures::{DIRECTORY_SEED, SEED, certificate, input, pkcs8};
 
     /// The finished program, where every user can run it.
     const PROGRAM: &str = "T20D_PROGRAM";
@@ -105,10 +105,15 @@ mod as_root {
         }
     }
 
-    /// Version 7, with the link and the clients, which is all that this program reads.
+    /// Version 7, with the link, the clients and the Directory key.
     fn config() -> Vec<u8> {
         let id = format!("{:032x}", u128::from_be_bytes(install_ids()[0]));
         let certificate = certificate();
+        // The public half of `DIRECTORY_SEED`, by the crate that signs with it.
+        let directory = inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED)
+            .public_half()
+            .iter()
+            .fold(String::new(), |hex, byte| format!("{hex}{byte:02x}"));
         let edge = certificate.replace(OWN_PUBLIC, EDGE_PUBLIC);
         assert_ne!(edge, certificate);
         let toml = format!(
@@ -116,7 +121,8 @@ mod as_root {
              [link]\nvault = \"127.0.0.1:7443\"\n\
              vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n\
              [client]\nlisten = \"127.0.0.1:8444\"\napi_name = \"mail-api.example.org\"\n\
-             certificate = \"{CLIENT_CERTIFICATE}\"\n"
+             certificate = \"{CLIENT_CERTIFICATE}\"\n\
+             [vault]\ndirectory_key = \"{directory}\"\n"
         );
         // SCR-033, decisions 2 and 4: the signature, then the text.
         let length = (toml.len() as u64).to_be_bytes();
@@ -302,7 +308,7 @@ mod as_root {
 
     #[cfg(feature = "test-install")]
     fn keys() -> Vec<u8> {
-        input(&[&pkcs8(SEED), &super::fixtures::unhex(CLIENT_KEY)])
+        input(&[&pkcs8(SEED), &super::fixtures::unhex(CLIENT_KEY), DIRECTORY_SEED])
     }
 
     #[cfg(feature = "test-install")]
@@ -390,13 +396,13 @@ mod as_root {
         // Card T28e1: anything at `/data/auth` refuses at step 4, in every build (SCR-104, change 6).
         let auth = format!("{DATA}/auth");
         fs::create_dir(&auth).unwrap();
-        let mut refused = host.start(&input(&[&pkcs8(SEED)]));
+        let mut refused = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
         until("the end", || refused.child.try_wait().unwrap().is_some());
         assert_eq!(refused.child.wait().unwrap().code(), Some(1));
         let line = "vault-core: refusing to start: there is something at /data/auth: the login records belong in /auth, outside /data\n";
         assert_eq!(log(), line);
         fs::remove_dir(auth).unwrap();
-        let mut started = host.start(&input(&[&pkcs8(SEED)]));
+        let mut started = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
         until("the end", || started.child.try_wait().unwrap().is_some());
         assert_eq!(started.child.wait().unwrap().code(), Some(1));
         let line = "message=\"refusing to start: this version has no way to unlock its keys\"\n";

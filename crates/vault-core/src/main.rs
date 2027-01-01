@@ -39,6 +39,7 @@ mod databases;
     expect(dead_code, reason = "a release serves nothing (O-31)")
 )]
 mod devices;
+mod directory;
 #[cfg_attr(
     not(any(test, feature = "test-install")),
     expect(dead_code, reason = "a release serves nothing (O-31)")
@@ -128,6 +129,8 @@ const LAST_LINES: Duration = Duration::from_secs(1);
 /// What step 2 takes from the configuration.
 struct Configured {
     link: Link,
+    install_id: [u8; 16],
+    directory_key: [u8; 32],
     #[cfg(feature = "test-install")]
     clients: clients::Clients,
 }
@@ -141,6 +144,8 @@ fn main() -> ExitCode {
     let config = installed(Program::VaultCore, |config| {
         Ok(Configured {
             link: config.link()?.clone(),
+            install_id: *config.install_id(),
+            directory_key: config.vault()?.directory_key,
             #[cfg(feature = "test-install")]
             clients: clients::Clients::of(config)?,
         })
@@ -175,6 +180,8 @@ fn main() -> ExitCode {
         health: HEALTH.into(),
         operator_group: OPERATOR_GROUP,
         link: config.link,
+        install_id: config.install_id,
+        directory_key: config.directory_key,
         #[cfg(feature = "test-install")]
         clients: config.clients,
         clock: since_boot,

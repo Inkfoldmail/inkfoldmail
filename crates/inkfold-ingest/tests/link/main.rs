@@ -420,8 +420,14 @@ impl<T: Take> Vault<T> {
         self.notices.lock().unwrap().clone()
     }
 
+    /// Waits until every call has ended and its outcome is told. A place is free before that, and holds `work` until
+    /// after it. Beside the places, `work` and `port` are held by this and by each link alike.
+    // shortcut: a link that clones the port and only borrows the work is not counted; a test of that shape must not call idle()
     async fn idle(&self) {
-        until(|| self.work.taken() == 0).await;
+        until(|| {
+            self.work.taken() == 0 && Arc::strong_count(&self.work) == Arc::strong_count(&self.port)
+        })
+        .await;
     }
 }
 

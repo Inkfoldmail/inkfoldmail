@@ -1025,3 +1025,40 @@ fn the_limits_of_one_question() {
     let resolver = run(async { DnsResolver::new(SocketAddr::from(([127, 0, 0, 1], 53))) });
     assert_eq!(resolver.unwrap().bound, Duration::from_secs(10));
 }
+
+/// Card T24f2a: the preference of the host that the open step is about, and that of the best host, which stays.
+#[test]
+fn the_walk_tells_the_preference_of_the_open_host_and_the_best_delay() {
+    // The best host is an alias and is passed over; the next has two addresses.
+    let (first, second) = (host(1), host(2));
+    let zone = vec![
+        mx(10, &first),
+        mx(20, &second),
+        alias(&first, "elsewhere.example.net"),
+        a(&second, &public(2, 1)),
+        a(&second, &public(2, 2)),
+    ];
+    let fake = Fake::new(zone);
+    let mut walk = start(&fake, DOMAIN, None).unwrap();
+    let both = |walk: &Walk<'_>| (walk.preference(), walk.best());
+    assert_eq!(both(&walk), (None, Some(10)));
+    for (preference, looked_up) in [(10, &first), (20, &second)] {
+        assert!(matches!(walk.next_step(), Step::LookUp(name) if bare(name) == looked_up));
+        assert_eq!(both(&walk), (Some(preference), Some(10)));
+        let answer = run(look_up_host(&fake, looked_up));
+        walk.looked_up(&answer);
+    }
+    for _ in 0..2 {
+        assert!(matches!(walk.next_step(), Step::Connect(_)));
+        assert_eq!(both(&walk), (Some(20), Some(10)));
+        walk.connecting();
+    }
+    assert!(matches!(walk.next_step(), Step::End(NoHost::NoneLeft)));
+    assert_eq!(both(&walk), (None, Some(10)));
+
+    // The end comes while a host is open: it has no preference to tell any more.
+    let mut walk = start(&fake, DOMAIN, None).unwrap();
+    assert!(matches!(walk.next_step(), Step::LookUp(_)));
+    walk.out_of_time();
+    assert_eq!(both(&walk), (None, Some(10)));
+}

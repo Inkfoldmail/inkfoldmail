@@ -8,6 +8,7 @@ use inkfold_evp::{
     Budget as Frames, Deliver, DeliverPiece, EdgeToVault, FRAME, HANDSHAKE, Hello, LARGEST_FRAME,
     LARGEST_PIECE, Pin, SILENT, Uuid, VaultToEdge, edge_side,
 };
+use inkfold_signed::directory::{BUDGET, Decision, decide, read};
 use inkfold_store::{AuthContext, ItemType, MessageStore, Role};
 use inkfold_tenancy::system::{
     AccountId, DeviceId, InviteScope, Joining, Lifetime, MemberScope, NewInvite, QuotaLimit,
@@ -17,6 +18,7 @@ use rustls::crypto::aws_lc_rs::sign::any_eddsa_type;
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::sign::CertifiedKey;
 use rustls::{ClientConnection, StreamOwned};
+use zeroize::Zeroizing;
 
 use super::*;
 use crate::edge_link::{self, Lines, Socket};
@@ -65,6 +67,8 @@ pub(super) enum Said {
     Nack(u32, u16),
     /// The connection is over.
     Over,
+    /// The container of a `Directory` frame.
+    Directory(Vec<u8>),
     Nothing,
 }
 
@@ -101,8 +105,19 @@ impl Edge {
         self.stream.flush().ok()
     }
 
-    /// The next frame, or what there is instead within `wait`.
+    /// The next frame but a `Directory`, or what there is instead within `wait`.
     fn hear(&mut self, wait: Duration) -> Said {
+        loop {
+            // A vault with a row of `directory` sends one of its own (card T17d2).
+            match self.next(wait) {
+                Said::Directory(_) => {}
+                said => return said,
+            }
+        }
+    }
+
+    /// The next frame, or what there is instead within `wait`.
+    fn next(&mut self, wait: Duration) -> Said {
         // It can fail on a connection that the other side has closed.
         if self.stream.sock.set_read_timeout(Some(wait)).is_err() {
             return Said::Over;
@@ -112,6 +127,7 @@ impl Edge {
             if let Some((frame, taken)) = VaultToEdge::read(&self.unread, &mut budget).unwrap() {
                 let number = |id: [u8; 16]| u32::from_be_bytes(*id.first_chunk().unwrap());
                 let said = match frame {
+                    VaultToEdge::Directory(directory) => Said::Directory(directory.signed.to_vec()),
                     VaultToEdge::Welcome(_) => Said::Welcome,
                     VaultToEdge::Ack(ack) => Said::Ack(number(ack.delivery_id)),
                     VaultToEdge::Nack(nack) => Said::Nack(number(nack.delivery_id), nack.code),
@@ -382,7 +398,7 @@ fn each_deadline_of_the_link_is_that_of_inkfold_evp() {
         };
         let lines = Lines::new(since_the_start);
         let socket = Socket::bind(&link, Arc::new(own_key(SEED)), lines).unwrap();
-        tokio::spawn(edge_link::serve(socket, insert));
+        tokio::spawn(edge_link::serve(socket, insert, &edge_link::Quiet));
         let connect = || tokio::net::TcpStream::connect(("127.0.0.1", port));
 
         // A connection that says nothing.
@@ -573,6 +589,80 @@ fn mail_arrives_while_vault_auth_is_absent() {
     assert!(!home.path("auth").exists());
     let mut edge = Edge::up(port);
     assert_eq!(edge.deliver(&Record::new(1, ACCOUNTS[0])), Said::Ack(1));
+}
+
+/// What a Directory is made of: its key, one domain and one address.
+fn one_address(home: &Home) {
+    home.sql(
+        "INSERT INTO directory(id, dir_key) VALUES (1, zeroblob(32)); \
+         INSERT INTO domain VALUES (1, 'example.org', 'active', ''); \
+         INSERT INTO address VALUES (zeroblob(32), 1, x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'primary', 'active', NULL)",
+    );
+}
+
+/// The version of a Directory that an edge would take from the real start.
+fn taken(signed: Vec<u8>) -> u64 {
+    let public = inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED).public_half();
+    let mut budget = BUDGET;
+    let read = read(&public, Zeroizing::new(signed), &mut budget);
+    let directory = read.unwrap_or_else(|why| panic!("{why}"));
+    let version = directory.version();
+    let now = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let decided = decide(directory, None, &[0x17; 16], now);
+    assert!(matches!(decided, Ok(Decision::Take(_))));
+    version
+}
+
+/// The Directory of the real start: signed with the configured key, with the configured install id, at the wall clock,
+/// and held back while the mark is there.
+#[test]
+fn the_start_sends_its_directory_once_the_routes_are_confirmed() {
+    let home = Home::new();
+    accounts(&home);
+    one_address(&home);
+    let mark = home.path("data/routes-unconfirmed");
+    fs::write(&mark, "").unwrap();
+    let port = free_port();
+    let port_text = port.to_string();
+    let mut vault = start(&home, &[(PORT, &port_text)]);
+    let degraded = || {
+        home.health("GET /healthz")
+            .is_some_and(|answer| answer.ends_with(r#"{"state":"degraded"}"#))
+    };
+    until("degraded", || {
+        assert!(vault.child.try_wait().unwrap().is_none(), "{}", vault.log());
+        degraded()
+    });
+    let mut edge = Edge::up(port);
+    assert_eq!(edge.next(Duration::from_secs(3)), Said::Nothing);
+    fs::remove_file(&mark).unwrap();
+    let Said::Directory(signed) = edge.next(ANSWER) else {
+        panic!("no Directory");
+    };
+    taken(signed);
+    assert!(degraded(), "clearing the mark in flight did not restart the clients");
+}
+
+/// The clock of the start goes on: a day later the same content goes out again, with a higher version, and not before.
+/// With [`FAST`] a day is 24 s, so the third look, 30 s after the first issue, is the one.
+#[test]
+fn the_start_sends_the_same_directory_again_after_a_day() {
+    let home = Home::new();
+    accounts(&home);
+    one_address(&home);
+    let port = free_port();
+    let _vault = vault(&home, port, &[(FAST, "1")]);
+    let mut edge = Edge::up(port);
+    let Said::Directory(first) = edge.next(ANSWER) else {
+        panic!("no Directory");
+    };
+    assert_eq!(edge.next(Duration::from_secs(22)), Said::Nothing);
+    let Said::Directory(second) = edge.next(ANSWER) else {
+        panic!("no second Directory");
+    };
+    assert!(taken(second) > taken(first));
 }
 
 /// Mail for an account whose device was revoked, by the call that revokes, is stored like any other (T17c, test 6).

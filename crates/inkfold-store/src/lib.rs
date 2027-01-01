@@ -22,10 +22,11 @@ pub use budget::Budget;
 pub use database::{
     AccountStore, AliasLabel, Begin, Change, Changes, Created, Databases, Delivery, Device, Edit,
     Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, FirstKeys, Inserted, ItemType,
-    Joined, Keys, KeysNow, KeysPatch, Lease, LeaseError, LimitSet, Listed, Mailbox, MailboxPatch,
-    MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, NewMailbox, NewSubmission,
-    OutboundRow, OutboundState, PushHandle, PushHandles, PushSink, Role, SetDone, Settle,
-    Submission, SubmissionRefused, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
+    Joined, Keys, KeysNow, KeysPatch, LARGEST_PKESK_AND_ENVELOPE, Lease, LeaseError, LimitSet,
+    Listed, Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice,
+    NewMailbox, NewSubmission, OutboundRow, OutboundState, PushHandle, PushHandles, PushSink, Role,
+    SetDone, Settle, Submission, SubmissionRefused, SubmissionSet, SubmissionSetDone, Sweeping,
+    Thread, Usage,
 };
 pub use doors::{
     AccountHandle, AuthContext, CreateAccount, InsertDelivery, MessageStore, OutboundQueue,

@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use inkfold_config::Link;
 use inkfold_obs::{error, info, log_to_stderr, refuse, warn};
+use inkfold_signed::ed25519::SigningKey;
 use inkfold_store::{AccountStore, AccountUuid, InsertDelivery, SweepAccount, database_path};
 use inkfold_tenancy::system::{AccountId, SystemAfterRestore, SystemDb, SystemError};
 use inkfold_tenancy::{Error, Migration, UpgradeError, remove_old_sets, upgrade_all};
@@ -22,6 +23,7 @@ use tokio::time::sleep;
 #[cfg(feature = "test-install")]
 use crate::clients::{self, Clients};
 use crate::databases::PoolDatabases;
+use crate::directory::{Directories, Issuing};
 use crate::edge_link::{self, Key, Lines, Socket, Unbound};
 use crate::health::{self, Health, State};
 use crate::reserve::{self, Fill};
@@ -31,7 +33,7 @@ use crate::upkeep::{self, Sweeper};
 use inkfold_obs::Registry;
 
 #[cfg(test)]
-mod fixtures;
+pub mod fixtures;
 #[cfg(test)]
 pub mod tests;
 
@@ -66,6 +68,10 @@ pub struct Setup {
     /// What the clients are served with.
     #[cfg(feature = "test-install")]
     pub clients: Clients,
+    /// Both from the configuration, for the Directory.
+    pub install_id: [u8; 16],
+    /// `vault.directory_key`.
+    pub directory_key: [u8; 32],
     /// The clock of the pool and of the idle timer: one that goes on while the host sleeps.
     pub clock: fn() -> Duration,
     /// How often idle accounts are closed.
@@ -100,7 +106,7 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
     unlock::log_marker();
     crate::sandbox::log_in_force();
     step("log");
-    // Step 6 hands the link's key on to step 8, and the TLS of clients, made before any port.
+    // Step 6 hands the link and Directory keys and the clients' TLS on to step 8.
     match unlocked(setup, keys) {
         Ok(unlocked) => after_the_keys(setup, unlocked),
         Err(code) => code,
@@ -110,6 +116,7 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
 /// What step 6 hands on.
 struct Unlocked {
     link: Key,
+    directory: SigningKey,
     #[cfg(feature = "test-install")]
     tls: Arc<rustls::ServerConfig>,
 }
@@ -117,7 +124,7 @@ struct Unlocked {
 /// Step 6, and for a test install the checks of the key and the port for clients. A refusal is written by then.
 #[cfg(feature = "test-install")]
 fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
-    let keys = unlock::unlock_both(keys, &setup.link, &setup.clients.certificate);
+    let keys = unlock::unlock_both(keys, &setup.link, &setup.clients.certificate, &setup.directory_key);
     let keys = keys.map_err(|locked| {
         locked.log();
         ExitCode::FAILURE
@@ -129,17 +136,18 @@ fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
     let tls = tls.ok_or_else(|| Refusal::ClientKey.end())?;
     Ok(Unlocked {
         link: keys.link,
+        directory: keys.directory,
         tls,
     })
 }
 
 #[cfg(not(feature = "test-install"))]
 fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
-    let link = unlock::unlock(keys, &setup.link).map_err(|locked| {
+    let (link, directory) = unlock::unlock(keys, &setup.link, &setup.directory_key).map_err(|locked| {
         locked.log();
         ExitCode::FAILURE
     })?;
-    Ok(Unlocked { link })
+    Ok(Unlocked { link, directory })
 }
 
 /// From step 7 on.
@@ -226,8 +234,13 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
         } = opened;
         // Step 8: only here, after every account is migrated and a restore is closed, is anybody listened to. The order
         // of `Opening::open` stays: migrate, close, then listen here. The link first; the clients are the last socket.
-        let (link, key, lines) = (setup.link.clone(), unlocked.link, setup.clock);
-        let bind = move || Socket::bind(&link, copy_of(&key), Lines::new(lines));
+        let lines = Lines::new(setup.clock);
+        let bind = {
+            let link = setup.link.clone();
+            let key = unlocked.link;
+            let lines = Arc::clone(&lines);
+            move || Socket::bind(&link, copy_of(&key), Arc::clone(&lines))
+        };
         let socket = match first_bind(&bind) {
             Ok(socket) => socket,
             Err(refusal) => return refusal.log(),
@@ -257,12 +270,22 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
             None => health.set(State::Degraded),
         }
         step("serving");
+        let own = Directories(Arc::new(Issuing {
+            system: Arc::clone(&system),
+            key: unlocked.directory,
+            install_id: setup.install_id,
+            mark: data.join("routes-unconfirmed"),
+            wall: Box::new(setup.wall),
+            clock: Box::new(setup.clock),
+            lines,
+        }));
         tasks.spawn(link_task(
             socket,
             bind,
             Arc::clone(&health),
             accounts,
             insert,
+            own,
         ));
         // The end of the process closes the databases: nothing here waits for a call into them.
         std::mem::forget((Arc::clone(&system), databases.clone(), store));
@@ -345,6 +368,7 @@ async fn link_task(
     health: Arc<Health>,
     accounts: bool,
     insert: InsertDelivery,
+    own: Directories,
 ) {
     let socket = match socket {
         Some(socket) => socket,
@@ -359,7 +383,7 @@ async fn link_task(
         },
     };
     step("link");
-    edge_link::serve(socket, insert).await;
+    edge_link::serve(socket, insert, &own).await;
 }
 
 /// The link's key once more, for each try to bind.
@@ -783,6 +807,6 @@ fn absent_or_plain(path: &Path) -> bool {
 }
 
 /// Whether something has this name. What cannot be looked at counts as there.
-fn there(path: &Path) -> bool {
+pub fn there(path: &Path) -> bool {
     !matches!(fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }

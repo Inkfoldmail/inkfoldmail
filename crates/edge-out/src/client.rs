@@ -532,7 +532,7 @@ async fn write(stream: &mut impl Stream, bytes: &[u8]) -> Option<()> {
 
 /// What is refused before a byte is sent, in the order of SCR-098, decision 7. Gives whether the message has a byte
 /// above `0x7F`.
-fn check(transaction: &Transaction<'_>) -> Result<bool, Unfit> {
+pub(crate) fn check(transaction: &Transaction<'_>) -> Result<bool, Unfit> {
     let name = transaction.name;
     if !(1..=LONGEST_NAME).contains(&name.len()) || !name.iter().all(u8::is_ascii_graphic) {
         return Err(Unfit::Name);

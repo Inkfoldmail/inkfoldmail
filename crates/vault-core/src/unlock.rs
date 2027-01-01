@@ -1,6 +1,6 @@
-//! Step 6 of the start: the link's private key (SCR-074, part 2). Only a test install has a way to get it, from standard
-//! input, and only a build with the feature `test-install` contains it. **This is no format for keys at rest.** The key
-//! is checked and handed to the link (card T20d2).
+//! Step 6 of the start: the link's private key, the clients' key, and the seed of the Directory key (SCR-074, part 2; SCR-122). Only a test
+//! install has a way to get them, from standard input, and only a build with the feature `test-install` contains it.
+//! **This is no format for keys at rest.** The keys are checked and handed to the link (card T20d2) and to the Directory (card T17d2).
 //!
 //! Not reviewed by a cryptographer. For disposable test keys only.
 
@@ -12,6 +12,7 @@ use std::io::{ErrorKind, Read};
 use inkfold_config::{Error, Verified};
 use inkfold_config::{Link, TEST_MARKER};
 use inkfold_obs::{error, warn};
+use inkfold_signed::ed25519::SigningKey;
 
 use crate::edge_link::Key;
 #[cfg(feature = "test-install")]
@@ -46,6 +47,10 @@ pub enum Locked {
     OtherLinkKey,
     #[cfg(feature = "test-install")]
     OtherClientKey,
+    #[cfg(feature = "test-install")]
+    OtherDirectoryKey,
+    #[cfg(feature = "test-install")]
+    DirectoryKeyIsLinkKey,
 }
 
 impl Locked {
@@ -88,6 +93,16 @@ impl Locked {
                     "refusing to start: the key for clients is not that of the configured certificate"
                 );
             }
+            #[cfg(feature = "test-install")]
+            Self::OtherDirectoryKey => {
+                error!(
+                    "refusing to start: the key of the Directory is not vault.directory_key of the configuration"
+                );
+            }
+            #[cfg(feature = "test-install")]
+            Self::DirectoryKeyIsLinkKey => {
+                error!("refusing to start: the key of the Directory is the key of the link");
+            }
         }
     }
 }
@@ -107,7 +122,11 @@ pub fn log_marker() {
 
 /// Refuses, and does not read `input`.
 #[cfg(not(feature = "test-install"))]
-pub fn unlock(_input: File, _link: &Link) -> Result<Key, Locked> {
+pub fn unlock(
+    _input: File,
+    _link: &Link,
+    _directory_key: &[u8; 32],
+) -> Result<(Key, SigningKey), Locked> {
     Err(Locked::NoWay)
 }
 
@@ -121,17 +140,19 @@ pub fn client_certificate(config: &Verified) -> Result<Vec<u8>, Error> {
     config.client()?.certificate.clone().ok_or(Error::Value)
 }
 
-/// The two keys of a start.
+/// The three keys of a test install start.
 #[cfg(feature = "test-install")]
 pub struct Keys {
     /// Checked against the configured certificate, for the link.
     pub link: Key,
     /// For [`config`](crate::http::tls::config), in PKCS #8, wiped when it is dropped.
     pub client: Zeroizing<Vec<u8>>,
+    /// The checked key for issuing the Directory.
+    pub directory: SigningKey,
 }
 
-/// Step 6 (SCR-112, decision 1): exactly two items from `input` to its end, the link's key and then the key for
-/// clients, ECDSA P-256. Both are of their kind before either is matched to its certificate (decision 3).
+/// Step 6 (SCR-112, decision 1): exactly three items from `input` to its end: the link's key, the ECDSA P-256
+/// key for clients, and the Directory seed (SCR-122). Check their kinds before matching any of them.
 ///
 /// `input` is a copy of the descriptor of standard input, and never `std::io::stdin()`, which reads into a buffer of
 /// its own that nobody wipes.
@@ -139,10 +160,15 @@ pub struct Keys {
 /// # Errors
 /// As [`Locked`] says.
 #[cfg(feature = "test-install")]
-pub fn unlock_both(input: File, link: &Link, certificate: &[u8]) -> Result<Keys, Locked> {
+pub fn unlock_both(
+    input: File,
+    link: &Link,
+    certificate: &[u8],
+    directory_key: &[u8; 32],
+) -> Result<Keys, Locked> {
     let bytes = read(input, BUDGET)?;
     let items = items(&bytes, BUDGET)?;
-    let [link_key, client_item] = &*items else {
+    let [link_key, client_item, seed] = &*items else {
         return Err(Locked::WrongCount);
     };
     let link_key =
@@ -150,6 +176,8 @@ pub fn unlock_both(input: File, link: &Link, certificate: &[u8]) -> Result<Keys,
     // The copy has its final size and goes to the library.
     let copy = || PrivateKeyDer::from(PrivatePkcs8KeyDer::from(client_item.to_vec()));
     let client = p256(copy()).ok_or(Locked::KeyRefused)?;
+    let seed: &[u8; 32] = (*seed).try_into().map_err(|_| Locked::KeyRefused)?;
+    let directory = SigningKey::from_seed(seed);
     let certified = vec![link.vault_certificate.clone().into()];
     // An answer that says "unknown" is a refusal too.
     let link_key = CertifiedKey::new(certified, link_key);
@@ -157,7 +185,17 @@ pub fn unlock_both(input: File, link: &Link, certificate: &[u8]) -> Result<Keys,
     CertifiedKey::new(vec![certificate.to_vec().into()], client)
         .keys_match()
         .map_err(|_| Locked::OtherClientKey)?;
+    // These are public halves. The link's key ends its SubjectPublicKeyInfo.
+    let public = directory.public_half();
+    if public != *directory_key {
+        return Err(Locked::OtherDirectoryKey);
+    }
+    let link_public = link_key.key.public_key().ok_or(Locked::KeyRefused)?;
+    if link_public.as_ref().ends_with(&public) {
+        return Err(Locked::DirectoryKeyIsLinkKey);
+    }
     Ok(Keys {
+        directory,
         link: std::sync::Arc::new(link_key),
         client: Zeroizing::new(client_item.to_vec()),
     })

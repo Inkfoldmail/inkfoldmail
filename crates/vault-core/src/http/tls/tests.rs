@@ -689,7 +689,7 @@ fn a_list_without_http_1_1_fails_the_handshake() {
 #[test]
 fn an_expired_certificate_still_starts() {
     let expired = certificate(CLIENT_KEY, PAST);
-    assert!(read(&[&ed25519_key(), CLIENT_KEY], &expired).is_ok());
+    assert!(read(&[&ed25519_key(), CLIENT_KEY, DIRECTORY_SEED], &expired).is_ok());
     on_loopback(async {
         let vault = Vault::start(PAST, Limits::START).await;
         drop(vault.answers().await);
@@ -783,7 +783,10 @@ fn what_is_written_reaches_a_client_that_reads_late() {
     });
 }
 
-// ---- Step 6 with two items, and step 2.
+// ---- Step 6 with three items, and step 2.
+
+use crate::start::fixtures::DIRECTORY_SEED;
+use inkfold_signed::ed25519::SigningKey;
 
 fn link() -> Link {
     Link {
@@ -813,7 +816,11 @@ fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Unlocked {
     File::create_new(&path).unwrap().write_all(bytes).unwrap();
     let file = File::open(&path).unwrap();
     fs::remove_file(path).unwrap();
-    unlock_both(file, &link(), certificate).map(|keys| keys.client)
+    unlock_both(file, &link(), certificate, &directory_public()).map(|keys| keys.client)
+}
+
+fn directory_public() -> [u8; 32] {
+    SigningKey::from_seed(DIRECTORY_SEED).public_half()
 }
 
 fn read(items: &[&[u8]], certificate: &[u8]) -> Unlocked {
@@ -832,10 +839,10 @@ fn fails_after(bytes: &[u8]) -> (File, UnixStream) {
 fn an_input_that_cannot_be_read_to_its_end_gives_no_key() {
     let cert = certificate(CLIENT_KEY, VALID);
     // All that is needed has come when the read fails.
-    let (file, _open) = fails_after(&input(&[&ed25519_key(), CLIENT_KEY]));
-    assert_eq!(unlock_both(file, &link(), &cert).err(), Some(Locked::Cut));
+    let (file, _open) = fails_after(&input(&[&ed25519_key(), CLIENT_KEY, DIRECTORY_SEED]));
+    assert_eq!(unlock_both(file, &link(), &cert, &directory_public()).err(), Some(Locked::Cut));
     let (file, _open) = fails_after(&input(&[&ed25519_key()]));
-    assert_eq!(unlock_both(file, &link(), &cert).err(), Some(Locked::Cut));
+    assert_eq!(unlock_both(file, &link(), &cert, &directory_public()).err(), Some(Locked::Cut));
 }
 
 /// Each row of SCR-112, decision 3, that is found at step 6.
@@ -850,8 +857,8 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
     let link_key = ed25519_key();
     let other_link = [ED25519, &[9; 32]].concat();
     let long = vec![0; 4097];
-    let whole = input(&[&link_key, CLIENT_KEY]);
-    let both = |first: &[u8], second: &[u8]| read(&[first, second], &cert);
+    let whole = input(&[&link_key, CLIENT_KEY, DIRECTORY_SEED]);
+    let both = |first: &[u8], second: &[u8]| read(&[first, second, DIRECTORY_SEED], &cert);
     let mut rows = vec![
         (read(&[&link_key, &long], &cert), Locked::OverBudget, OVER),
         (read(&[&[][..]; 17], &cert), Locked::OverBudget, OVER),
@@ -863,7 +870,7 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
         (read(&[], &cert), Locked::WrongCount, COUNT),
         (read(&[&link_key], &cert), Locked::WrongCount, COUNT),
         (
-            read(&[&link_key, CLIENT_KEY, CLIENT_KEY], &cert),
+            read(&[&link_key, CLIENT_KEY, DIRECTORY_SEED, DIRECTORY_SEED], &cert),
             Locked::WrongCount,
             COUNT,
         ),
@@ -885,12 +892,12 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
             CLIENT,
         ),
         (
-            read(&[&link_key, CLIENT_KEY], &certificate(&other_p256(), VALID)),
+            read(&[&link_key, CLIENT_KEY, DIRECTORY_SEED], &certificate(&other_p256(), VALID)),
             Locked::OtherClientKey,
             CLIENT,
         ),
         (
-            read(&[&link_key, CLIENT_KEY], &[1, 2, 3]),
+            read(&[&link_key, CLIENT_KEY, DIRECTORY_SEED], &[1, 2, 3]),
             Locked::OtherClientKey,
             CLIENT,
         ),
@@ -901,7 +908,7 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
 #[test]
 fn two_items_give_the_key_for_clients() {
     let cert = certificate(CLIENT_KEY, VALID);
-    let key = read(&[&ed25519_key(), CLIENT_KEY], &cert).unwrap();
+    let key = read(&[&ed25519_key(), CLIENT_KEY, DIRECTORY_SEED], &cert).unwrap();
     assert_eq!(&key[..], CLIENT_KEY);
     assert!(config(private(&key), cert.into()).is_ok());
 }

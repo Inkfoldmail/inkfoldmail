@@ -6,7 +6,7 @@
 - Spec sections changed: none
 - Protected parts touched: none by this request. The state `unknown` of a submission is SCR-005's (C1), which is accepted
 - Human review needed: none for this request
-- Sources: card T25a ([T25](../plan/tasks/T25.md)); SCR-005, C1; the CTO's note on head 5cf77074 of pull request 380; the diff of `crates/inkfold-wire/tests/json/object_limits.rs` on the branch `514-t25a`
+- Sources: card T25a ([T19](../plan/tasks/T19.md), "T25a: submissions"); SCR-005, C1; the CTO's note on head 5cf77074 of pull request 380; the diff of `crates/inkfold-wire/tests/json/object_limits.rs` on the branch `514-t25a`
 
 ## What is asked
 

@@ -271,7 +271,8 @@ fn takes_the_default_versions(sources: &[Source]) -> Vec<&str> {
 }
 
 /// SCR-109, section 3: outgoing mail turns `tls12` of `rustls` on, and cargo then builds it into every program. What
-/// holds the link and the listeners at TLS 1.3 is the list of versions that each configuration names.
+/// holds the link and the listeners at TLS 1.3 is the list of versions that each configuration names. This is a
+/// tripwire for a new configuration and no more: the tests of each configuration are what hold its versions.
 #[test]
 fn inv_9_every_configuration_of_rustls_names_its_versions() {
     let source = |text: &str| Source {
@@ -306,6 +307,39 @@ fn inv_9_every_configuration_of_rustls_names_its_versions() {
     let text = fs::read_to_string(root().join(helper)).unwrap();
     assert!(text.contains(".with_safe_default_protocol_versions()"));
     assert!(product.iter().all(|source| source.path != helper));
+}
+
+/// The files of `edge-out` but `tls.rs` that call `dangerous()` of `rustls`.
+fn dangerous_outside_tls(sources: &[(String, String)]) -> Vec<&str> {
+    let calls = |(path, text): &&(String, String)| {
+        path.starts_with("crates/edge-out/")
+            && path != "crates/edge-out/src/tls.rs"
+            && tokens(text).contains(&"dangerous")
+    };
+    let found = sources.iter().filter(calls);
+    found.map(|(path, _)| path.as_str()).collect()
+}
+
+/// Card T23b4b: one file of `edge-out` decides what is not checked.
+#[test]
+fn only_tls_rs_of_edge_out_calls_dangerous() {
+    let call = "fn a() { builder.dangerous().with_custom_certificate_verifier(v); }";
+    let file = |path: &str, text: &str| (path.to_owned(), text.to_owned());
+    let made_up = [
+        file("crates/edge-out/src/connect.rs", call),
+        file("crates/edge-out/src/tls/tests.rs", call),
+        file("crates/edge-out/src/tls.rs", call),
+        file("crates/inkfold-evp/src/pinned.rs", call),
+        file("crates/edge-out/src/main.rs", "// dangerous()"),
+    ];
+    assert_eq!(
+        dangerous_outside_tls(&made_up),
+        [
+            "crates/edge-out/src/connect.rs",
+            "crates/edge-out/src/tls/tests.rs"
+        ]
+    );
+    assert_eq!(dangerous_outside_tls(&sources()), [""; 0]);
 }
 
 /// The features that cargo resolves for `rustls` in a build of the whole workspace, over these kinds of edges.

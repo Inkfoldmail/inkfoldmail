@@ -37,6 +37,10 @@ pub(super) enum Action {
     OffboardingStarted,
     InviteMade(Role),
     InviteWithdrawn,
+    /// The number of the domain. A domain is no account: the target is 16 zero bytes.
+    DomainAdded(i64),
+    /// As [`Self::DomainAdded`].
+    DomainActivated(i64),
 }
 
 impl Action {
@@ -52,6 +56,8 @@ impl Action {
             Self::OffboardingStarted => (7, vec![]),
             Self::InviteMade(role) => (8, vec![number(role)]),
             Self::InviteWithdrawn => (9, vec![]),
+            Self::DomainAdded(domain) => (10, domain.to_be_bytes().into()),
+            Self::DomainActivated(domain) => (11, domain.to_be_bytes().into()),
         }
     }
 }
@@ -77,8 +83,15 @@ pub(super) fn name(number: u8, detail: &[u8]) -> Option<&'static str> {
         (7, 0) => Some("offboardingStarted"),
         (8, 1) if matches!(detail, [1..=3]) => Some("inviteMade"),
         (9, 0) => Some("inviteWithdrawn"),
+        (10, 8) if domain(detail).is_some() => Some("domainAdded"),
+        (11, 8) if domain(detail).is_some() => Some("domainActivated"),
         _ => None,
     }
+}
+
+/// The number of a domain in the detail of an entry. None below 1.
+pub(super) fn domain(detail: &[u8]) -> Option<i64> {
+    Some(i64::from_be_bytes(detail.try_into().ok()?)).filter(|number| *number >= 1)
 }
 
 /// Adds an entry in the transaction of the change it tells of, which holds the write lock. `at` is in whole
@@ -195,7 +208,7 @@ pub(super) fn repeated<'a>(entry: &'a [u8], budget: &mut Budget) -> Option<[Valu
         1 if number != 6 => ValueRef::Blob(actor),
         _ => return None,
     };
-    if usize::from(length) != detail.len() {
+    if usize::from(length) != detail.len() || (matches!(number, 10 | 11) && *target != [0; 16]) {
         return None;
     }
     let action = ValueRef::Text(name(number, detail)?.as_bytes());

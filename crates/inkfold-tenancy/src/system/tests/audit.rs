@@ -391,3 +391,108 @@ fn a_device_of_a_damaged_account_id_is_revoked_without_an_entry() {
     assert_eq!(entries(&db), 0);
     assert_eq!(db.damaged(), Ok(Damaged { ids: 2, intents: 0 }));
 }
+
+/// SCR-003, part a, decision 7: the two entries about a domain, byte for byte.
+#[test]
+fn the_entries_about_a_domain_have_their_bytes() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let nobody = AccountId([0; 16]);
+    let by = AccountId([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    add(&db, 1_798_000_000, None, nobody, Action::DomainAdded(1));
+    add(
+        &db,
+        1_798_000_060,
+        Some(by),
+        nobody,
+        Action::DomainActivated(2),
+    );
+    add(&db, 1_798_000_120, Some(by), nobody, Action::DomainAdded(3));
+    let stored: Vec<Vec<u8>> = lock(&db.writer)
+        .prepare("SELECT entry FROM audit ORDER BY seq")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        hex(&stored[0]),
+        "01000000006b2b4d800a000000000000000000000000000000000000000000000000000000000000000000080000000000000001"
+    );
+    assert_eq!(
+        hex(&stored[1]),
+        "01000000006b2b4dbc0b01000102030405060708090a0b0c0d0e0f00000000000000000000000000000000080000000000000002"
+    );
+    assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))));
+
+    let entry = |number: u8, target: u8, detail: &[u8]| {
+        let length = u8::try_from(detail.len()).unwrap();
+        [
+            &[1],
+            &[0; 8][..],
+            &[number, 0],
+            &[0; 16],
+            &[target; 16],
+            &[length],
+            detail,
+        ]
+        .concat()
+    };
+    let one = 1_i64.to_be_bytes();
+    for number in [10, 11] {
+        assert!(audit::repeated(&entry(number, 0, &one), &mut Budget::new(299)).is_some());
+        for bad in [
+            entry(number, 1, &one),
+            entry(number, 0, &one[1..]),
+            entry(number, 0, &0_i64.to_be_bytes()),
+            entry(number, 0, &(-1_i64).to_be_bytes()),
+        ] {
+            assert!(
+                audit::repeated(&bad, &mut Budget::new(299)).is_none(),
+                "{bad:?}"
+            );
+        }
+    }
+
+    // Owners and administrators see them; a member does not, also not one whose id is 16 zero bytes.
+    let shown = |actor, device, about| {
+        AdminScope::new(&db, actor, device)
+            .log(None, 9, about)
+            .unwrap()
+            .list
+    };
+    let all = shown(ANNA, ANNAS, None);
+    let told: Vec<_> = all
+        .iter()
+        .map(|entry| (entry.action, entry.account.is_none(), entry.domain))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("domainAdded", true, Some(3)),
+            ("domainActivated", true, Some(2)),
+            ("domainAdded", true, Some(1)),
+        ]
+    );
+    assert!(shown(ANNA, ANNAS, Some(nobody)).is_empty());
+    assert!(shown(BEN, BENS, None).is_empty());
+    let device = DeviceId([8; 16]);
+    run_sql(
+        &db,
+        "INSERT INTO account VALUES(zeroblob(16),'zero','member','active',1,1,NULL,1); \
+         INSERT INTO device_index(device_id, account_uuid) VALUES(x'08080808080808080808080808080808', zeroblob(16))",
+    );
+    assert!(shown(nobody, device, None).is_empty());
+
+    // A row whose column says one thing and whose entry another is not left out.
+    run_sql(
+        &db,
+        "UPDATE audit SET action='accountSuspended' WHERE seq=1",
+    );
+    let failed = AdminScope::new(&db, nobody, device).log(None, 9, None);
+    assert_eq!(failed.err(), Some(AdminError::DamagedEntry(1)));
+}
+
+fn run_sql(db: &SystemDb, sql: &str) {
+    lock(&db.writer).execute_batch(sql).unwrap();
+}

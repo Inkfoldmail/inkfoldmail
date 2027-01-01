@@ -365,6 +365,23 @@ jobs:
             grep --quiet "^test $test \.\.\. ok\$" disk.txt
           done
 
+      # The sandbox of `vault-core` (cards T28e1 and T28e2). Root starts only the test of the login folder.
+      - name: Run vault-core in its sandbox (cards T28e1, T28e2)
+        shell: bash
+        run: |
+          binaries() {
+            cargo test --profile test-install --features test-install --locked --package vault-core --target "$MUSL_TARGET" --no-run --message-format=json "$@" \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable'
+          }
+          "$(binaries --test one_thread)" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          binary=$(binaries --bin vault-core)
+          "$binary" sandbox_tests:: 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 23 passed; 0 failed; 1 ignored;' sandbox.txt
+          test=sandbox_tests::login::the_login_folder_cannot_be_opened
+          sudo "$binary" --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
       - name: Run the hand-over of edge-smtpd with real UIDs
         shell: bash
         run: |
@@ -515,6 +532,28 @@ jobs:
             done
           done
 
+      # The sandbox tests (card T28d), then one start of the program that the step before has left.
+      - name: Run vault-auth in its sandbox (card T28d)
+        shell: bash
+        run: |
+          cargo test --release --locked --package vault-auth --features one-thread-test --bin vault-auth --test one_thread --target "$MUSL_TARGET" --no-run --message-format=json > built.txt
+          program() {
+            jq --raw-output --arg name "$1" 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == $name) | .executable' built.txt
+          }
+          "$(program one_thread)" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          tests=$(program vault-auth)
+          "$tests" sandbox 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 20 passed; 0 failed; 1 ignored;' sandbox.txt
+          mkdir /tmp/t28d-disk
+          sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/t28d-disk
+          test=answers::tests::sandboxed::a_full_disk_is_a_failed_login_and_not_an_end
+          T28D_SMALL_DISK=/tmp/t28d-disk "$tests" --ignored --exact "$test" | tee disk.txt
+          grep --quiet "^test $test \.\.\. ok\$" disk.txt
+          test=answers::tests::started::a_missing_directory_of_the_socket_is_no_start
+          sudo env T22D3B_PROGRAM=/tmp/vault-auth /tmp/vault-auth-tests --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
       # A test install on the real paths, which this machine has not: it is thrown away. A test build, never `--release`
       # (SCR-074, rule 5). Each start card adds its program to the second build, with `--features inkfold-config/test-install`.
       - name: Make a test install and start programs in it (card T31a1)
@@ -531,7 +570,12 @@ jobs:
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-keyd" /tmp/t31a1-programs/
           cargo build --profile test-install --features inkfold-config/test-install --locked --package edge-smtpd --target "$MUSL_TARGET"
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-smtpd" /tmp/t31a1-programs/
-          for program in edge-keyd edge-smtpd; do
+          # Card T31a2: the two programs between which a record goes.
+          cargo build --profile test-install --features inkfold-config/test-install --locked --package edge-spool --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-spool" /tmp/t31a1-programs/
+          cargo build --profile test-install --features test-install --locked --package vault-core --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/vault-core" /tmp/t31a1-programs/
+          for program in edge-keyd edge-smtpd edge-spool vault-core; do
             grep --quiet --text --fixed-strings "$marker" "/tmp/t31a1-programs/$program"
           done
           # Outside the home folder, so that every user of the install can run them.
@@ -552,8 +596,15 @@ jobs:
             edge_keyd_signs_in_the_install \
             edge_keyd_refuses_keys_that_are_not_the_installs \
             a_program_that_ends_when_its_peer_is_gone_does_not_fail_the_way_down \
-            inv_7_no_key_of_edge_keyd_is_in_a_log; do
-            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            inv_7_no_key_of_edge_keyd_is_in_a_log \
+            a_record_becomes_one_row_in_its_own_account \
+            a_record_waits_while_the_vault_is_off \
+            a_refused_record_stays_at_the_edge \
+            inv_1_a_kill_of_the_vault_leaves_one_row \
+            a_wrong_certificate_either_way_delivers_nothing \
+            inv_7_no_id_or_byte_of_the_record_is_in_a_log; do
+            # `vault-core` does not start with fewer than 8192 open files.
+            sudo bash -c 'ulimit -l unlimited && ulimit -n 8192 && exec "$0" "$@"' \
               env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \
               /tmp/inkfold-testkit-install --ignored --exact --show-output "tests::$test" | tee root.txt
             grep --quiet "^test tests::$test \.\.\. ok\$" root.txt

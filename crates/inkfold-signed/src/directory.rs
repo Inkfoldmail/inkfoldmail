@@ -447,10 +447,11 @@ impl Current {
 }
 
 /// The `hmac_addr` of an address, for whoever makes a [`Row`]. The halves are as in [`Current::find`], and `domains` are
-/// those that go into the Directory. `None` if the install can have no such address: what the lookup never finds, and a
+/// all domains of the install, also those that are not active. `None` if the install can have no such address: what the lookup never finds, and a
 /// local part with a `+`, because the lookup cuts that off.
 ///
-/// The caller bounds the text of the address before this call (INV-5), and neither stores nor logs it.
+/// The caller bounds the text of the address before this call (INV-5), and does not log it. It does not store it either,
+/// but for a primary address, whose text is also the account's login (SCR-003, part a, decision 1).
 #[must_use]
 pub fn row_key(
     dir_key: &[u8; 32],

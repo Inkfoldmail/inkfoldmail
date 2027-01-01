@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::{Mutex as Line, Notify, OwnedMutexGuard};
 
-/// The share of one answer of the API: up to 8,388,608 bytes, and then one more call of up to as many.
+/// The share of one answer of the API as written: up to 7,339,008 bytes of entries, then one more call of up to
+/// 8,388,608, and the call ids and framing (SCR-143).
 pub(super) const MOST_ANSWER: usize = 16_777_216;
 /// The most elements of lists and members of objects in one request of the API (SCR-060, decision 2).
 pub(super) const MOST_ITEMS: usize = 65_536;

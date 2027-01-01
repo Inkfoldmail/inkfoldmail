@@ -231,7 +231,7 @@ fn an_old_install_is_copied_once_and_migrated() {
     assert_eq!(seen, [(0, 4), (1, 4), (2, 4), (3, 4), (4, 4)]);
     assert_eq!(data.sets(), [SET]);
     assert_old_set(&data, SET);
-    assert_eq!(data.system_version(), 4);
+    assert_eq!(data.system_version(), 5);
     for number in 1..=3 {
         assert_eq!(data.version_of(number), 4);
     }
@@ -297,7 +297,7 @@ fn a_crash_at_any_step_ends_as_an_unbroken_start_with_one_old_set() {
         assert_eq!(data.sets(), [SET], "step {step}");
         assert_old_set(&data, SET);
         assert_eq!(data.contents(), whole.contents(), "step {step}");
-        assert_eq!(data.system_version(), 4, "step {step}");
+        assert_eq!(data.system_version(), 5, "step {step}");
     }
     let data = Data::three();
     assert!(!stopped(test, steps, &data.dir), "a step is not covered");
@@ -466,7 +466,7 @@ fn a_newer_database_stops_the_start_before_anything() {
             data.system()
                 .execute_batch(
                     "INSERT INTO migration VALUES('system',2,0),('system',3,0),('system',4,0),\
-                     ('system',5,0)",
+                     ('system',5,0),('system',6,0)",
                 )
                 .unwrap();
         } else {

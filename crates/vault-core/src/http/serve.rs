@@ -18,9 +18,10 @@ use hyper::http::request::Parts;
 use hyper::server::conn::http1::Builder;
 use hyper::service::service_fn;
 use hyper::{Request, Response, Version};
-use inkfold_authsvc::gate::Purpose;
+use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_jmap::{BaseAddress, MAX_CONCURRENT_REQUESTS, MAX_SIZE_REQUEST, MAX_SIZE_UPLOAD};
 use inkfold_obs::warn;
+use inkfold_wire::{DeviceId, LoginStart, RefreshRequest};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -32,12 +33,13 @@ use super::answer::{Answer, Content, Nonce, Refusal, respond};
 use super::body::{Failure, gather};
 use super::ceiling::{AnswerShare, Ceiling, MOST_ANSWER, hold};
 use super::io::{Io, Timer};
-use super::path::{Route, route};
+use super::open;
+use super::path::{self, Route, route};
 use crate::places::Places;
 use crate::ports::{AccountId, Store};
 use crate::upload::PER_ACCOUNT;
 
-const DPOP: HeaderName = HeaderName::from_static("dpop");
+pub(super) const DPOP: HeaderName = HeaderName::from_static("dpop");
 
 /// The wait after an `accept` that failed, unless the error is about one connection only, as in `edge-smtpd`.
 const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
@@ -83,11 +85,14 @@ pub struct Limits {
     pub uploads: usize,
     /// Downloads at once in the install. Each holds a thread.
     pub downloads: usize,
+    /// Calls without a token at once in the install: what bounds a stranger (D4-8).
+    pub strangers: usize,
     /// Open at once.
     pub connections: usize,
     /// Bytes in all connections together, of bodies held in memory, of the values read from them and of unsent
-    /// answers of the API. A body takes twice its length before its first byte. A request of the API takes the rest of
-    /// its values and its answer in one share, before its JSON is read.
+    /// answers of the API. A body takes twice its length before its first byte, except that of a call without a token,
+    /// which takes it once the body is read (so each connection may hold up to 4,096 bytes outside the ceiling). A
+    /// request of the API takes the rest of its values and its answer in one share, before its JSON is read.
     pub ceiling: usize,
 }
 
@@ -109,6 +114,7 @@ impl Limits {
         others: 4,
         uploads: 32,
         downloads: 32,
+        strangers: 16,
         connections: 1_000,
         ceiling: 75_497_472,
     };
@@ -129,9 +135,14 @@ impl Settings {
         let fits = (8_192..=65_536).contains(&limits.buffer)
             && (1..=limits.buffer).contains(&limits.head)
             && (1..=limits.head).contains(&limits.fields)
-            && [limits.connections, limits.uploads, limits.downloads]
-                .iter()
-                .all(|places| (1..=Semaphore::MAX_PERMITS).contains(places))
+            && [
+                limits.connections,
+                limits.uploads,
+                limits.downloads,
+                limits.strangers,
+            ]
+            .iter()
+            .all(|places| (1..=Semaphore::MAX_PERMITS).contains(places))
             && limits.others > 0
             && limits.ceiling >= MOST_OF_ONE
             && [
@@ -228,11 +239,37 @@ impl From<Ended> for Refusal {
     }
 }
 
+/// The body of a login finish. KE3 is on the heap from the reader on: a move of this copies a pointer and not KE3.
+pub struct Finish {
+    pub device: DeviceId,
+    /// Wiped when dropped.
+    pub ke3: Box<Zeroizing<[u8; 64]>>,
+}
+
+/// The three calls without a token (SCR-060, decision 5). The proof is checked inside, against the device that the body
+/// names. The deadline is the server's; a client that leaves does not end a call.
+pub trait Strangers: Send + Sync + 'static {
+    fn login_start(
+        &self,
+        body: LoginStart,
+        signed: Signed<'_>,
+    ) -> impl Future<Output = Told> + Send;
+
+    fn login_finish(&self, body: Finish, signed: Signed<'_>) -> impl Future<Output = Told> + Send;
+
+    /// A reused refresh token revokes the device, and *revoked* is told only once that is stored.
+    fn refresh(
+        &self,
+        body: RefreshRequest,
+        signed: Signed<'_>,
+    ) -> impl Future<Output = Told> + Send;
+}
+
 /// The check of the caller, and what a caller can do to its own tokens and password.
 ///
 /// Each call has a deadline, and is dropped where it waits when that passes or the client leaves. A logout and the two
 /// halves of a password change are not dropped with the client: they hold its place until they are answered.
-pub trait Checks: Send + Sync + 'static {
+pub trait Checks: Strangers {
     type Token: Send;
     /// What the second step needs of the first.
     type Step: Send;
@@ -324,16 +361,16 @@ impl From<Refusal> for Stop {
 /// What the fields of an answer say about the way to it.
 pub struct Way {
     /// There once the first step has passed.
-    nonce: Option<Nonce>,
+    pub(super) nonce: Option<Nonce>,
     /// Nobody will read the rest of the request.
     pub closes: bool,
 }
 
 pub struct Server<C, W, S> {
     /// The text of the address, for the URL that a proof is compared with.
-    base: String,
+    pub(super) base: String,
     pub limits: Limits,
-    checks: C,
+    pub(super) checks: C,
     work: W,
     pub store: S,
     /// The requests of the API that run now.
@@ -346,7 +383,9 @@ pub struct Server<C, W, S> {
     /// The uploads and the downloads of the install.
     pub uploading: Arc<Semaphore>,
     downloading: Arc<Semaphore>,
-    ceiling: Arc<Ceiling>,
+    pub(super) ceiling: Arc<Ceiling>,
+    /// The calls without a token of the install.
+    pub(super) strangers: Arc<Semaphore>,
 }
 
 /// Accepts connections and serves each in a task of its own. If this is dropped, the open ones go on.
@@ -379,6 +418,7 @@ pub async fn listen<L: Listener, C: Checks>(
         uploading: Arc::new(Semaphore::new(limits.uploads)),
         downloading: Arc::new(Semaphore::new(limits.downloads)),
         ceiling: Ceiling::new(limits.ceiling),
+        strangers: Arc::new(Semaphore::new(limits.strangers)),
     });
     let mut said_full: Option<Instant> = None;
     loop {
@@ -451,6 +491,12 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         body: Incoming,
         way: &mut Way,
     ) -> Result<(Answer, Option<AnswerShare>), Stop> {
+        self.served(head).await?;
+        // The three calls without a token have an order of their own from here on.
+        if let Some(call) = path::open(&head.method, &head.uri) {
+            let answer = open::answer(self, call?, head, body, way).await?;
+            return Ok((answer, None));
+        }
         let (route, token, proof) = self.before_the_proof(head).await?;
         // The path is all of the target: there is no query, and `hyper` has dropped a `#` and what is behind it.
         let url = format!("{}{}", self.base, head.uri.path());
@@ -474,17 +520,22 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         }
     }
 
-    /// Rows 1b to 7, and of row 8 the bytes of the field.
-    async fn before_the_proof<'a>(
-        &self,
-        head: &'a Parts,
-    ) -> Result<(Route, C::Token, &'a str), Refusal> {
+    /// Rows 1b and 2.
+    async fn served(&self, head: &Parts) -> Result<(), Refusal> {
         if head.version != Version::HTTP_11 || only(&head.headers, HOST).is_none() {
             return Err(Refusal::NotRequest);
         }
         if !self.in_time(self.checks.serving()).await? {
             return Err(Refusal::NotServing);
         }
+        Ok(())
+    }
+
+    /// Rows 3 to 7, and of row 8 the bytes of the field.
+    async fn before_the_proof<'a>(
+        &self,
+        head: &'a Parts,
+    ) -> Result<(Route, C::Token, &'a str), Refusal> {
         let route = route(&head.method, &head.uri)?;
         let token = only(&head.headers, AUTHORIZATION)
             .and_then(credentials)
@@ -675,7 +726,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
     }
 
     /// The answer of a check. One that does not come in time is a fault of ours (SCR-064, decision 4).
-    async fn in_time<T>(&self, check: impl Future<Output = T>) -> Result<T, Refusal> {
+    pub(super) async fn in_time<T>(&self, check: impl Future<Output = T>) -> Result<T, Refusal> {
         let answer = timeout(self.limits.check, check).await;
         answer.map_err(|_| Refusal::Fault)
     }
@@ -697,7 +748,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
 }
 
 /// The declared length of a body, 0 for a request without one, and `None` for a chunked one.
-fn length(body: &Incoming) -> Option<usize> {
+pub(super) fn length(body: &Incoming) -> Option<usize> {
     let bytes = body.size_hint().exact()?;
     Some(usize::try_from(bytes).unwrap_or(usize::MAX))
 }
@@ -742,6 +793,19 @@ fn after_the_proof(
             };
         }
     };
+    fields_of_a_body(headers, kind, wrong_kind, length, most, too_long)?;
+    Ok((most, too_long))
+}
+
+/// Row 11 where a body belongs, and the declared length of row 12.
+pub(super) fn fields_of_a_body(
+    headers: &HeaderMap,
+    kind: &str,
+    wrong_kind: Refusal,
+    length: Option<usize>,
+    most: usize,
+    too_long: Refusal,
+) -> Result<(), Refusal> {
     if only(headers, CONTENT_TYPE).is_none_or(|here| here != kind) {
         return Err(wrong_kind);
     }
@@ -756,11 +820,11 @@ fn after_the_proof(
     if length.is_some_and(|bytes| bytes > most) {
         return Err(too_long);
     }
-    Ok((most, too_long))
+    Ok(())
 }
 
 /// The value of a field that is there exactly once.
-fn only(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
+pub(super) fn only(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?;
     values.next().is_none().then_some(value)

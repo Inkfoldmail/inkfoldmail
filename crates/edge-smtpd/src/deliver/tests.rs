@@ -1368,6 +1368,40 @@ async fn a_check_past_480_seconds_is_451() {
     assert!(slot.is_ok(), "the slot is held");
 }
 
+/// R7: the bound on the check is 480 seconds from the end of the data. The read back takes eight frames, 400 seconds.
+#[tokio::test]
+async fn the_check_ends_480_seconds_after_the_end_of_the_data() {
+    log::install();
+    for (past, outcome) in [(60, Outcome::Stored), (100, Outcome::Failed)] {
+        let rig = Rig::new(Plan {
+            slow_read_back: Duration::from_secs(50),
+            ..Plan::default()
+        });
+        let message = [MARKED, &b"a\r\n".repeat(5 * CHUNK / 2)].concat();
+        let got = rig
+            .with(&[ALICE], no_points, async |mut delivery| {
+                assert_eq!(delivery.piece(&message).await, None);
+                let end = Instant::now() - Duration::from_secs(past);
+                delivery.end(checked_as_failed(), end).await
+            })
+            .await;
+        assert_eq!(got, outcome, "{past}");
+        let timed_out = log::output().contains("check time");
+        assert_eq!(timed_out, outcome == Outcome::Failed, "{past}");
+    }
+}
+
+/// Step 3a: one copy for each account, however many of its addresses the message has.
+#[test]
+fn the_copies_are_counted_by_account() {
+    let accounts_of_nine = (0..9u8).map(|at| Some(Account([at % 8; 16]))).collect();
+    let envelope = Envelope {
+        accounts: accounts_of_nine,
+        ..Envelope::default()
+    };
+    assert_eq!(accounts(&envelope), 8);
+}
+
 /// R7: the hour of the record is that of the end of the data. `NOW` is the first second of its hour.
 #[tokio::test]
 async fn the_record_has_the_hour_of_the_end_of_the_data() {
@@ -1450,15 +1484,6 @@ async fn a_message_above_the_cap_does_not_wait_for_the_slot() {
     .await;
     assert_eq!(got.ok(), Some(Outcome::NoRoom));
     assert_eq!(lock(&rig.had).read_backs, 0);
-    // Nine addresses of eight accounts are eight copies.
-    let mut addresses = accounts;
-    addresses[8] = accounts[0];
-    let waits = timeout(
-        Duration::from_secs(2),
-        rig.deliver_to(&addresses, no_points, &message),
-    )
-    .await;
-    assert!(waits.is_err(), "addresses were counted");
     // One account fewer passes the cap and waits.
     let waits = timeout(
         Duration::from_secs(2),

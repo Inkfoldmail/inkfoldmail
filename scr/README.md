@@ -229,6 +229,7 @@ The requests that came with the combined card text of 2026-12-30:
 | [201](201-account-query-test-install.md) | B5.6 staging through SCR-185 | Add the existing read-only `Account/query` to the native private test listener and name the startup test extension | Accepted by the CTO under the CEO’s delegation, 2027-01-01 |
 | [203](203-key-set-test-install-join.md) | none | Test-only T47b5 dispatch and reserved T17e2 activation witness | Accepted by the CTO under the CEO's delegation for T47b5 test-only dispatch after independent Astra review. T17e2 activation remains proposed |
 | [205](205-joining-state-mismatch-response.md) | B5.6 through SCR-071 | Define one standalone HTTP 409 response for the signed-list precondition in linking and recovery | Accepted by the CTO under the CEO’s delegation, 2027-01-01 |
+| [210](210-t24e-verified-device-pair.md) | B5.4 through SCR-108 decision 8 | T24e4a validates a supplied KeyBundle and signed DeviceList under one trusted pin for fixture use | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [237](237-t31a4-fixture-and-repository-checks.md) | none | T31a4 declares its existing login fixture as an ordinary Rust module and reads the bare Cargo feature list in the existing repository check | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

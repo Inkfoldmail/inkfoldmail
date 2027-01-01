@@ -14,7 +14,7 @@ Two merged tests change. Neither is renamed, moved, deleted or skipped, no time 
 
 1. `a_download_may_take_longer_than_an_answer_and_not_longer_than_its_own_deadline`, its last check, in both rounds.
    - Before: one whole download of another account, which had to answer `200 OK` at once with its whole blob.
-   - Now: it asks, reads the status line only, and asks again after 5 ms until the line is `HTTP/1.1 200 OK`.
+   - Now: it asks, reads the status line only, and after a `503` asks again after 5 ms until the line is `HTTP/1.1 200 OK`; any other line fails.
 2. `a_program_without_the_feature_refuses_at_step_6_and_reads_no_key`, through `Home::start`, which the start tests share.
    - Before: the write of the keys to the child's standard input had to succeed.
    - Now: in a build without the feature `test-install` it may also fail with `BrokenPipe`; any other error fails. With the feature nothing changes. Without the feature this test is the only caller.

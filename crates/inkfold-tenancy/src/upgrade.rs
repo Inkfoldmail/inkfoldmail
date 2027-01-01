@@ -15,7 +15,7 @@ use rusqlite::{Connection, OpenFlags, ffi};
 
 use crate::copy::copy_in_steps;
 use crate::migrate::migrate_account_in_steps;
-use crate::open::configure;
+use crate::open::{configure, connect_unsettled};
 use crate::system::{self, AccountId, SystemError};
 use crate::{Error, Migration, account_version};
 
@@ -185,7 +185,7 @@ pub(crate) fn classify(state: &str, stands: Stands) -> Found {
 
 /// Opens a file that exists, without following a link at any part of its path.
 fn connect(path: &Path, access: OpenFlags) -> Result<Connection, Error> {
-    Ok(Connection::open_with_flags(
+    Ok(connect_unsettled(
         path,
         access | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?)

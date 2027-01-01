@@ -14,6 +14,8 @@
   - test 1, the drawn addresses in place of "Proptest": amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
   - O7, the clause on the unit tests of `inkfold-tenancy`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check.
 
+  **Changed by [SCR-122](122-directory-signer-and-seal-key-in.md), accepted on 2026-12-31:** decision 5, the table `directory` gains `signer`.
+
   **The sentence for INV-11 is the CEO's and open; T32c7 waits for it.** `spec/SPEC.md`, `spec/system.sql`, `contracts.lock`, the other requests and the cards are not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6)

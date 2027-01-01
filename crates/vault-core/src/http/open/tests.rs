@@ -273,7 +273,7 @@ fn the_order_of_the_checks() {
 
         // The proof before the account's state, and the state before the wait.
         let nonce = vault.nonce().await;
-        vault.sql("UPDATE account SET state='suspended' WHERE login='a'");
+        vault.sql("UPDATE account SET state='suspended' WHERE login='a@example.org'");
         vault.state().start = Start::Wait(5);
         let reply = vault
             .send(&vault.signed(9, START, &body, Some(&nonce)))
@@ -287,7 +287,7 @@ fn the_order_of_the_checks() {
             assert_eq!(reply.said(), "403 accountSuspended nonce");
             assert_eq!(vault.asked(), ["FindDevice"]);
         }
-        vault.sql("UPDATE account SET state='offboarding' WHERE login='a'");
+        vault.sql("UPDATE account SET state='offboarding' WHERE login='a@example.org'");
         let reply = vault
             .send(&vault.signed(SEED, START, &body, Some(&nonce)))
             .await;
@@ -747,7 +747,7 @@ fn inv_4_a_reuse_on_a_suspended_account_still_revokes() {
         let vault = Vault::new().await;
         let nonce = vault.nonce().await;
         let body = refresh_body(REFRESH);
-        vault.sql("UPDATE account SET state='suspended' WHERE login='a'");
+        vault.sql("UPDATE account SET state='suspended' WHERE login='a@example.org'");
         // An honest refresh first: nobody is revoked, and no pair is made.
         vault.asked();
         let reply = vault
@@ -756,13 +756,13 @@ fn inv_4_a_reuse_on_a_suspended_account_still_revokes() {
         assert_eq!(reply.said(), "403 accountSuspended nonce");
         assert_eq!(vault.asked(), ["FindRefresh", "FindDevice"]);
         assert_eq!(vault.revoked(), 0);
-        vault.sql("UPDATE account SET state='active' WHERE login='a'");
+        vault.sql("UPDATE account SET state='active' WHERE login='a@example.org'");
         let reply = vault
             .send(&vault.signed(SEED, REFRESHED, &body, Some(&nonce)))
             .await;
         assert_eq!(reply.said(), "200 - nonce");
 
-        vault.sql("UPDATE account SET state='suspended' WHERE login='a'");
+        vault.sql("UPDATE account SET state='suspended' WHERE login='a@example.org'");
         vault.state().token = Token::Reused;
         let reply = vault
             .send(&vault.signed(SEED, REFRESHED, &body, Some(&nonce)))

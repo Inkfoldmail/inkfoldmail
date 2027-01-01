@@ -282,7 +282,7 @@ fn vault(home: &Home, port: u16, variables: &[(&str, &str)]) -> Started {
 
 /// `system.db` as version 3 left it.
 pub fn older(home: &Home) {
-    home.sql("DROP TABLE outbound_store; DELETE FROM migration WHERE version = 4");
+    home.sql("DROP TABLE outbound_store; DROP TABLE directory; DROP INDEX address_primary; DELETE FROM migration WHERE version >= 4");
 }
 
 fn version(home: &Home) -> i64 {
@@ -512,7 +512,7 @@ fn no_edge_is_answered_before_every_account_is_migrated() {
         // A kill in the middle, and the next start.
         drop(started);
         let _again = vault(&home, port, &[]);
-        assert_eq!(version(&home), 4);
+        assert_eq!(version(&home), 5);
         let record = Record::new(1, ACCOUNTS[0]);
         assert_eq!(Edge::up(port).deliver(&record), Said::Ack(1));
     }
@@ -538,8 +538,13 @@ fn an_older_system_db_is_migrated_and_old_copies_go() {
     older(&home);
     let old = home.path("data/snapshots/20000101T000000Z");
     fs::create_dir_all(&old).unwrap();
+    // A set that a kill left half made (card T28e2: it is removed under the sandbox too).
+    let partial = home.path("data/snapshots/19990101T000000Z.partial");
+    fs::create_dir(&partial).unwrap();
+    fs::write(partial.join("system.db"), "half a copy").unwrap();
     let started = vault(&home, 0, &[]);
-    assert_eq!(version(&home), 4);
+    assert!(!partial.exists());
+    assert_eq!(version(&home), 5);
     until("the old copy goes", || !old.exists());
     let kept = fs::read_dir(home.path("data/snapshots")).unwrap().count();
     assert_eq!(kept, 1);
@@ -583,7 +588,9 @@ fn mail_arrives_after_a_real_revocation() {
         "INSERT INTO account VALUES (x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', 'planted-marker-owner', 'owner', \
          'active', 1, 1, NULL, 1); \
          INSERT INTO device_index(device_id, account_uuid) \
-         VALUES (x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3')",
+         VALUES (x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3'); \
+         INSERT INTO directory(id, dir_key) VALUES (1, zeroblob(32)); \
+         INSERT INTO domain VALUES (1, 'example.org', 'active', '')",
     );
     let path = fs::canonicalize(home.path("data/system.db")).unwrap();
     let system = SystemDb::open(&path).unwrap();
@@ -591,7 +598,7 @@ fn mail_arrives_after_a_real_revocation() {
         account: AccountId([a; 16]),
         has_folder: false,
         key: [7; 32],
-        login: "planted-marker-member".into(),
+        login: "planted-marker-member@example.org".into(),
         role: inkfold_tenancy::system::Role::Member,
         quota: QuotaLimit::new(10_000_000).unwrap(),
         outbound_per_day: QuotaLimit::new(6).unwrap(),

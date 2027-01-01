@@ -2156,7 +2156,9 @@ name = "inkfold-tenancy"
 version = "0.0.0"
 dependencies = [
  "inkfold-audit",
+ "inkfold-signed",
  "rusqlite",
+ "zeroize",
 ]
 
 [[package]]
@@ -2166,6 +2168,8 @@ dependencies = [
  "ed25519-dalek",
  "inkfold-authsvc",
  "inkfold-config",
+ "inkfold-evp",
+ "inkfold-store",
  "inkfold-tenancy",
  "proptest",
  "sha2 0.11.3",
@@ -4160,9 +4164,12 @@ dependencies = [
  "inkfold-store",
  "inkfold-tenancy",
  "inkfold-wire",
+ "landlock",
+ "libc",
  "proptest",
  "rustix",
  "rustls",
+ "seccompiler",
  "sha2 0.11.3",
  "tokio",
  "tokio-rustls",

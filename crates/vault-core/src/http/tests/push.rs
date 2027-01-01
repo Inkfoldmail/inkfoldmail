@@ -122,16 +122,22 @@ impl Vault {
         fs::remove_dir_all(&data).ok();
         fs::create_dir_all(&data).unwrap();
         let file = data.join("system.db");
+        // A fixed test key of 32 zero bytes: this module has no need to name its type.
         Founding::create(&file, NOW)
             .unwrap()
-            .invite_owner(&invite(OWNER, "o", system::Role::Owner), NOW)
+            .found(
+                &<_>::default(),
+                &["example.org".to_owned()],
+                &invite(OWNER, "o@example.org", system::Role::Owner),
+                NOW,
+            )
             .unwrap()
             .unwrap();
         let db = SystemDb::open(&file).unwrap();
         join(&db, OWNER, OWNERS);
         InviteScope::new(&db, system::AccountId(OWNER), system::DeviceId(OWNERS))
             .set_invites(
-                &[invite(ANNA, "a", system::Role::Member)],
+                &[invite(ANNA, "a@example.org", system::Role::Member)],
                 &[],
                 NOW,
                 |made, _| made[0].is_ok(),

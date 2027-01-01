@@ -549,6 +549,25 @@ async fn frames_of_a_closed_connection_are_never_handled() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_dropped_service_handles_no_more_frames() {
+    let world = World::new("dropped");
+    world
+        .run(async {
+            let mut vault = judging(&world).await;
+            let before = world.read.load(Ordering::SeqCst);
+            for n in 2..=4 {
+                vault.send(&submit(n)).await;
+            }
+            let all = before + 3 * bytes_of(&submit(2)).len();
+            until(|| world.read.load(Ordering::SeqCst) == all).await;
+        })
+        .await;
+    world.seen.open();
+    until(|| Arc::strong_count(&world.store) == 1).await;
+    assert_eq!(*lock(&world.seen.asked), [1]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_reader_stops_at_four_and_loses_nothing() {
     let world = World::new("bound");
     world

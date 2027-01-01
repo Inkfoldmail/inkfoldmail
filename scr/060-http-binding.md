@@ -6,6 +6,7 @@
   **Corrected once more on the same day, accepted by the CTO in the same way,** after the check of pull request 101: the full list of when a refresh may be repeated, and the repeat of the kept token (decision 5); the names in the table "The request", a deferred method with a `#` argument (pull request 98) and `Transfer-Encoding` (row 11, pull request 99) in decision 3.
   **And after the review of pull request 99, accepted by the CTO in the same way:** the connection that is closed without an answer in row 16 (decision 3)
   **Corrected on 2026-12-30, accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer,** with card T18b2c (O-8): the place of the second look at the device in the order of the errors of one call (decision 3).
+  **Amended by SCR-143** (the bound on the answers of a request: 7,339,008), accepted by the CTO under the CEO's delegation, 2026-12-31.
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -151,15 +152,14 @@ Shown with line breaks. On the wire it has none and no spaces, and its members s
 - **No `eventSourceUrl`.** The RFC lists it. B5.6 has the WebSocket and no event source, and a URL that leads nowhere would be untrue.
 - *The size of a request, inside.* Items at most 65,536 and depth at most 16, as starting values (*judgment*). *Worked out:* 16 calls of 256 objects leave 16 items and 256 bytes for
   each object, and `mailboxIds` in an update stands 7 levels deep.
-- *The size of an answer.* SCR-061 caps the whole answer of one `EncryptedEmail/get` for several messages at 8,388,608 bytes as written and leaves the sum over a request to this one. **When the answers so far in a request are above 8,388,608 bytes, counted as written, each later call is answered
-  `requestTooLarge` and is not run** (*judgment*: SCR-061's number, used once more). The first call always runs, so a client that sends the refused calls again always gets on. Without it, 16 calls could be 128 MiB (*worked out*).
+- *The size of an answer.* SCR-061 caps the whole answer of one `EncryptedEmail/get` for several messages at 8,388,608 bytes as written and leaves the sum over a request to this one. **When the answers so far in a request are above 7,339,008 bytes, counted as written with their names, call ids and commas, each later call is answered `requestTooLarge` and is not run.** 7,339,008 is the share of an answer, 16,777,216, less the largest answer of one call (8,388,608), less the largest request (1,048,576, which holds the name and the call id of every call), less 1,024 for the refused entries and the two ends of the body (SCR-143). **This keeps the body within the share only while no answer of one call passes 8,388,608 bytes.** SCR-061, 3.2, says that for an `EncryptedEmail/get` with several ids; for every other method its card states the bound and tests it, and a call with one id rests on the limit of SCR-054. An answer above the share is still `500` `serverFail`, after its calls have run. The first call always runs, so a client that sends the refused calls again always gets on. Without it, 16 calls could be 128 MiB (*worked out*).
 - *Memory* (*worked out*; estimates, not measured; T20c measures a body with 65,536 items). One account at its limits:
 
   | What | Bytes, about |
   |---|---|
   | 4 bodies of 1,048,576 | 4,194,304 |
   | the values read from them (`inkfold_wire::read` reads the bytes and then builds the type) | as much again |
-  | one answer of up to 16,777,216 at a time: up to 8,388,608, and then one more call of up to 8,388,608 | 16,777,216 |
+  | one answer of up to 16,777,216 bytes as written, at a time: up to 7,339,008 of entries, then one more call of up to 8,388,608, and the call ids and framing (SCR-143). **This counts the body as written, not the memory that writing it takes** (SCR-143, section 5) | 16,777,216 |
   | **Sum** | 25,165,824, **25.2 MB** |
 
   B1.3 allows the whole vault 120 + 1.5 = 121.5 MB with one open account. So T20c needs **a ceiling for the install**, over the bytes of all request bodies, of the values read from them and of all answers not yet sent. A `/jmap` request takes **two shares**:
@@ -252,7 +252,7 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 
 | Case | In code (`door::Refusal`) | `type` |
 |---|---|---|
-| the answers before this call are above 8,388,608 bytes (decision 2) | T18a2 | `requestTooLarge` |
+| the answers before this call are above 7,339,008 bytes (decision 2) | T18a2 | `requestTooLarge` |
 | no such method, or its capability is not in `using` | `UnknownMethod` | `unknownMethod` |
 | the method has no row: a fault of ours | `NoRow` | `serverFail` |
 | the role is too low | `RoleTooLow` | `forbidden` |
@@ -636,7 +636,7 @@ A refused API request, and one call refused among others:
 
 **Appendix B** (`spec/SPEC.md:1432`), the row HTTP: "axum and hyper" becomes "hyper".
 
-**B5.6, "Capabilities"**, in the first point, "checked before body parsing" becomes "checked before any call runs" (T18, OP-6: the counts stand in the body). Added to it: "`maxSizeRequest` 1,048,576 and `maxConcurrentRequests` 4, for the API endpoint only (starting values). When the answers of a request are above 8,388,608 bytes, its later calls are not run and get `requestTooLarge`".
+**B5.6, "Capabilities"**, in the first point, "checked before body parsing" becomes "checked before any call runs" (T18, OP-6: the counts stand in the body). Added to it: "`maxSizeRequest` 1,048,576 and `maxConcurrentRequests` 4, for the API endpoint only (starting values). When the answers of a request are above 7,339,008 bytes, its later calls are not run and get `requestTooLarge`".
 
 **B5.6, "Errors"**, added:
 
@@ -680,7 +680,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 3. `inv_11_…`: another member's id, an unknown one, a malformed one and `install` give **equal bytes** but for `DPoP-Nonce` and `Date`, for each method of the table.
 4. `inv_4_…`: each endpoint of decision 1 with a revoked, an unknown and a suspended caller; nothing behind row 14 has run. In public mode the revoked one fails at the handshake.
 5. The Session: the writer, given all five names, gives the example byte for byte. The running server names only what it serves. `state` changes when the login name changes and not otherwise; a capability without a method is not there, and `using` with it is refused.
-6. Requests: `createdIds`, an unknown member, an array for the object, 16 and 17 calls, 1,048,576 and 1,048,577 bytes declared and not declared, items and depth on each side; three calls with a bad one in the middle; answers on each side of 8,388,608 bytes, where the refused `/set` has changed nothing.
+6. Requests: `createdIds`, an unknown member, an array for the object, 16 and 17 calls, 1,048,576 and 1,048,577 bytes declared and not declared, items and depth on each side; three calls with a bad one in the middle; answers on each side of 7,339,008 bytes, where the refused `/set` has changed nothing.
 7. `inv_7_…`: a marker in the path, the query, each header field and the body is in no answer and no log line.
 8. `Authorization` twice, with `Bearer`, with `dpop` in lower case (*no credentials*), with two spaces; `Application/JSON` and `; charset=utf-8`; `DPoP` twice; a refresh token as an access token.
 

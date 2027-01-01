@@ -82,7 +82,7 @@ card's own branch and arrives here when that card merges.
 | [T12c4b](../plan/tasks/T12.md) | encrypted staging, the session's half; the reply to a message of 0 bytes (SCR-107) | `473-t12c4b` | 340 | merged (340, in train 14); released by the CTO on 2026-12-31 ([status](../plan/status/T12c4b.md)) |
 | [T12c4c](../plan/tasks/T12.md) | the check on a staged message: one slot, the guard, the classifier (SCR-107) | `487-t12c4c` | 351 | merged (351, in train 17) |
 | [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c4c, T12c3a, T33c; T12c4b (340, in train 14) and T13c3 (314, in train 6) are merged; T13c2 for a real run |
-| [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c3a, T33c, T12c4b to T12c4d |
+| [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | none | none | card written, not released: waits for the CTO's read, T33c (in review, 384) and T12c4d (being built); T05c (372, in train 18), T12c3a (357, in train 17), T12c4b (340, in train 14) and T12c4c (351, in train 17) are merged |
 | [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | merged (222) |
 | [T12c5b1](../plan/tasks/T12.md) | `edge-smtpd` listens: from SMTP to a committed record | none | none | card written, not released: waits for the CTO's read, T12c2a (merged, 287, in train 5), T12c3a, T33c, T12c4b to T12c4e and T13c2; T13c3 (314, in train 6) and T15g4 (329, in train 11) are merged |
 | [T12c5b2](../plan/tasks/T12.md) | the proof: the binary's refusals, the swaks list, memory and stacks on Linux | none | none | card written, not released: waits for T12c5b1 and the CTO's read |
@@ -169,7 +169,7 @@ card's own branch and arrives here when that card merges.
 | [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | none | none | released by the CTO on 2026-12-31 (SCR-143 accepted); must be merged before T20d3 |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
 | [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | in review (pull request 383); the change to SCR-060 that its merge waited for is accepted (SCR-143), on the condition that T18a4 is merged before T20d3 |
-| [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 |
+| [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | `513-t19b1` | 382 | in review (pull request 382) ([status](../plan/status/T19b1.md)); the figure for `into_type` is in draft 374, not merged |
 | [T19b3](../plan/tasks/T19.md) | an upload reaches the real store | `351-t19b3` | 242 | merged (242) ([status](../plan/status/T19b3.md)) |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |
 | [T20b](../plan/tasks/T20.md) | the WebSocket conversation | `185-t20b-websocket-conversation` | 157 | merged (157) |
@@ -221,7 +221,7 @@ card's own branch and arrives here when that card merges.
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b3, T23b4, T24c to T24e; T23b1 (308, in train 5) and T24f1 (323, in train 8) are merged |
-| [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | none | none | not released; waits for T19a1. T16c5, which it waited for, is merged (213). Its text is in T19's card |
+| [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | none | none | in review (pull request 380), branch `514-t25a`, built on 362. Its text is in T19's card |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | `460-t25b2` | 327 | merged (327, in train 9); released by the CTO on 2026-12-30 ([status](../plan/status/T25b2.md)) |
 | [T25b3](../plan/tasks/T25.md) | the row follows SCR-096 | `450-t25b3` | 317 | merged (317, in train 6) ([status](../plan/status/T25b3.md)) |

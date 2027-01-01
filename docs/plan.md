@@ -143,7 +143,7 @@ card's own branch and arrives here when that card merges.
 | [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | `127-t16b3-create-sweep-limit` | 103 | merged (103) |
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | merged (115) |
-| [T16b6](../plan/tasks/T16.md) | the insert bounds `pkesk` and `envelope` together | none | none | card written, not released: waits for the CTO's read, T26c1 (366, in train 17) and 383 (its OP-2) |
+| [T16b6](../plan/tasks/T16.md) | the insert bounds `pkesk` and `envelope` together | `542-t16b6` | 398 | in review (pull request 398) |
 | [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | `268-t16c5` | 213 | merged (213). Its contract lines are on `main` (203, 209). The migration `004.sql` for `outbound_store` is not in its pull request: T32c6. The module that writes the table is a card of its own, owed by the CTO |
 | [T16c6](../plan/tasks/T16.md) | open a message's blob by its id | `414-t16c6` | 291 | merged (291) |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` | none | none | cut to the end: T16c1 to T16c6, and T26c1 for the push handles. T16c3 is written and not released; mail that a client sealed has no contract (T16, C6-1) |

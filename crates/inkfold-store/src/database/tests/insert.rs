@@ -13,7 +13,7 @@ use proptest::prelude::*;
 use super::super::Step;
 use super::super::create::Created;
 use super::super::email::{EmailPatch, EmailRefused, EmailSet, Emails, Filter};
-use super::super::insert::{Delivery, Inserted, Role};
+use super::super::insert::{Delivery, Inserted, LARGEST_PKESK_AND_ENVELOPE, Role};
 use super::super::limit::LimitSet;
 use super::super::mailbox::{MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
 use super::super::read::ItemType;
@@ -668,6 +668,91 @@ fn at_the_limit_it_fits_and_one_byte_more_does_not() {
             Inserted::Committed(PushHandles::default())
         );
         assert_eq!(data.check(true), 2);
+    });
+}
+
+/// Sends a delivery with `pkesk` and `envelope` of these lengths and a budget with room to spare. Returns the
+/// result and what is left of the budget.
+fn send_sealed(
+    store: &AccountStore,
+    mail: &Mail,
+    (pkesk, envelope): (usize, usize),
+    body: &mut dyn Read,
+) -> (Inserted, usize) {
+    let (pkesk, envelope) = (vec![1; pkesk], vec![2; envelope]);
+    let mut budget = Budget::new(4 * LARGEST_PKESK_AND_ENVELOPE);
+    let delivery = Delivery {
+        pkesk: &pkesk,
+        envelope: &envelope,
+        ..mail.delivery(body, &mut budget)
+    };
+    let inserted = store.insert(mail.to, delivery, &random);
+    (inserted, budget.remaining())
+}
+
+#[test]
+fn inv_5_the_sealed_fields_at_their_most_are_taken_and_one_byte_more_is_not() {
+    const MOST: usize = 1_048_576;
+    assert_eq!(LARGEST_PKESK_AND_ENVELOPE, MOST);
+    on_both(|data, source| {
+        data.sql("UPDATE quota SET limit_bytes=100000000");
+        let mut store = data.on(source);
+        let seen = hook(&mut store, |_, _| Ok(()));
+        let bodiless = [(MOST + 1, 0), (0, MOST + 1), (MOST, 1), (1, MOST)]
+            .map(|lengths| (mail(1, b""), lengths));
+        let with_a_body = (mail(1, b"body"), (MOST, 1));
+        let for_junk = Mail {
+            role: Role::Junk,
+            ..mail(1, b"")
+        };
+        for (mail, lengths) in bodiless
+            .into_iter()
+            .chain([with_a_body, (for_junk, (MOST, 1))])
+        {
+            let (inserted, left) = send_sealed(&store, &mail, lengths, &mut Unread);
+            assert_eq!(inserted, Inserted::OverBudget, "{lengths:?}");
+            assert_eq!(left, 4 * MOST, "{lengths:?}");
+            // The first call on a store settles the account before it asks.
+            let mut steps = take(&seen);
+            steps.retain(|step| *step != Step::Checkpoint);
+            assert_eq!(steps, [Step::Ask], "{lengths:?}");
+        }
+        assert_eq!(data.files(), (vec![], 0));
+        assert_eq!(data.check(true), 0);
+
+        for (id, lengths) in [(1, (MOST, 0)), (2, (0, MOST)), (3, (MOST / 2, MOST / 2))] {
+            let (inserted, _) = send_sealed(&store, &mail(id, b""), lengths, &mut &b""[..]);
+            assert_eq!(
+                inserted,
+                Inserted::Committed(PushHandles::default()),
+                "{lengths:?}"
+            );
+        }
+        let stored = "SELECT count(*) || ' ' || sum(length(pkesk) + length(envelope)) FROM email";
+        assert_eq!(text(&data.connection(), stored), format!("3 {}", 3 * MOST));
+    });
+}
+
+/// The bound stands behind what is asked first: the order of SCR-038, decision 5, is as it was.
+#[test]
+fn a_delivery_over_the_bound_is_first_told_what_the_account_says() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        let over = (LARGEST_PKESK_AND_ENVELOPE, 1);
+        let ended = |mail: &Mail| send_sealed(&store, mail, over, &mut Unread).0;
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
+        assert_eq!(ended(&mail(1, b"")), Inserted::StoredAlready);
+        // The limit of this account is below the fields.
+        assert_eq!(ended(&mail(2, b"")), Inserted::OverQuota);
+        let unknown = Mail {
+            to: AccountUuid([9; 16]),
+            ..mail(2, b"")
+        };
+        assert_eq!(ended(&unknown), Inserted::NoSuchAccount);
+        assert_eq!(data.check(true), 1);
     });
 }
 

@@ -529,7 +529,8 @@ jobs:
           release_test=$(cargo test --release --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
             | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "start") | .executable')
           test=tests::a_release_with_a_good_directory_does_not_listen
-          sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+          # The release fixture needs its fixed loopback port free before the daemon starts.
+          sudo unshare --net bash -c 'ip link set lo up && ulimit -l unlimited && exec "$0" "$@"' \
             "$release_test" --ignored --exact --show-output "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 

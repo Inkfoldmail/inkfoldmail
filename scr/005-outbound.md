@@ -151,7 +151,7 @@ Later 600  00 00 00 24 03  00…0f  a0…af  02 d8 04
 
 ## 4. What the edge does with a `Submit`
 
-**The order of refusals.** The first line that fits decides.
+**The order of refusals.** The first line that fits decides. The legacy ADR-018 cross-reference in section 3 still applies to the current contract. For the proposed T24e mapping, see [SCR-108, decision 7](108-opening-a-submission.md#7-the-checks-their-order-and-the-answers). That mapping requires acceptance before use.
 
 | # | Case | Answer |
 |---|---|---|

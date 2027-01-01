@@ -58,6 +58,7 @@ mod tests {
     const DKIM_ED25519: &str = "the Ed25519 key of DKIM";
     const DKIM_RSA: &str = "the RSA key of DKIM";
 
+    #[path = "../tests/receipt.rs"]
     mod receipt;
 
     #[test]

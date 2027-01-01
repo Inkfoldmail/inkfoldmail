@@ -203,28 +203,58 @@ fn place_fixture(install: &Install, pair: &[KeyPair; 2], seal: &SigningKey) -> i
         .zip(pair)
         .zip([public_a.as_slice(), PUBLIC_B])
     {
-        let bundle = inkfold_keybundle::write(
-            &inkfold_keybundle::Contents {
-                account,
-                install: install.id,
-                version: 1,
-                expires: now + Duration::from_hours(24),
-                keys: inkfold_keybundle::Keys {
-                    cert,
-                    mek_pub: inkfold_keybundle::MekPub {
-                        suite: SUITE,
-                        key: &pair.public_key,
-                    },
-                    push_pubs: [],
-                    device_list_hash: [0; 32],
-                },
-            },
-            aik,
-        )
-        .map_err(io::Error::other)?;
+        let bundle = fixture_bundle(account, install.id, cert, &pair.public_key, aik, now)
+            .map_err(io::Error::other)?;
         edge_file(&Path::new(MARKS).join("keys").join(hex(&account)), &bundle)?;
     }
     Ok(())
+}
+
+fn fixture_bundle(
+    account: [u8; 16],
+    install: [u8; 16],
+    cert: &[u8],
+    key: &[u8],
+    aik: &SigningKey,
+    now: Duration,
+) -> Result<Vec<u8>, inkfold_keybundle::WriteError> {
+    inkfold_keybundle::write(
+        &inkfold_keybundle::Contents {
+            account,
+            install,
+            version: 1,
+            expires: Duration::from_secs(now.as_secs()) + Duration::from_hours(24),
+            keys: inkfold_keybundle::Keys {
+                cert,
+                mek_pub: inkfold_keybundle::MekPub { suite: SUITE, key },
+                push_pubs: [],
+                device_list_hash: [0; 32],
+            },
+        },
+        aik,
+    )
+}
+
+#[test]
+fn fixture_bundle_uses_whole_utc_seconds_from_a_fractional_clock() {
+    use inkfold_keybundle::{AikPublic, BUDGET, ReadBundle, Reader};
+
+    let sampled = Duration::new(1_800_000_000, 987_654_321);
+    let aik = SigningKey::from_seed(&[0xa1; 32]);
+    let pair = new_pair().unwrap();
+    let bundle = fixture_bundle(
+        A,
+        [1; 16],
+        &dearmor(PUBLIC_A),
+        &pair.public_key,
+        &aik,
+        sampled,
+    )
+    .expect("the receipt fixture writes a bundle from a fractional UTC sample");
+    let contents = Reader
+        .read(&AikPublic(aik.public_half()), &bundle, &mut BUDGET.clone())
+        .expect("the reader accepts the signed fixture bundle");
+    assert_eq!(contents.expires, Duration::from_secs(1_800_086_400));
 }
 
 fn edge_file(path: &Path, bytes: &[u8]) -> io::Result<()> {

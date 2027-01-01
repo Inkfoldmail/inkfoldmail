@@ -207,5 +207,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [178](178-t44d1d-changed-tests.md) | none | The T44d1d fixtures and report assertions account for the additional `folders above` line. No assertions removed. No spec text | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [179](179-t26c2d-changed-tests.md) | none | Card T26c2d adds the new push store call to the 28-entry account-method matrix and extends the test that keeps one account's row out of another's view | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [191](191-t31a3-receipt-test.md) | none | T31a3's dev layer edges, one additive exact musl receipt test and a new vault-UID inspector | Accepted by the CTO under the CEO's delegation after independent approval, 2027-01-01; receipt card release held for exact joined listener checks |
+| [238](238-t31a3-fixture-expiry.md) | none | T31a3 and T31a7 share a whole-second receipt fixture expiry and a portable regression | Local disposable fixture correction |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

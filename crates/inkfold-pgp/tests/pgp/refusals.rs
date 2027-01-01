@@ -2,7 +2,7 @@
 
 use std::io::{self, Read, Write};
 
-use inkfold_pgp::{Budget, Error, open_message, seal_message, split_pkesk};
+use inkfold_pgp::{Budget, Error, PreparedBody, open_message, seal_message, split_pkesk};
 use pgp::composed::{Encryption, KeyType, MessageBuilder};
 use pgp::crypto::aead::{AeadAlgorithm, ChunkSize};
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
@@ -10,7 +10,8 @@ use pgp::packet::{PacketTrait, Padding, PublicKeyEncryptedSessionKey, SymEncrypt
 use pgp::types::{CompressionAlgorithm, PacketHeaderVersion, StringToKey};
 
 use crate::support::{
-    MARKER, TEXT, account, budget, certificate, generate, only_subkey, open, random, seal, secret,
+    MARKER, TEXT, account, budget, certificate, generate, only_subkey, open, random, seal,
+    seal_into, secret, smallest,
 };
 
 const AES256: SymmetricKeyAlgorithm = SymmetricKeyAlgorithm::AES256;
@@ -149,7 +150,7 @@ fn a_truncated_message_is_an_error() {
 
     // At the border of each part of a long body, and one byte to each side.
     let (pkesk, seipd) = seal(&vec![b'x'; 200_000], false);
-    for border in [65_538, 2 * 65_537 + 1, 3 * 65_537 + 1, seipd.len() - 16] {
+    for border in [42, 65_594, 131_146, 196_698, seipd.len() - 16] {
         for length in [border - 1, border, border + 1] {
             assert_eq!(open(&pkesk, &seipd[..length], &key), Err(Error::Damaged));
         }
@@ -217,7 +218,8 @@ fn another_version_is_refused() {
         Err(Error::SessionKeyVersion)
     );
 
-    // The version is the first byte after the header: a tag and two length bytes, or a tag and one.
+    // The version is the first byte after the header: a tag and two length bytes in `pkesk`, a tag and
+    // five in the body.
     let mut unknown = pkesk.clone();
     unknown[3] = 7;
     let length = unknown.len();
@@ -228,7 +230,7 @@ fn another_version_is_refused() {
     );
     for version in [1, 3] {
         let mut body = seipd.clone();
-        body[2] = version;
+        body[6] = version;
         assert_refused(&[&pkesk[..], &body].concat(), length, Error::BodyVersion);
     }
 }
@@ -335,10 +337,8 @@ fn the_contents_are_one_literal_packet() {
 fn a_certificate_without_the_subkey_is_an_error() {
     use inkfold_pgp::Subkey;
     let seal = |subkeys: &[KeyType], compat| {
-        let mut out = Vec::new();
-        let sealed = seal_message(&certificate(&generate(subkeys)), compat, TEXT, &mut out);
-        assert!(sealed.is_ok() || out.is_empty());
-        sealed.map(|_| ())
+        let to = certificate(&generate(subkeys));
+        seal_into(&to, compat, TEXT, smallest(TEXT)).map(|_| ())
     };
     let (new, old) = (KeyType::MlKem768X25519, KeyType::X25519);
     let no = |kind| Err(Error::NoSubkey(kind));
@@ -387,21 +387,21 @@ fn inv_5_every_limit_of_the_budget_holds() {
     assert_eq!(split_with(length, 1, 1), Err(Error::PacketsSpent));
     assert_eq!(split_with(length, 2, 0), Err(Error::DepthSpent));
 
-    // One session-key packet, one body, one literal packet inside it.
+    // One session-key packet, one body, a literal and a padding packet inside it.
     let nothing_left = Budget {
         bytes: 0,
         packets: 0,
         depth: 2,
     };
-    assert_eq!(open_with(length, 3, 2), Ok(nothing_left));
-    assert_eq!(open_with(length - 1, 3, 2), Err(Error::BytesSpent));
+    assert_eq!(open_with(length, 4, 2), Ok(nothing_left));
+    assert_eq!(open_with(length - 1, 4, 2), Err(Error::BytesSpent));
     assert_eq!(
-        open_with(pkesk.len() as u64 - 1, 3, 2),
+        open_with(pkesk.len() as u64 - 1, 4, 2),
         Err(Error::BytesSpent)
     );
-    assert_eq!(open_with(length, 2, 2), Err(Error::PacketsSpent));
+    assert_eq!(open_with(length, 3, 2), Err(Error::PacketsSpent));
     assert_eq!(open_with(length, 0, 2), Err(Error::PacketsSpent));
-    assert_eq!(open_with(length, 3, 1), Err(Error::DepthSpent));
+    assert_eq!(open_with(length, 4, 1), Err(Error::DepthSpent));
 }
 
 struct Broken;
@@ -435,26 +435,22 @@ impl Write for BrokenFlush {
     }
 }
 
+/// Step one for `TEXT` into its smallest body.
+fn prepared() -> PreparedBody {
+    let to = certificate(account());
+    seal_message(&to, false, TEXT.len() as u64, smallest(TEXT)).unwrap()
+}
+
 #[test]
 fn a_reader_or_writer_that_fails_is_reported() {
-    let to = certificate(account());
     let read = Err(Error::Io(io::ErrorKind::TimedOut));
     let write = Err(Error::Io(io::ErrorKind::StorageFull));
-    let sealed = |result: Result<Vec<u8>, Error>| result.map(|_| ());
     assert_eq!(
-        sealed(seal_message(
-            &to,
-            false,
-            TEXT.chain(Broken),
-            &mut Vec::new()
-        )),
+        prepared().write_body(TEXT.chain(Broken), &mut Vec::new()),
         read
     );
-    assert_eq!(sealed(seal_message(&to, false, TEXT, &mut Broken)), write);
-    assert_eq!(
-        sealed(seal_message(&to, false, TEXT, &mut BrokenFlush)),
-        write
-    );
+    assert_eq!(prepared().write_body(TEXT, &mut Broken), write);
+    assert_eq!(prepared().write_body(TEXT, &mut BrokenFlush), write);
 
     let (pkesk, seipd) = seal(TEXT, false);
     let key = secret(account());

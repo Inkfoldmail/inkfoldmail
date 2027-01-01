@@ -79,7 +79,9 @@ macro_rules! closed_list {
                 }
             }
 
-            fn from_name(text: &str) -> Option<Self> {
+            /// The value that has this text. There is no second list of the names.
+            #[must_use]
+            pub fn from_name(text: &str) -> Option<Self> {
                 match text {
                     $($text => Some(Self::$variant),)*
                     _ => None,

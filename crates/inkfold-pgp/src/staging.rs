@@ -32,14 +32,14 @@ const HELD: usize = 2 * SEALED;
 type Secret = Zeroizing<[u8; 32]>;
 
 /// What the library takes its input from. Its room is taken once and it never grows.
-struct Source {
+pub(crate) struct Source {
     bytes: Zeroizing<Vec<u8>>,
     at: usize,
-    ended: bool,
+    pub(crate) ended: bool,
 }
 
 impl Source {
-    fn new(room: usize) -> Self {
+    pub(crate) fn new(room: usize) -> Self {
         Self {
             bytes: Zeroizing::new(Vec::with_capacity(room)),
             at: 0,
@@ -47,12 +47,12 @@ impl Source {
         }
     }
 
-    fn held(&self) -> usize {
+    pub(crate) fn held(&self) -> usize {
         self.bytes.len().saturating_sub(self.at)
     }
 
     /// Takes as much of `piece` as there is room for under `most`, and returns the rest.
-    fn take_in<'p>(&mut self, piece: &'p [u8], most: usize) -> &'p [u8] {
+    pub(crate) fn take_in<'p>(&mut self, piece: &'p [u8], most: usize) -> &'p [u8] {
         self.bytes.drain(..self.at);
         self.at = 0;
         let (now, rest) = piece.split_at(piece.len().min(most.saturating_sub(self.bytes.len())));
@@ -84,10 +84,10 @@ impl Read for Source {
 
 /// The writer's source, which it fills while the library holds it.
 #[derive(Clone)]
-struct Plaintext(Arc<Mutex<Source>>);
+pub(crate) struct Plaintext(pub(crate) Arc<Mutex<Source>>);
 
 impl Plaintext {
-    fn lock(&self) -> MutexGuard<'_, Source> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Source> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

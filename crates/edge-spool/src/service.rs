@@ -29,6 +29,7 @@ use crate::out;
 use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
 use crate::routes::{self, Routes, Why};
+use crate::socket;
 use crate::staging::{self, Disk, START, Space, Stages, Staging, Start, Unnamed};
 use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
@@ -81,12 +82,17 @@ pub struct Settings {
     pub config_version: u64,
 }
 
-/// The second listener, that of `edge-out` (card T15i).
-pub struct Out {
-    /// The only user that is served.
-    pub uid: u32,
-    /// Called once the lock of the spool is held, as `socket` is.
-    pub socket: Box<dyn FnOnce() -> io::Result<Socket>>,
+/// The inbound listener and the optional outgoing listener with the UID it serves.
+pub type Sockets = (Socket, Option<(u32, Socket)>);
+
+/// Binds both listeners after the spool has taken its lock.
+pub fn bind_sockets(
+    inbound: socket::Directory<'_>,
+    outbound: socket::Directory<'_>,
+    out_uid: u32,
+) -> io::Result<Sockets> {
+    let (inbound, outbound) = socket::bind_pair(inbound, outbound)?;
+    Ok((inbound, Some((out_uid, outbound))))
 }
 
 /// How [`run`] ended. [`finish`] is what the process does with it.
@@ -100,24 +106,23 @@ pub enum End {
     Quit,
 }
 
-/// Opens the spool, serves it until it stops or `quit` ends, and logs why if it does not start. Blocks. `socket` is
-/// called once the lock of the spool is held, so it may remove a file that a crash left. Only the first call in a
+/// Opens the spool, serves it until it stops or `quit` ends, and logs why if it does not start. Blocks. `sockets` is
+/// called once the lock of the spool is held, so it may remove files that a crash left. Only the first call in a
 /// process opens the spool, and the lock is held until the process ends.
 ///
 /// From the moment the listener stands, `connect` is asked for connections to the vault. **What the vault has
 /// acknowledged is deleted.** A record that is on its way at the end goes again at the next start.
 ///
 /// A folder of the Directory or of the keys that is not as it must be is a failed start. `registry` gets the counters.
-/// Without `out` nobody takes outgoing mail, and each `Submit` is answered with `Later`.
+/// Without a second listener nobody takes outgoing mail, and each `Submit` is answered with `Later`.
 pub fn run(
     settings: Settings,
     registry: &Registry,
-    socket: impl FnOnce() -> io::Result<Socket>,
-    out: Option<Out>,
+    sockets: impl FnOnce() -> io::Result<Sockets>,
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
-    run_with(settings, registry, Files, PACE, socket, out, connect, quit)
+    run_with(settings, registry, Files, PACE, sockets, connect, quit)
 }
 
 /// Ends the process. The caller does not return from `main` instead.
@@ -129,17 +134,12 @@ pub fn finish(end: End) -> ! {
 }
 
 /// [`run`] with the store and the times, which the tests choose.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "all that `run` takes, and two for the tests"
-)]
 fn run_with<S: Store>(
     settings: Settings,
     registry: &Registry,
     store: impl FnOnce(&'static Spool) -> S,
     pace: Pace,
-    socket: impl FnOnce() -> io::Result<Socket>,
-    out: Option<Out>,
+    sockets: impl FnOnce() -> io::Result<Sockets>,
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
@@ -156,9 +156,8 @@ fn run_with<S: Store>(
     let calls = Arc::<Calls>::default();
     let port = SpoolPort::new(spool, stop.clone(), Arc::clone(&calls), log_port);
     let port = Arc::new(port.with_keys(Arc::clone(&keys)));
-    // Behind the lock of the spool, as the first socket is.
-    let out = match out.map(bound).transpose() {
-        Ok(out) => out,
+    let (socket, out) = match sockets().and_then(nonblocking) {
+        Ok(sockets) => sockets,
         Err(error) => return end(Err(error)),
     };
     let pipe = port.pipe();
@@ -189,16 +188,16 @@ fn run_with<S: Store>(
         pace.look,
         &stop,
         (link, work),
-        socket,
+        || Ok(socket),
         quit,
     ))
 }
 
-/// The socket of `edge-out`, ready for tokio.
-fn bound(out: Out) -> io::Result<(u32, Socket)> {
-    let socket = (out.socket)()?;
-    socket.set_nonblocking(true)?;
-    Ok((out.uid, socket))
+fn nonblocking((inbound, outbound): Sockets) -> io::Result<Sockets> {
+    if let Some((_, socket)) = &outbound {
+        socket.set_nonblocking(true)?;
+    }
+    Ok((inbound, outbound))
 }
 
 /// Serves `edge-out` until the spool stops. It ends only if the runtime does not take the socket.

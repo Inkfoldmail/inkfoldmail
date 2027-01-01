@@ -464,6 +464,8 @@ mod tests {
         let socket = fs::metadata(format!("{SOCKETS}/socket")).unwrap();
         // Its group is the daemon's, as `socket::bind` leaves it; who may reach it is the directory's matter.
         assert_eq!((socket.uid(), socket.mode() & 0o777), (SPOOLER, 0o666));
+        let out = fs::metadata(format!("{OUT_SOCKETS}/socket")).unwrap();
+        assert_eq!((out.uid(), out.mode() & 0o7777), (SPOOLER, 0o666));
         // Through the sandbox: TCP to the vault, and the signature from `edge-keyd`. The edge's first certificate is
         // the one that the vault pins.
         assert_eq!(delivered.recv_timeout(GUARD), Ok(DELIVERY), "{}", said());

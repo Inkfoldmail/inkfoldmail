@@ -96,21 +96,35 @@ fn main() -> ExitCode {
     if start_log(abi).is_err() {
         return refuse(NAME, "the log did not start");
     }
-    // Steps 6 and 7. The socket is bound once `run` holds the lock of the spool.
-    let socket = || socket::bind(Path::new(SOCKET), socket::EDGE_SPOOL, socket::EDGE_SMTPD);
-    let out = service::Out {
-        uid: socket::EDGE_OUT,
-        socket: Box::new(|| socket::bind(Path::new(OUT), socket::EDGE_SPOOL, socket::EDGE_OUT)),
+    // Steps 6 and 7. The sockets are bound once `run` holds the lock of the spool.
+    let sockets = || {
+        let inbound = socket::Directory {
+            path: Path::new(SOCKET),
+            owner: socket::EDGE_SPOOL,
+            group: socket::EDGE_SMTPD,
+        };
+        let (outbound, uid) = out_socket();
+        service::bind_sockets(inbound, outbound, uid)
     };
     // Nothing reads it yet: the error line of a refusal is the alert (card T15k, deliverable 6).
     let registry = Registry::default();
     // A panic of this thread ends like a stop, or its line could be lost (card T27e).
-    let run =
-        AssertUnwindSafe(|| service::run(settings, &registry, socket, Some(out), vault, pending()));
+    let run = AssertUnwindSafe(|| service::run(settings, &registry, sockets, vault, pending()));
     match catch_unwind(run) {
         Ok(end) => service::finish(end),
         Err(_) => stop::end_process(),
     }
+}
+
+fn out_socket() -> (socket::Directory<'static>, u32) {
+    (
+        socket::Directory {
+            path: Path::new(OUT),
+            owner: socket::EDGE_SPOOL,
+            group: socket::EDGE_OUT,
+        },
+        socket::EDGE_OUT,
+    )
 }
 
 /// Steps 1 to 3: the configuration, the check of the listener's deadline, and the connector, which opens nothing. Also
@@ -248,7 +262,9 @@ mod tests {
             ),
         );
         assert_eq!(keys, Path::new("/var/lib/inkfoldmail/keys"));
-        assert_eq!(OUT, "/run/inkfoldmail/spool-out");
+        let (out, out_uid) = out_socket();
+        assert_eq!(out.path, Path::new("/run/inkfoldmail/spool-out"));
+        assert_eq!((out.owner, out.group, out_uid), (47_105, 47_102, 47_102));
         assert_eq!(socket::EDGE_OUT, 47_102);
         let pins: Vec<_> = pins.iter().map(|pin| (pin.account, pin.aik)).collect();
         assert_eq!((pins, config_version), (vec![([3; 16], [4; 32])], 11));

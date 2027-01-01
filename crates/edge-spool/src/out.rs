@@ -24,7 +24,7 @@ pub const NO_CALLER: u64 = 60;
 const LARGEST: usize = 48;
 /// `len` and the type byte.
 const HEADER: usize = 5;
-const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 
 /// What the pipe knows when a frame comes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -323,15 +323,13 @@ impl Claim {
         frame: Duration,
     ) -> Why {
         let (input, output) = io::split(stream);
-        let why = select! {
+        select! {
             // First, so that the end of the link is the reason even if the socket fails with it.
             biased;
             why = self.gone() => why,
             why = self.hear(input, frame) => why,
             why = self.tell(output, frame) => why,
-        };
-        info!("the connection of edge-out is closed", reason = why.word());
-        why
+        }
     }
 
     /// Ends when a link has come or gone.
@@ -447,21 +445,46 @@ async fn rest(
 /// served, asked before a byte is read or written.
 pub async fn serve(listener: UnixListener, pipe: Pipe, uid: u32, frame: Duration) -> Infallible {
     let mut callers = JoinSet::new();
-    let mut refused = Refused::default();
+    let mut refused = LogLimit::default();
+    let mut opened = LogLimit::default();
+    let mut closed = LogLimit::default();
     loop {
-        match listener.accept().await {
+        let accepted = select! {
+            // Reap closed callers before accepting another.
+            biased;
+            result = callers.join_next(), if !callers.is_empty() => {
+                if let Some(Ok(why)) = result {
+                    closed.log(|left_out| info!("the connection of edge-out is closed", reason = Why::word(why), left_out = left_out));
+                }
+                continue;
+            }
+            accepted = listener.accept() => accepted,
+        };
+        match accepted {
             Ok((stream, _)) => {
-                while callers.try_join_next().is_some() {}
                 if !pipe.up() {
                     continue;
                 }
                 let peer = stream.peer_cred().ok().map(|peer| peer.uid());
                 if peer != Some(uid) {
-                    refused.log(peer);
+                    refused.log(|left_out| match peer {
+                        Some(uid) => warn!(
+                            "refused",
+                            uid = uid,
+                            reason = "unknown caller",
+                            left_out = left_out
+                        ),
+                        None => warn!(
+                            "refused",
+                            uid = "none",
+                            reason = "unknown caller",
+                            left_out = left_out
+                        ),
+                    });
                     continue;
                 }
                 if let Some(claim) = pipe.claim() {
-                    info!("edge-out is connected");
+                    opened.log(|left_out| info!("edge-out is connected", left_out = left_out));
                     callers.spawn(claim.converse(stream, frame));
                 }
             }
@@ -480,15 +503,15 @@ pub async fn serve(listener: UnixListener, pipe: Pipe, uid: u32, frame: Duration
     }
 }
 
-/// At most one line a second for refused callers, and the rest are counted, as `receive` does for its own.
+/// At most one line a second for each kind of connection event. The next line counts the ones left out.
 #[derive(Default)]
-struct Refused {
+struct LogLimit {
     last: Option<Instant>,
     left_out: u64,
 }
 
-impl Refused {
-    fn log(&mut self, uid: Option<u32>) {
+impl LogLimit {
+    fn log(&mut self, write: impl FnOnce(u64)) {
         if self
             .last
             .is_some_and(|last| last.elapsed() < Duration::from_secs(1))
@@ -497,21 +520,7 @@ impl Refused {
             return;
         }
         self.last = Some(Instant::now());
-        let left_out = std::mem::take(&mut self.left_out);
-        match uid {
-            Some(uid) => warn!(
-                "refused",
-                uid = uid,
-                reason = "unknown caller",
-                left_out = left_out
-            ),
-            None => warn!(
-                "refused",
-                uid = "none",
-                reason = "unknown caller",
-                left_out = left_out
-            ),
-        }
+        write(std::mem::take(&mut self.left_out));
     }
 }
 

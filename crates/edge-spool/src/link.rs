@@ -313,10 +313,8 @@ impl Link {
                     heard = now;
                     let read = buffer.get(..length).unwrap_or_default();
                     let taken = self.arrived(read, now, &mut incoming, &mut sent, port, notice)?;
+                    buffer.get_mut(..taken.unwrap_or(length)).unwrap_or_default().zeroize();
                     held = taken.map(|taken| (taken, length));
-                    if held.is_none() {
-                        buffer.get_mut(..length).unwrap_or_default().zeroize();
-                    }
                 }
                 () = port.out_room(), if held.is_some() && !stuck => {
                     // The pause was ours: it counts neither as silence of the vault nor as time of a frame.
@@ -325,10 +323,9 @@ impl Link {
                     let (from, end) = held.take().unwrap_or_default();
                     let read = buffer.get(from..end).unwrap_or_default();
                     let taken = self.arrived(read, now, &mut incoming, &mut sent, port, notice)?;
-                    held = taken.map(|taken| (from + taken, end));
-                    if held.is_none() {
-                        buffer.get_mut(..end).unwrap_or_default().zeroize();
-                    }
+                    let taken = taken.map(|taken| from + taken);
+                    buffer.get_mut(from..taken.unwrap_or(end)).unwrap_or_default().zeroize();
+                    held = taken.map(|taken| (taken, end));
                 }
                 frame = port.out_next(), if free.is_some() && status.is_none() && !stuck => status = Some(frame),
                 key = port.next(), if room && !stuck => self.offer(key),

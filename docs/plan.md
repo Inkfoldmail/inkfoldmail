@@ -161,7 +161,10 @@ card's own branch and arrives here when that card merges.
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | `401-t17c` | 280 | merged (280); T17a (166) and T17b4 (187), which it waited for, are merged |
 | [T17e1](../plan/tasks/T17.md) | the way for the vault's own frames in the loop of a link (SCR-004, part b) | `415-t17e1` | 302 | merged (302, in train 6) |
 | [T17e2](../plan/tasks/T17.md) | `vault-core` sends a KeyBundle while its member has a live session (SCR-004, part b) | none | none | card written, not released: waits for T47b, T20d2 (merged, 343, in train 15), T20d3, T22d4c and T22d4d; T17e1 (merged, 302, in train 6), T22d4b (merged, 318, in train 6), T18b2c (merged, 293) and T22d4a (merged, 300) are done |
-| [T17f](../plan/tasks/T17.md) | a Directory with no row (SCR-162), in four parts: T17f1 `inkfold-signed`, T17f2 `edge-smtpd`, T17f3 `inkfold-tenancy`, T17f4 `vault-core` | none | none | drafted, not released: the CTO reads it before any engineer starts; no part is built before SCR-162 (proposed) is accepted; T17f3 and T17f4 also wait for T32c8 (373) and T17d2 (395); test installs only, not reviewed by a human cryptographer |
+| [T17f1](../plan/tasks/T17.md) | a Directory with no row (SCR-162): the reader and the writer take one (`inkfold-signed`) | none | none | drafted, not released: the CTO reads it before any engineer starts; not built before SCR-162 (proposed) is accepted; test installs only, not reviewed by a human cryptographer |
+| [T17f2](../plan/tasks/T17.md) | a Directory with no row: `edge-smtpd` says so and answers `451 4.7.0` | none | none | drafted, not released: the CTO reads it before any engineer starts; waits for SCR-162 and T17f1 |
+| [T17f3](../plan/tasks/T17.md) | a Directory with no row: `Routes::read` gives the writer its key and version (`inkfold-tenancy`) | none | none | drafted, not released: the CTO reads it before any engineer starts; waits for SCR-162 and T32c8 (373) |
+| [T17f4](../plan/tasks/T17.md) | a Directory with no row: `vault-core` issues it | none | none | drafted, not released: the CTO reads it before any engineer starts; waits for SCR-162, T17d2 (395), T17f1 and T17f3; merges last; no vault with it is started against an edge without T17f1 |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
@@ -421,10 +424,10 @@ here, so the heading stands for every split.
 - **T20** is split into T20a to T20d, **T23** into T23a to T23d (T23b since into T23b1 to T23b4), and **T33** into T33a to T33d, each by
   its card. T20c is split into T20c1 to T20c5, and T20d into T20d1a, T20d1b, T20d2, T20d3 and T20d3a.
 - **T24** is split into T24a to T24e, T24f1 and T24f2 and **T25** into T25a, T25b1, T25b2, T25b3, T25c0, T25c0b, T25c1, T25c2, T25c3, T25d and T25e, each by its card. T08b, T15h, T15i and
-  T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
+  T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none. T25g (2027-01-01) is OP-4 of T25f.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4d. The card on `main` still
   has T22b and T22d as one row each. T22c was closed after T22c1: nothing was left for it.
-- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b and T26c2c by its card, and **T40** into T40a to T40g by its own, which also holds T07c. T26c2d and T26c2e (2027-01-01) come from SCR-159. T25g (2027-01-01) is OP-4 of T25f.
+- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b and T26c2c by its card, and **T40** into T40a to T40g by its own, which also holds T07c. T26c2d and T26c2e (2027-01-01) come from SCR-159.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) is
   split into T27c1 to T27c3 by its card. T27d (the audit record) is named in T27b's card and has no card yet. T27e (a log on
@@ -450,7 +453,7 @@ here, so the heading stands for every split.
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
   T18a2 too) and T18b.
 - **T17** is split into T17b1, T17b2, T17a, T17b3, T17b4 and T17c by its card, in the order in which they are built. T17e1 and T17e2
-  came with SCR-004, part b. T17f (2027-01-01), in four parts, builds SCR-162.
+  came with SCR-004, part b. T17f1 to T17f4 (2027-01-01) build SCR-162.
 - **T04** does not carry the Wycheproof vectors, which the spec has in its acceptance. The CTO first
   checks that they exist.
 - **T09** gives the guard the whole message as one byte slice. ADR-019 says that the edge never

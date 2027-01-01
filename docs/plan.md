@@ -190,7 +190,7 @@ card's own branch and arrives here when that card merges.
 | [T22b3](../plan/tasks/T22.md) | the rules of the tokens | `118-t22b3-token-rules` | 91 | merged (91) |
 | [T22b4](../plan/tasks/T22.md) | the gate: the one order in which a request is let in | `133-t22b4-gate` | 104 | merged (104) |
 | [T22b5](../plan/tasks/T22.md) | `auth.db` | `130-t22b5-auth-db` | 105 | merged (105) |
-| [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device | none | none | card written, not released; waits for the CTO's read, the sentence of SCR-091 for callers without a device (proposed) (pull request 300 is merged); not beside T22d4c |
+| [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device | none | none | released by the CTO on 2026-12-31, being built (branch `536-t22b6`); the sentence of SCR-091 for callers without a device is accepted (2026-12-31); not beside T22d4c |
 | [T22b7](../plan/tasks/T22.md) | the memory of the nonce and `jti` caches, measured | `491-t22b7` | 361 | merged (361, in train 17) |
 | [T22c](../plan/tasks/T22.md) | the device list, rest | none | none | closed: nothing left to build (SCR-069, ruling 1; T22c1 merged; the rest is in T37 and T47) |
 | [T22c1](../plan/tasks/T22.md) | the bytes of the device list | `242-t22c1` | 190 | merged (190) |

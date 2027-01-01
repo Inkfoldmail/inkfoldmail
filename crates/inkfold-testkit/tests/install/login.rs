@@ -5,6 +5,7 @@ use std::os::fd::AsFd;
 use inkfold_authsvc::database::{DeviceKey, Enrolled};
 use inkfold_authsvc::login::password_finish;
 use inkfold_authsvc::opaque::{CONTEXT, ServerSetup, key_stretching};
+use inkfold_store::{FirstKeys, Joined as StoreJoined, NewDevice};
 use inkfold_tenancy::system::{self, Founding, Joining, Lifetime, NewInvite, QuotaLimit};
 use inkfold_wire::{
     AccountId, DeviceId, FixedBytes, Given, LoginFinish, LoginStart, LoginStartAnswer,
@@ -55,7 +56,10 @@ pub(super) fn run() {
             data.try_lock()?;
             let logins = fs::File::open(LOGINS)?;
             logins.try_lock()?;
-            run_as_core(install, "login-account", &[])?;
+            let stand_ins = StandIns::new("login-account");
+            install.start_borrowed(&stand_ins, "vault-core", &[&public])?;
+            let status = install.ended("vault-core", DELIVERY)?;
+            assert!(status.success(), "{}", install.log("vault-core")?);
             let stand_ins = StandIns::new("login-record");
             let input = [upload.as_ref(), &public, recovery.as_ref()];
             install.start_borrowed(&stand_ins, "vault-auth", &input)?;
@@ -99,8 +103,19 @@ pub(super) fn run() {
 
 pub(super) fn make_account() {
     check_install(Program::VaultCore);
-    let now = i64::try_from(now()).unwrap();
-    let path = Path::new(DATA).join("system.db");
+    let mut input = fs::File::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
+    let public = read_item::<32>(&mut input);
+    assert_eq!(
+        input.read(&mut [0]).unwrap(),
+        0,
+        "extra account enrolment input"
+    );
+    provision_account(Path::new(DATA), &store(), *public, SystemTime::now());
+}
+
+fn provision_account(data: &Path, store: &Arc<AccountStore>, public: [u8; 32], at: SystemTime) {
+    let now = i64::try_from(at.duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap();
+    let path = data.join("system.db");
     let founding = Founding::create(&path, now).unwrap();
     let owner = NewInvite {
         account: system::AccountId(ACCOUNT.0),
@@ -128,15 +143,31 @@ pub(super) fn make_account() {
         .first_device(system::DeviceId(DEVICE.0), &[1; 32], &[2; 32], now)
         .unwrap()
         .unwrap();
-    let store = store();
-    let database = database_path(Path::new(DATA), AccountUuid(ACCOUNT.0));
+    let database = database_path(data, AccountUuid(ACCOUNT.0));
     fs::create_dir_all(database.parent().unwrap()).unwrap();
-    let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
+    let create = CreateAccount::made_by_vault_core(Arc::clone(store));
     assert_eq!(create.create(AccountUuid(ACCOUNT.0), ROOM), Created::Made);
-    assert_eq!(
-        handle(&store, ACCOUNT.0).add_mailbox(Role::Inbox, b"fixture name"),
-        Ok(1)
+    let handle = handle(store, ACCOUNT.0);
+    let first = FirstKeys {
+        device: NewDevice {
+            id: DEVICE.0,
+            pubkey: public,
+        },
+        signed_device_list: b"disposable device list",
+        wrapped_arks: &[2; 213],
+        wrapped_openpgp: &[3; 97],
+        wrapped_mek: &[4; 126],
+        wrapped_thread_hmac: &[5; 132],
+        wrapped_aik: &[6; 124],
+        enrolment_binding: &[7; 244],
+    };
+    assert_eq!(handle.enrol(&first, at).unwrap(), StoreJoined::Done);
+    let devices = handle.devices().unwrap();
+    assert!(
+        matches!(&devices[..], [device] if device.id == DEVICE.0 && device.pubkey == public),
+        "the account store holds the same fixture device and public key as the auth record"
     );
+    assert_eq!(handle.add_mailbox(Role::Inbox, b"fixture name"), Ok(1));
     joining.activate(now).unwrap().unwrap();
     let standing = system.device(system::DeviceId(DEVICE.0)).unwrap();
     assert!(
@@ -144,6 +175,35 @@ pub(super) fn make_account() {
         && device.state == system::AccountState::Active && device.role == system::Role::Owner),
         "the fixture device belongs to the active owner"
     );
+}
+
+#[test]
+fn login_fixture_stores_the_own_account_device_key() {
+    let name = format!("inkfold-login-account-{}", process::id());
+    let data = env::temp_dir().join(name);
+    fs::create_dir(&data).unwrap();
+    let location = data.clone();
+    let pool = AccountDbPool::new(
+        8_192,
+        move |account: &AccountUuid| database_path(&location, *account),
+        || Duration::ZERO,
+    )
+    .unwrap();
+    let store = AccountStore::new(&data, Joined(pool)).unwrap();
+    let public = SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes();
+    provision_account(&data, &store, public, SystemTime::now());
+    let handle = handle(&store, ACCOUNT.0);
+    assert!(
+        handle
+            .devices()
+            .unwrap()
+            .iter()
+            .any(|device| device.id == DEVICE.0 && device.pubkey == public),
+        "the fixture supplies the device key required by the authenticated account check"
+    );
+    drop(handle);
+    drop(store);
+    fs::remove_dir_all(data).unwrap();
 }
 
 pub(super) fn make_record() {

@@ -339,6 +339,7 @@ card's own branch and arrives here when that card merges.
 | [T44d4d](../plan/tasks/T44.md) | `doctor`: the Landlock floor and the port report (outline) | none | none | waits for SCR-130 (proposed) and T44d4a |
 | [T44d4e](../plan/tasks/T44.md) | `doctor`: the certificate of port 25 (outline) | none | none | waits for SCR-111 (proposed) and a reader of a certificate's end |
 | [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208). Restart requires T32c9. |
+| [T44e1a](../plan/tasks/T44.md#t44e1a--disposable-first-foundation) | Disposable first-owner foundation fixture | `610-t44e1a` | none | released under SCR-184, after T32c9 and T32c10 ([status](../plan/status/T44e1a.md)) |
 | [T44e2a](../plan/tasks/T44.md) | `init`, round 1: the questions and the first DNS records | none | none | written, not released; waits for the CTO's release, T44d1a and SCR-086's status edit (it comes with this text); T44c1 is merged (309, in train 6) |
 | [T44e2b](../plan/tasks/T44.md) | `init`, the rest (outline) | none | none | waits for T44e2a, T44e1, T13d2a, T13d2b, T48a2, T45b, the request of T13, D-9, and the CEO (H6, WB-09); T44e3 is merged (378, in train 21) |
 | [T44e3](../plan/tasks/T44.md) | `init vault`: the folders `data`, `auth`, `backup` and the two databases | `508-t44e3` | 378 | merged (378, in train 21) ([status](../plan/status/T44e3.md)) |

@@ -135,7 +135,7 @@ impl Fixture {
     }
 }
 
-fn ask(
+fn request(
     methods: &TestMethods,
     member: AccountId,
     target: AccountId,
@@ -167,13 +167,22 @@ fn ask(
     .unwrap()
     .finish(&FixedBytes([0; 32]))
     .unwrap();
-    let response = std::str::from_utf8(&response).unwrap();
+    String::from_utf8(response).unwrap()
+}
+
+fn entry(response: &str) -> &str {
     let entries = response.strip_prefix(r#"{"methodResponses":["#).unwrap();
-    entries
-        .rsplit_once(r#"],"sessionState":"#)
-        .unwrap()
-        .0
-        .to_owned()
+    entries.rsplit_once(r#"],"sessionState":"#).unwrap().0
+}
+
+fn ask(
+    methods: &TestMethods,
+    member: AccountId,
+    target: AccountId,
+    method: &str,
+    more: &str,
+) -> String {
+    entry(&request(methods, member, target, method, more)).to_owned()
 }
 
 fn get(methods: &TestMethods, more: &str) -> String {
@@ -286,6 +295,53 @@ fn values_are_read_byte_for_byte_and_only_for_selected_properties() {
             ""
         )
     );
+}
+
+#[test]
+fn the_largest_key_answer_fits_the_scr_143_bound() {
+    let f = Fixture::new();
+    let submission = vec![1; 1_048_572];
+    let bundle = vec![9; 16_384];
+    let signed = vec![8; 16_384];
+    let openpgp = vec![3; 65_632];
+
+    f.enrol(ANNA, &signed);
+    let patch = KeysPatch {
+        key_bundle: Some(&bundle),
+        wrapped_openpgp: Some(&openpgp),
+        ..KeysPatch::default()
+    };
+    assert_eq!(
+        f.handle(ANNA).set_keys(&patch, |_| Some(())).unwrap(),
+        Some(())
+    );
+    f.system.add_submission_key(&submission).unwrap();
+
+    let unknown = (1..=255)
+        .map(|n| format!(r#""{n:0>255}""#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let args = format!(r#","ids":["singleton",{unknown}]"#);
+    let response = request(&f.enabled(), ANNA, ANNA, GET, &args);
+    let fields: [(&str, &[u8]); 8] = [
+        ("submissionKey", &submission),
+        ("keyBundle", &bundle),
+        ("signedDeviceList", &signed),
+        ("wrappedArks", &[2; 213]),
+        ("wrappedOpenpgp", &openpgp),
+        ("wrappedMek", &[4; 126]),
+        ("wrappedThreadHmac", &[5; 132]),
+        ("wrappedAik", &[6; 124]),
+    ];
+    let mut row = String::from(r#"{"id":"singleton""#);
+    for (name, value) in fields {
+        write!(row, r#","{name}":"{}""#, encoded(value)).unwrap();
+    }
+    row.push('}');
+
+    assert!(entry(&response) == answer(ANNA, &row, &unknown));
+    assert_eq!(response.len(), 1_596_223);
+    assert!(response.len() <= 8_388_608);
 }
 
 #[test]

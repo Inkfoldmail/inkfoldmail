@@ -107,6 +107,10 @@ struct Recipient<'a> {
 /// What is the same for every record of a message.
 struct Message<'a> {
     received: Received<'a>,
+    shape: Shape,
+}
+
+struct Shape {
     length: u64,
     bucket: inkfold_wire::SizeBucket,
     seipd_len: u32,
@@ -190,19 +194,9 @@ async fn run(
     deadlines: Deadlines,
 ) -> Result<HandedOver, Stop> {
     let recipients = recipients(received.envelope)?;
-    let length = staged.length();
-    let bucket = smallest_body(length)
-        .and_then(smallest_bucket)
-        .ok_or(Stop::Failed)?;
-    let size = BUCKET_SIZES.get(usize::from(bucket.number()));
-    let seipd_len = size.and_then(|&size| u32::try_from(size).ok());
-    let (epoch, _) = with.seal_keys.current().ok_or(Stop::Failed)?;
     let message = Message {
         received,
-        length,
-        bucket,
-        seipd_len: seipd_len.ok_or(Stop::Failed)?,
-        epoch: epoch.get(),
+        shape: Shape::new(with.seal_keys, staged.length())?,
     };
 
     for recipient in &recipients {
@@ -264,14 +258,15 @@ async fn produce(
             envelope: &envelope,
             routing: &routing,
         };
-        let digest = seal_body(&mut staged, message, body, &pkesk, parts, seipd).await?;
+        let digest = seal_body(&mut staged, &message.shape, body, &pkesk, parts, seipd).await?;
         let Some(recipient) = later.next() else {
             // The staging key and file are not needed for the last signature or the commit (R5, step 10).
             drop(staged);
-            sig.send(sign(with, message.epoch, digest).await?).ok();
+            sig.send(sign(with, message.shape.epoch, digest).await?)
+                .ok();
             return Ok(());
         };
-        let signed = sign(with, message.epoch, digest).await?;
+        let signed = sign(with, message.shape.epoch, digest).await?;
         let (record, next) = recipient.prepare(with, message).await?;
         // Never a call that blocks the thread: the hand-over that takes from the channel runs in this task.
         ready.send(record).await.map_err(|_| Stop::Failed)?;
@@ -280,34 +275,40 @@ async fn produce(
     }
 }
 
-/// Reads the staged message once, seals it into `out` and hashes what goes out. The digest is there only after the
+trait BodySource {
+    fn piece<'a>(
+        &'a mut self,
+        buffer: &'a mut [u8],
+    ) -> impl Future<Output = Result<Option<usize>, Stop>> + Send;
+}
+
+impl BodySource for Staged<'_> {
+    async fn piece(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, Stop> {
+        self.read_back(buffer).await.map_err(|_| Stop::Failed)
+    }
+}
+
+/// Reads the message once, seals it into `out` and hashes what goes out. The digest is there only after the
 /// final tag of the read was right and `seipd` has its length. A chunk whose tag fails ends the read before a byte of
 /// it is sealed, and `out` is then closed short.
 async fn seal_body(
-    staged: &mut Staged<'_>,
-    message: &Message<'_>,
+    input: &mut impl BodySource,
+    shape: &Shape,
     body: PreparedBody,
     pkesk: &[u8],
     parts: AfterSeipd<'_>,
     mut out: DuplexStream,
 ) -> Result<[u8; 32], Stop> {
     let mut budget = fields::Budget {
-        bytes: pkesk.len()
-            + message.seipd_len as usize
-            + parts.envelope.len()
-            + parts.routing.len(),
+        bytes: pkesk.len() + shape.seipd_len as usize + parts.envelope.len() + parts.routing.len(),
         fields: 0,
     };
-    let mut hash = SealHash::start(pkesk, u64::from(message.seipd_len), &mut budget)
+    let mut hash = SealHash::start(pkesk, u64::from(shape.seipd_len), &mut budget)
         .map_err(|_| Stop::Failed)?;
     let mut writer = body.writer().map_err(|_| Stop::Failed)?;
     let mut text = Zeroizing::new(vec![0; TEXT]);
     let mut sealed = Vec::new();
-    while let Some(count) = staged
-        .read_back(&mut text)
-        .await
-        .map_err(|_| Stop::Failed)?
-    {
+    while let Some(count) = input.piece(&mut text).await? {
         let piece = text.get(..count).ok_or(Stop::Failed)?;
         writer = writer.write(piece, &mut sealed).map_err(|_| Stop::Failed)?;
         pass_on(&mut hash, &mut sealed, &mut out).await?;
@@ -317,7 +318,7 @@ async fn seal_body(
         tail = next.next(&mut sealed).map_err(|_| Stop::Failed)?;
         pass_on(&mut hash, &mut sealed, &mut out).await?;
     }
-    hash.finish(parts, message.epoch).map_err(|_| Stop::Failed)
+    hash.finish(parts, shape.epoch).map_err(|_| Stop::Failed)
 }
 
 async fn pass_on(
@@ -374,56 +375,110 @@ impl Recipient<'_> {
         let account = self.account;
         let delivery_id = new_delivery_id()?;
         let checked = message.received.checked;
-        let routing = RoutingRecord {
+        let mailbox = match checked.mailbox {
+            Mailbox::Inbox => Hint::Inbox,
+            Mailbox::Junk => Hint::Junk,
+        };
+        let routing = message.shape.routing(
+            account,
+            delivery_id,
+            mailbox,
+            message.received.received_hour,
+        );
+        let plaintext = plaintext(&message.received, &self.addresses)?;
+        prepare_record(
+            with,
+            &message.shape,
+            account,
+            delivery_id,
+            routing,
+            plaintext,
+        )
+        .await
+    }
+}
+
+impl Shape {
+    fn new(seal_keys: &SealKeys, length: u64) -> Result<Self, Stop> {
+        let bucket = smallest_body(length)
+            .and_then(smallest_bucket)
+            .ok_or(Stop::Failed)?;
+        let size = BUCKET_SIZES.get(usize::from(bucket.number()));
+        let seipd_len = size
+            .and_then(|&size| u32::try_from(size).ok())
+            .ok_or(Stop::Failed)?;
+        let (epoch, _) = seal_keys.current().ok_or(Stop::Failed)?;
+        Ok(Self {
+            length,
+            bucket,
+            seipd_len,
+            epoch: epoch.get(),
+        })
+    }
+
+    fn routing(
+        &self,
+        account: Account,
+        delivery_id: [u8; 16],
+        mailbox_hint: Hint,
+        received_hour: u32,
+    ) -> [u8; 39] {
+        RoutingRecord {
             account_uuid: account.0,
-            mailbox_hint: match checked.mailbox {
-                Mailbox::Inbox => Hint::Inbox,
-                Mailbox::Junk => Hint::Junk,
-            },
-            received_hour: message.received.received_hour,
-            size_bucket: message.bucket,
+            mailbox_hint,
+            received_hour,
+            size_bucket: self.bucket,
             delivery_id,
         }
-        .to_bytes();
-        let plaintext = plaintext(&message.received, &self.addresses)?;
-        let (length, seipd_len) = (message.length, message.seipd_len);
-        let (body, envelope) = with_key(with, account, move |bundle| {
-            let keys = bundle.keys();
-            let certificate = Certificate::from_bytes(keys.cert, &mut CERTIFICATE.clone()).ok()?;
-            let body = seal_message(&certificate, false, length, u64::from(seipd_len)).ok()?;
-            let mek = keys.mek_pub;
-            let envelope =
-                inkfold_envelope::seal(mek.suite, mek.key, RoutingBytes(&routing), &plaintext);
-            Some((body, envelope.ok()?))
-        })
-        .await?
-        .ok_or(Stop::Failed)?;
-        let pkesk: Arc<[u8]> = body.pkesk().into();
-        let envelope: Arc<[u8]> = envelope.into();
-        let (write, read) = duplex(PIPE);
-        let (signed, sig) = oneshot::channel();
-        let record = Outgoing {
-            delivery_id,
-            account,
-            routing,
-            epoch: message.epoch,
-            seipd_len,
-            pkesk: Cursor::new(Arc::clone(&pkesk)),
-            envelope: Cursor::new(Arc::clone(&envelope)),
-            seipd: read,
-            previews: empty(),
-            sig,
-        };
-        let job = Job {
-            body,
-            pkesk,
-            envelope,
-            routing,
-            seipd: write,
-            sig: signed,
-        };
-        Ok((record, job))
+        .to_bytes()
     }
+}
+
+async fn prepare_record(
+    with: &Sealing<'_>,
+    shape: &Shape,
+    account: Account,
+    delivery_id: [u8; 16],
+    routing: [u8; 39],
+    plaintext: Zeroizing<Vec<u8>>,
+) -> Result<(Outgoing, Job), Stop> {
+    let (length, seipd_len) = (shape.length, shape.seipd_len);
+    let (body, envelope) = with_key(with, account, move |bundle| {
+        let keys = bundle.keys();
+        let certificate = Certificate::from_bytes(keys.cert, &mut CERTIFICATE.clone()).ok()?;
+        let body = seal_message(&certificate, false, length, u64::from(seipd_len)).ok()?;
+        let mek = keys.mek_pub;
+        let envelope =
+            inkfold_envelope::seal(mek.suite, mek.key, RoutingBytes(&routing), &plaintext);
+        Some((body, envelope.ok()?))
+    })
+    .await?
+    .ok_or(Stop::Failed)?;
+    let pkesk: Arc<[u8]> = body.pkesk().into();
+    let envelope: Arc<[u8]> = envelope.into();
+    let (write, read) = duplex(PIPE);
+    let (signed, sig) = oneshot::channel();
+    let record = Outgoing {
+        delivery_id,
+        account,
+        routing,
+        epoch: shape.epoch,
+        seipd_len,
+        pkesk: Cursor::new(Arc::clone(&pkesk)),
+        envelope: Cursor::new(Arc::clone(&envelope)),
+        seipd: read,
+        previews: empty(),
+        sig,
+    };
+    let job = Job {
+        body,
+        pkesk,
+        envelope,
+        routing,
+        seipd: write,
+        sig: signed,
+    };
+    Ok((record, job))
 }
 
 /// The only place that draws an id (SCR-004, P10). It depends on nothing of the message.
@@ -492,8 +547,12 @@ fn plaintext(received: &Received<'_>, addresses: &[&[u8]]) -> Result<Zeroizing<V
         ip_net: ip_net(received.peer, &mut room),
         content_sha256: checked.content_sha256,
         cut: Cut(cut),
-    }
-    .fit();
+    };
+    encode_envelope(plaintext)
+}
+
+fn encode_envelope(plaintext: Plaintext<'_>) -> Result<Zeroizing<Vec<u8>>, Stop> {
+    let plaintext = plaintext.fit();
     let size = plaintext.size().map_err(|_| Stop::Failed)?;
     let mut out = Zeroizing::new(vec![0; size]);
     plaintext.write(&mut out).map_err(|_| Stop::Failed)?;

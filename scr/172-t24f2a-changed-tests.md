@@ -1,6 +1,6 @@
 # SCR-172: The merged test lines that T24f2a changes
 
-- Status: proposed; change granted in the task
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01; change granted in the task
 - Date: 2027-01-01
 - Author: an engineer, briefed by the CTO
 - Spec sections changed: none

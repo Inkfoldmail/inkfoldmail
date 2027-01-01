@@ -296,12 +296,11 @@ names inkfold-evp AuthToCore vault-auth vault-core
 dev-allow vault-core ed25519-dalek
 # Card T20d2: the link from the edge. inkfold-evp is allowed above; here for its pins, its times and `AuditHead`.
 allow vault-core inkfold-ingest
-# Card T25f; SCR-149: the reader of the signed record of a submission key.
-# Card T17d2: the Directory is written and signed here.
-allow vault-core inkfold-signed
 # Cards T28e1 and T28e2 (SCR-075, decision 2): the sandbox.
 allow vault-core landlock seccompiler libc
 # Card T37e (OP-5): the enrolment binding is read and its signature checked (SCR-070, decision 6).
+# Card T25f; SCR-149: the reader of the signed record of a submission key.
+# Card T17d2: the Directory is written and signed here.
 allow vault-core inkfold-signed
 
 # Not in B4: the two crates task card T01 allows here.

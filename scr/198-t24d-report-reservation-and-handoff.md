@@ -1,6 +1,6 @@
 # SCR-198 — Reserve and hand off outgoing delivery reports
 
-- Status: §1 accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review. T24d2 is released for fixtures only. §2 remains proposed and grants no transport authority.
+- Status: §1 accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review. T24d2 is released for fixtures only. §2 remains proposed and grants no transport authority. §3 was accepted by the CTO under the CEO's delegation after full read and independent Astra review. T24d3 is released for the queue caller only.
 - Date: 2027-01-01
 - Spec sections affected: B2.4 and B3.1 for the proposed callers, B5.4 and SCR-005 E6 for the report handoff.
 - Protected parts touched: the caller and socket authorization in SCR-051, SCR-057, SCR-059 and SCR-089. No frame number, frame body, record format, key material, signature construction or journal format changes.
@@ -36,3 +36,36 @@ Apply the following deltas if B1(a) is accepted:
 **Alternative.** Keep seal and intake authority solely in `edge-smtpd`, with a dedicated report request carrying bounded readable content, recipient binding and reservation identity. That requires a new caller authorization and message path into `edge-smtpd`, and a decision on what the receiving service can verify. It avoids the extra digest-only seal caller but widens plaintext access and needs a separate contract. Recommend B1(a) only if the CTO accepts its exact trust expansion for disposable testing. This draft does not authorize either live path.
 
 **Verification before transport release.** Exercise old and new role refusals, disabled mode, two-way peer checks before request bytes, one-record enforcement, shared seal rate accounting, retained ordering and existing inbound behavior. Verify `Stored` follows the real durable commit, spoofed/early responses cannot settle a journal, and a replay on the same id yields one vault delivery. For E6 use disposable fixtures and faults before reserve sync, before commit, after durable commit with no reply, and after `Stored` before journal sync. Restore tests and source changes to existing witnesses need the applicable named SCR and mandatory review before implementation.
+
+## 3. Accepted T24d3: bind report steps to the outgoing store
+
+T24d2 proves the journal transitions through injected append and handoff functions. T24d3 takes the journal half of
+T24f2b's report caller. It supplies one production-compiled, internal entry point that holds the current
+submission's `Queue` exclusively for one step and uses its actual `Store` and submission `Id`. This authorizes
+the call to the existing `Store::append` only for the two report facts from §1. Use the existing dispatch and
+persistence logic. The report caller remains disconnected from process startup until a separately approved join.
+
+**Decision Q1.** Require a fallible reservation-ID input from the owning caller. Ask for it only while handling
+`QueueStep::Reserve`. If it is unavailable, return without an append or handoff and let the owner take the existing
+wait or stop path. The later process grant owns the approved source. The report module adds no dependency, direct
+entropy call, fallback identifier, or second representation.
+
+**Decision Q2.** The reservation and receipt use the same outgoing-store identity. A synced reserve is applied
+from the line returned by the store before any materialization or adapter call. A handoff accepts the reserved
+delivery ID and the report selected by the current queue. Only the adapter's same-attempt durable receipt can
+authorize a synced `Stored` for that ID. Retry, name in use, ambiguity and refusal leave the reservation pending.
+For a stale empty delay, re-evaluate with the current queue or report the SCR-194 invariant failure if there was
+no state change. The durable queue path does not resolve identities from unverified or newer Directory data.
+
+**Decision Q3.** Keep `JournalFull`, uncertain append and invariant errors distinct. After an uncertain append the
+owner must discard the in-memory queue and reconcile through `Store::open` before another dispatch. Restore the
+existing open-dot recovery and restart wait before any report step. A known full journal goes to the existing T23d
+end policy. The report caller advances one step and returns control. It does not own scheduling, a retry timer,
+queue publication, or other queue steps. The process join must keep one in-flight handoff per reservation and honor
+the existing wait, MTA-STS bounce recheck and cutoff. Direct tests use real temporary outgoing stores and synthetic
+adapter outcomes.
+
+**Decision B1 remains separate.** §2 still needs explicit protected review of its proposed caller authority, shared
+rate budget, intake listener and startup limits. No transport or authorization delta is requested by §3. T24e must
+provide the original authorized sender/account binding before activation. The final T24f2b join must document the
+approved adapter, identity provenance and E6 witness. Disposable fixtures grant no real-mail approval.

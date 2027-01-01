@@ -1,6 +1,6 @@
 # SCR-088: The bytes of the Directory, and how the edge takes it
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** P3, P8 and P9 hold for test installs only, and P8 is not open for real mail until the CEO is asked. `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** P3, P8 and P9 hold for test installs only, and P8 is not open for real mail until the CEO is asked. `spec/SPEC.md` is not edited here **Read with [SCR-118](118-smtp-replies-for-the-directory.md), accepted on 2026-12-31,** which amends one parenthesis of decision 8 and a sentence of decision 2
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B5.1 ("Recipients", "Directory", one of the "Rules"), B5.3 (the content of one frame), B2.3 (one row), B3.1 (two rows), B6.2 (one label), the glossary

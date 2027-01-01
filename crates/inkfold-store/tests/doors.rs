@@ -12,9 +12,9 @@ use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
     Delivery, Edit, Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, FirstKeys,
     InsertDelivery, Inserted, ItemType, Joined, KeysPatch, Lease, LeaseError, LimitSet, Listed,
-    MessageStore, NewDevice, NewSubmission, OutboundQueue, OutboundRow, OutboundState, Role,
-    SetQuotaLimit, StoreError, SubmissionRefused, SubmissionSet, SweepAccount, Sweeping, Thread,
-    database_path,
+    MessageStore, NewDevice, NewSubmission, OutboundQueue, OutboundRow, OutboundState, PushHandles,
+    Role, SetQuotaLimit, StoreError, SubmissionRefused, SubmissionSet, SweepAccount, Sweeping,
+    Thread, database_path,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -77,7 +77,10 @@ fn a_delivery_reaches_its_reader_through_the_doors() {
         budget: &mut Budget::new(100),
         now: SystemTime::now(),
     };
-    assert_eq!(insert.insert(alice, delivery), Inserted::Committed);
+    assert_eq!(
+        insert.insert(alice, delivery),
+        Inserted::Committed(PushHandles::default())
+    );
 
     let limit = SetQuotaLimit::made_by_vault_core(Arc::clone(&store));
     assert_eq!(limit.set(alice, 23), LimitSet::BelowUse);

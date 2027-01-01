@@ -10,13 +10,14 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use inkfold_config::{Error, Program, TEST_MARKER, installed};
+use inkfold_config::{Error, Pin, Program, TEST_MARKER, installed};
 use inkfold_evp::SIGN_LINK_WAIT;
 use inkfold_obs::{LogNotStarted, Registry, info, log_to_stderr, refuse};
 
 use crate::vault::Vault;
 
 mod attempts;
+mod keys;
 mod link;
 mod port;
 mod receive;
@@ -37,10 +38,11 @@ mod vault;
 /// The name of the binary, in the log and in a refusal.
 const NAME: &str = "edge-spool";
 
-/// The root of the spool, the directory of the Directory, and those of its own socket and of `edge-keyd`'s (SCR-059,
-/// S1; SCR-084; SCR-088). The deployment makes them.
+/// The root of the spool, the folders of the Directory and of the accounts' keys, and those of its own socket and of `edge-keyd`'s (SCR-059,
+/// S1; SCR-084; SCR-088; SCR-004, part b, K5). The deployment makes them.
 const SPOOL: &str = "/var/spool/inkfoldmail";
 const ROUTES: &str = "/var/lib/inkfoldmail/routes";
+const KEYS: &str = "/var/lib/inkfoldmail/keys";
 const SOCKET: &str = "/run/inkfoldmail/spool-smtpd";
 const KEYD: &str = "/run/inkfoldmail/keyd-spool";
 
@@ -71,6 +73,7 @@ fn main() -> ExitCode {
     let view = sandbox::View {
         spool: Path::new(SPOOL),
         routes: Path::new(ROUTES),
+        keys: Path::new(KEYS),
         socket: Path::new(SOCKET),
         keyd: Some(Path::new(KEYD)),
         vault_port,
@@ -105,22 +108,24 @@ fn main() -> ExitCode {
 /// Steps 1 to 3: the configuration, the check of the listener's deadline, and the connector, which opens nothing. Also
 /// gives the port of the vault. An error is the line to end with.
 fn start() -> Result<(service::Settings, Vault, u16), &'static str> {
-    let (limit_bytes, address, vault, own, directory) = installed(Program::EdgeSpool, |config| {
-        let link = config.link()?;
-        let own = link.edge_certificates.first().ok_or(Error::Value)?;
-        Ok((
-            config.edge()?.spool_bytes,
-            link.vault,
-            link.vault_certificate.clone(),
-            own.clone(),
-            (config.vault()?.directory_key, *config.install_id()),
-        ))
-    })
-    .map_err(Error::line)?;
+    let (limit_bytes, address, vault, own, directory, pins) =
+        installed(Program::EdgeSpool, |config| {
+            let link = config.link()?;
+            let own = link.edge_certificates.first().ok_or(Error::Value)?;
+            Ok((
+                config.edge()?.spool_bytes,
+                link.vault,
+                link.vault_certificate.clone(),
+                own.clone(),
+                (config.vault()?.directory_key, *config.install_id()),
+                (config.pins()?.to_vec(), config.version()),
+            ))
+        })
+        .map_err(Error::line)?;
     let listener = listener(ANSWER)?;
     let vault = connector(address, vault, own)?;
     Ok((
-        settings(limit_bytes, listener, directory),
+        settings(limit_bytes, listener, directory, pins),
         vault,
         address.port(),
     ))
@@ -159,6 +164,7 @@ fn settings(
     limit_bytes: u64,
     listener: receive::Settings,
     (directory_key, install_id): ([u8; 32], [u8; 16]),
+    (pins, config_version): (Vec<Pin>, u64),
 ) -> service::Settings {
     service::Settings {
         root: SPOOL.into(),
@@ -169,6 +175,9 @@ fn settings(
         routes_owner: (socket::EDGE_SPOOL, socket::EDGE_SMTPD),
         directory_key,
         install_id,
+        keys: KEYS.into(),
+        pins,
+        config_version,
     }
 }
 
@@ -215,7 +224,24 @@ mod tests {
             routes_owner,
             directory_key,
             install_id,
-        } = settings(123, listener(ANSWER).unwrap(), ([7; 32], [9; 16]));
+            keys,
+            pins,
+            config_version,
+        } = settings(
+            123,
+            listener(ANSWER).unwrap(),
+            ([7; 32], [9; 16]),
+            (
+                vec![Pin {
+                    account: [3; 16],
+                    aik: [4; 32],
+                }],
+                11,
+            ),
+        );
+        assert_eq!(keys, Path::new("/var/lib/inkfoldmail/keys"));
+        let pins: Vec<_> = pins.iter().map(|pin| (pin.account, pin.aik)).collect();
+        assert_eq!((pins, config_version), (vec![([3; 16], [4; 32])], 11));
         assert_eq!(root, Path::new("/var/spool/inkfoldmail"));
         assert_eq!(limit_bytes, 123);
         assert_eq!(slow_call, Duration::from_secs(60));

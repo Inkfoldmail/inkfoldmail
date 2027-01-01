@@ -9,6 +9,10 @@ inkfold-authcheck = { path = "../inkfold-authcheck" }
 inkfold-classify = { path = "../inkfold-classify" }
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }
+# Card T12c4d: the delivery id (SCR-004, P10), the sealed envelope and the routing record.
+getrandom = "0.4.4"
+inkfold-envelope = { path = "../inkfold-envelope" }
+inkfold-wire = { path = "../inkfold-wire" }
 # Card T33c (SCR-004, part b): the check of an account's KeyBundle.
 inkfold-keybundle = { path = "../inkfold-keybundle" }
 inkfold-mime-guard = { path = "../inkfold-mime-guard" }

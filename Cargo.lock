@@ -1095,9 +1095,11 @@ version = "0.0.0"
 name = "edge-smtpd"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
  "inkfold-authcheck",
  "inkfold-classify",
  "inkfold-config",
+ "inkfold-envelope",
  "inkfold-evp",
  "inkfold-keybundle",
  "inkfold-mime-guard",
@@ -1106,6 +1108,7 @@ dependencies = [
  "inkfold-signed",
  "inkfold-smtp-codec",
  "inkfold-testkit",
+ "inkfold-wire",
  "landlock",
  "libc",
  "proptest",

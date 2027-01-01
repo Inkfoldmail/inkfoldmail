@@ -327,3 +327,5 @@ allow edge-smtpd sha2
 allow edge-smtpd inkfold-signed zeroize
 # Card T33c (SCR-004, part b): the account's KeyBundle is checked before anything is sealed to it.
 allow edge-smtpd inkfold-keybundle
+# Card T12c4d: the sealed record of a recipient.
+allow edge-smtpd getrandom inkfold-envelope inkfold-wire

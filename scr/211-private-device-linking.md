@@ -1,6 +1,6 @@
 # SCR-211: Complete second-device linking in a private test install
 
-- Status: **proposed**. Independent protected review and CTO acceptance are required before T37f1 is released.
+- Status: **OP-11 concurrency admission only accepted by the CTO under the CEO’s delegation**, after the CTO’s full read and independent review. [T37f1a](../plan/tasks/T37.md#t37f1a-bound-existing-joining-first-step-work) records the exact build scope for final release. The remaining decisions and all six new link routes remain held.
 - Date: 2027-01-01. Baseline: `c2a3c741`. Card: [T37f1](../plan/tasks/T37.md#t37f1-link-a-second-device-on-the-private-test-server).
 - Sources: [SCR-060](060-http-binding.md), [SCR-070](070-invites-and-enrolment.md), [SCR-071](071-device-link-and-recovery.md), [SCR-081](081-keys-devices-alias-labels.md), [SCR-101](101-enrolment-wire-forms.md), [T37c](../plan/status/T37c.md), [T37d](../plan/status/T37d.md), [T37e2](../plan/status/T37e2.md), SCR-195's disposable single-edge ruling, and [SCR-205](205-joining-state-mismatch-response.md).
 - Protected parts: B5.6 HTTP admission and refusals, B5.7 caller and completion rules. INV-4, INV-7, INV-11 and INV-12 still apply. No new credential, account access, schema, algorithm, wire object or external dependency is requested.
@@ -19,6 +19,28 @@
 | OP-8 and OP-10, HTTP work | Put the four token calls on a narrow existing-checks adapter with the existing `others` places and body ceiling, as for password changes. Keep the SCR-101 route-specific limits, original proof/shape order and ordinary saturation answers. Hold approval's place, charge and account lock through detached writes and publication. Closing the request or exceeding its work deadline stops waiting for the response. |
 | OP-9, edge authority | Check edge authority at the existing approval step only, after checking that the link can be approved. Consume the eligible T37e5 single-pin authority port when joined to the target. Existing restore, public and release holds stay in force. |
 | OP-11, peer and lookup work | Before activating the two proof-only routes, approve and land a first-step admission bound shared with existing enrolment. Proposed test-install starting bound is the existing 16 global stranger slots and one active first-step lookup per normalized transport peer (IPv4, IPv4-mapped IPv6 or IPv6 /64, as in T37d). Acquire both before invoking the lookup and return existing `503 serverUnavailable` on admission exhaustion without a nonce or wrong-try accounting. Hold the slots until the underlying proof/lookup work stops, including on timeout or disconnect; queued work may not accumulate outside the bound. Check a good proof after the wrong-try counter fills whenever work capacity is available. This is a concurrency and per-operation work bound; if the CTO requires a separate rate bound, decide that before activation. Use the transport peer actually observed by the listener, without trusting forwarded headers. |
+
+## Accepted OP-11 scope on the existing listener
+
+Apply the accepted concurrency bound only to the three existing enrolment POSTs.
+The existing process-wide stranger semaphore (16 at private-test startup) and one
+slot per canonical transport peer are acquired without waiting, after applicable
+header checks and before the first proof or lookup. Saturation uses the existing
+`503 serverUnavailable` problem and produces no nonce or wrong-try contribution.
+Use the same IPv4/IPv4-mapped/IPv6-/64 grouping as the existing wrong-try counter.
+The peer table contains only admitted work and frees its entry when work completes.
+
+Hold both permits in the task that awaits the actual first-step proof and lookup.
+A deadline or disconnect can stop waiting for that task. Its permits remain held
+until the underlying work returns, including a blocking SQLite lookup. Keep the
+existing deadline response and close/nonce behavior. After step one completes,
+release these permits before starting body admission or the later write stages.
+An available slot still sends a valid proof through the ordinary proof gate even
+after the peer's wrong-try counter is full. This is a concurrency rule.
+
+The GET descriptor and instruction routes take no joining proof slot. The ordinary
+login and refresh admission rules remain in place and continue to use the same
+global semaphore. No link or recovery route is enabled by this decision.
 
 ## Retained contracts and holds
 

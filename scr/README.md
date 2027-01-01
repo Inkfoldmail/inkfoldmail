@@ -228,6 +228,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [200](200-device-set-test-install.md) | B5.5, B5.6 through SCR-061 | Account-scoped Device/set batch on the private test install and its changed tests | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [201](201-account-query-test-install.md) | B5.6 staging through SCR-185 | Add the existing read-only `Account/query` to the native private test listener and name the startup test extension | Accepted by the CTO under the CEO’s delegation, 2027-01-01 |
 | [205](205-joining-state-mismatch-response.md) | B5.6 through SCR-071 | Define one standalone HTTP 409 response for the signed-list precondition in linking and recovery | Accepted by the CTO under the CEO’s delegation, 2027-01-01 |
-| [211](211-private-device-linking.md) | B5.6 and B5.7 through SCR-071 | Remaining device-link admission, authorization, lifetime and refusal decisions for the disposable private server flow | Proposed |
+| [211](211-private-device-linking.md) | B5.6 and B5.7 through SCR-071 | Remaining device-link admission, authorization, lifetime and refusal decisions for the disposable private server flow | OP-11 concurrency admission accepted by the CTO under delegation; other decisions remain proposed |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

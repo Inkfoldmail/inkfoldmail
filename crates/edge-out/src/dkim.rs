@@ -62,47 +62,18 @@ impl<'m> Question<'m> {
     /// Reads the message once. Its line ends and its transfer encoding are final, and no dot is doubled yet
     /// (RFC 6376, 5.3 and 3.7). `budget` pays for the header; the body takes no memory.
     pub fn read(message: &'m [u8], budget: &mut Budget) -> Result<Self, Unfit> {
-        let mut values: [Option<Vec<u8>>; 12] = Default::default();
-        let mut rest = message;
-        while !rest.is_empty() {
-            let (field, after) = rest.split_at(field_length(rest, budget)?);
-            rest = after;
-            if field == b"\r\n" {
-                break;
-            }
-            let (name, value) = name_and_value(field).ok_or(Unfit::Field)?;
-            let is_it = |known: &&str| known.as_bytes().eq_ignore_ascii_case(name);
-            let Some(at) = NAMES.iter().position(is_it) else {
-                continue;
-            };
-            if value.contains(&0) {
-                return Err(Unfit::Field);
-            }
-            if values[at].replace(relaxed(value)).is_some() {
-                return Err(Unfit::Repeated);
-            }
-        }
+        let (header, rest) = Header::read(message, budget)?;
         let mut body = BodyHash::default();
         body.write(rest)?;
-
-        let from = values[0].as_deref().ok_or(Unfit::From)?;
-        let domain = domain_of(from).ok_or(Unfit::From)?;
-        let mut fields = Vec::new();
-        for (name, value) in NAMES.iter().zip(&values) {
-            if let Some(value) = value {
-                fields.extend_from_slice(name.as_bytes());
-                fields.push(b':');
-                fields.extend_from_slice(value);
-                fields.extend_from_slice(b"\r\n");
-            }
-        }
-        if fields.len() > MOST_FIELDS {
-            return Err(Unfit::TooLong);
-        }
+        let SigningRequest {
+            domain,
+            body_hash,
+            fields,
+        } = header.finish(body)?;
         Ok(Self {
             message,
             domain,
-            body_hash: body.finish()?,
+            body_hash,
             fields,
         })
     }
@@ -128,6 +99,64 @@ impl<'m> Question<'m> {
             }
             KeydToOut::DkimSignatures(_) => Err(NotSigned::BadAnswer),
         }
+    }
+}
+
+struct SigningRequest {
+    domain: Vec<u8>,
+    body_hash: [u8; 32],
+    fields: Vec<u8>,
+}
+
+struct Header([Option<Vec<u8>>; 12]);
+
+impl Header {
+    /// Read the complete header and return any body bytes in the input. Without a separator, the body is empty.
+    fn read<'a>(mut rest: &'a [u8], budget: &mut Budget) -> Result<(Self, &'a [u8]), Unfit> {
+        let mut values: [Option<Vec<u8>>; 12] = Default::default();
+        while !rest.is_empty() {
+            let (field, after) = rest.split_at(field_length(rest, budget)?);
+            rest = after;
+            if field == b"\r\n" {
+                break;
+            }
+            let (name, value) = name_and_value(field).ok_or(Unfit::Field)?;
+            let is_it = |known: &&str| known.as_bytes().eq_ignore_ascii_case(name);
+            let Some(at) = NAMES.iter().position(is_it) else {
+                continue;
+            };
+            if value.contains(&0) {
+                return Err(Unfit::Field);
+            }
+            if values[at].replace(relaxed(value)).is_some() {
+                return Err(Unfit::Repeated);
+            }
+        }
+        Ok((Self(values), rest))
+    }
+
+    /// Call after feeding the whole body. A bad From or oversize header precedes a trailing bare CR in the body.
+    fn finish(self, body: BodyHash) -> Result<SigningRequest, Unfit> {
+        let Self(values) = self;
+        let from = values[0].as_deref().ok_or(Unfit::From)?;
+        let domain = domain_of(from).ok_or(Unfit::From)?;
+        let mut fields = Vec::new();
+        for (name, value) in NAMES.iter().zip(&values) {
+            if let Some(value) = value {
+                fields.extend_from_slice(name.as_bytes());
+                fields.push(b':');
+                fields.extend_from_slice(value);
+                fields.extend_from_slice(b"\r\n");
+            }
+        }
+        if fields.len() > MOST_FIELDS {
+            return Err(Unfit::TooLong);
+        }
+        Ok(SigningRequest {
+            domain,
+            body_hash: body.finish()?,
+            fields,
+        })
     }
 }
 
@@ -335,5 +364,7 @@ fn is_label(label: &[u8]) -> bool {
         && !label.ends_with(b"-")
 }
 
+#[cfg(test)]
+mod pieces_tests;
 #[cfg(test)]
 mod tests;

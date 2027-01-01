@@ -6,8 +6,8 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -17,7 +17,8 @@ use inkfold_config::{Error, HostName, Program, TEST_MARKER, installed};
 use inkfold_obs::{Registry, error, info, log_to_stderr, log_written_within, refuse, warn};
 use inkfold_signed::seal::SealKeys;
 use rustls::pki_types::CertificateDer;
-use tokio::net::TcpSocket;
+use tokio::net::{TcpListener, TcpSocket};
+use tokio::task::JoinHandle;
 
 use crate::admission::Admission;
 use crate::authentication::{Authenticating, LIMITS, RETRIES, TRY_TIME};
@@ -208,6 +209,8 @@ fn start() -> Result<Started, &'static str> {
 /// The Directory, then the port: nothing listens before there is a good one (B3.2). It returns only when the program
 /// has to end, and has written why; a start that never got to the sessions is given back.
 fn serve(started: Started) -> Option<Started> {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+
     let folder = Folder {
         path: Path::new(ROUTES),
         owner: EDGE_SPOOL,
@@ -234,14 +237,21 @@ fn serve(started: Started) -> Option<Started> {
         error!("the system gives no runtime, not listening");
         return Some(started);
     };
-    // Never dropped: a handshake thread that outlives it would panic on its timer (card T12c5b1, deliverable 8).
-    let runtime: &'static _ = Box::leak(Box::new(runtime));
+    // Keep the runtime until process exit so active handshake threads can still use its timers.
+    let runtime = RUNTIME.get_or_init(|| runtime);
     runtime.block_on(accept(started, Arc::new(routes), points));
     None
 }
 
 /// The sessions of the port. It returns only when the program has to end, and has written why.
 async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32) {
+    static KEY_STORE: OnceLock<Arc<KeyStore>> = OnceLock::new();
+    static CHECKER: OnceLock<Checker<HickoryResolver, MonotonicClock>> = OnceLock::new();
+    static SEAL_KEYS: OnceLock<SealKeys> = OnceLock::new();
+    static BUDGETS: OnceLock<Budgets> = OnceLock::new();
+    static SLOT: OnceLock<CheckSlot> = OnceLock::new();
+    static EDGE: OnceLock<Edge<'static>> = OnceLock::new();
+
     let Started {
         host_name,
         port,
@@ -263,14 +273,12 @@ async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32
         warn!("no row for edge.postmaster in the Directory");
     }
     // Once for the process, so that a session can keep them for as long as it likes.
-    let keys: &'static _ = Box::leak(Box::new(Arc::new(keys)));
+    let keys = KEY_STORE.get_or_init(|| Arc::new(keys));
     // A session gets the keys behind the lookup, never the lookup alone (card T33c).
-    let (recipients, key_thread_ended) = match Keyed::new(Arc::clone(&routes), Arc::clone(keys)) {
-        Ok(recipients) => recipients,
-        Err(_) => {
-            error!("no thread to check the key bundles, not listening");
-            return;
-        }
+    let Ok((recipients, key_thread_ended)) = Keyed::new(Arc::clone(&routes), Arc::clone(keys))
+    else {
+        error!("no thread to check the key bundles, not listening");
+        return;
     };
     let checker = HickoryResolver::new(resolver, TRY_TIME, RETRIES)
         .ok()
@@ -279,8 +287,8 @@ async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32
         error!("the checks of the sender cannot be set up, not listening");
         return;
     };
-    let checker: &'static _ = Box::leak(Box::new(checker));
-    let edge: &'static _ = Box::leak(Box::new(Edge {
+    let checker = CHECKER.get_or_init(|| checker);
+    let edge = EDGE.get_or_init(|| Edge {
         sealing: Sealing {
             spool: Spool {
                 path: Path::new(SPOOL_SOCKET),
@@ -289,16 +297,16 @@ async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32
             keyd: Path::new(KEYD_SOCKET),
             keyd_uid: EDGE_KEYD,
             seal_limit: SEAL_LIMIT,
-            seal_keys: Box::leak(Box::new(seal_keys)),
+            seal_keys: SEAL_KEYS.get_or_init(|| seal_keys),
             install_id,
             keys,
             spawn: Seams::REAL.spawn,
         },
-        budgets: Box::leak(Box::new(Budgets::new(spool_bytes))),
-        slot: Box::leak(Box::new(CheckSlot::new())),
+        budgets: BUDGETS.get_or_init(|| Budgets::new(spool_bytes)),
+        slot: SLOT.get_or_init(CheckSlot::new),
         points,
         now,
-    }));
+    });
     let tls = Arc::new(Setup {
         chain,
         path: KEYD_SOCKET.into(),
@@ -311,10 +319,10 @@ async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32
         name: host_name.as_str().to_owned(),
         admission: Admission::new(accounts.into()),
     });
-    let watched = tokio::spawn(routes.watch());
     // As many may wait to be accepted as may be open.
-    let Ok(listener) = port.listen(memory::sessions_max(accounts).into()) else {
-        error!("the port of edge.smtp_listen cannot listen");
+    let Some((listener, watched)) =
+        listen_after_watcher(routes.watch(), port, memory::sessions_max(accounts).into())
+    else {
         return;
     };
     let name = host_name.as_str().to_owned();
@@ -328,6 +336,24 @@ async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32
         _ = key_thread_ended => error!("the thread that checks key bundles has ended, not listening"),
         () = async { listen(listener, settings, ports).await } => {}
     }
+}
+
+/// The Directory worker must start before the bound port begins listening.
+fn listen_after_watcher(
+    watch: Result<impl Future<Output = &'static str> + Send + 'static, &'static str>,
+    port: TcpSocket,
+    pending: u32,
+) -> Option<(TcpListener, JoinHandle<&'static str>)> {
+    let Ok(watch) = watch else {
+        error!(routes::WATCH_REFUSED);
+        return None;
+    };
+    let watched = tokio::spawn(watch);
+    let Ok(listener) = port.listen(pending) else {
+        error!("the port of edge.smtp_listen cannot listen");
+        return None;
+    };
+    Some((listener, watched))
 }
 
 /// Whether the domain of `postmaster` is one of the Directory's: only then is `postmaster` there an address of ours.
@@ -424,5 +450,22 @@ mod weights {
         assert!(points(None).is_none());
         let table = points(Some("marker")).unwrap();
         assert_eq!(table(Reason::DmarcFailPolicyReject), 10);
+    }
+}
+
+#[cfg(test)]
+mod startup {
+    use std::future::Ready;
+
+    use super::*;
+
+    #[test]
+    fn a_refused_watcher_never_listens() {
+        let port = port::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = port.local_addr().unwrap();
+        // A refused worker must return before either scheduling a task or listening needs a runtime.
+        let watch: Result<Ready<&str>, _> = Err(routes::WATCH_REFUSED);
+        assert!(listen_after_watcher(watch, port, 1).is_none());
+        drop(std::net::TcpListener::bind(address).unwrap());
     }
 }

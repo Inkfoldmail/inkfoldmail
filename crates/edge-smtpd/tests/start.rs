@@ -730,7 +730,7 @@ mod tests {
         use inkfold_signed::directory::{Contents, VALID_SECONDS, write};
         use inkfold_signed::ed25519::SigningKey;
 
-        assert!(!TEST_INSTALL);
+        assert_eq!(TEST_MARKER, None);
         let _host = Host::new(HIGH);
         let routes = VIEW[0];
         chown(routes, Some(EDGE_SPOOL), Some(EDGE_SMTPD)).unwrap();
@@ -769,6 +769,7 @@ mod tests {
     // build with the marker of a test install listens, so these run in the step that builds that form. Each asserts it.
     mod install_tests {
         use std::collections::BTreeSet;
+        use std::fmt::Write as _;
         use std::io::{self, BufRead, BufReader};
         use std::os::unix::net::UnixStream;
         use std::sync::Arc;
@@ -810,12 +811,19 @@ mod tests {
         const MARK: &str = "marker-body-t12c5b1";
 
         fn programs() -> PathBuf {
-            assert!(TEST_INSTALL, "run in a build with the test-install form");
+            assert_ne!(
+                TEST_MARKER, None,
+                "run in a build with the test-install form"
+            );
             PathBuf::from(std::env::var_os(PROGRAMS).expect("the step sets it"))
         }
 
         fn hex(bytes: &[u8]) -> String {
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+            let mut out = String::with_capacity(bytes.len() * 2);
+            for byte in bytes {
+                write!(out, "{byte:02x}").unwrap();
+            }
+            out
         }
 
         fn now() -> u64 {

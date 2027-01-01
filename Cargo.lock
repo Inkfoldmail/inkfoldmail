@@ -1099,6 +1099,7 @@ dependencies = [
  "inkfold-classify",
  "inkfold-config",
  "inkfold-evp",
+ "inkfold-keybundle",
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-pgp",
@@ -2190,6 +2191,7 @@ version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
  "inkfold-tenancy",
+ "rustix",
  "tokio",
 ]
 
@@ -4143,6 +4145,7 @@ dependencies = [
 name = "vault-core"
 version = "0.0.0"
 dependencies = [
+ "ed25519-dalek",
  "hyper",
  "inkfold-authsvc",
  "inkfold-config",

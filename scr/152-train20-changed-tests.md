@@ -6,7 +6,7 @@
 - Spec sections changed: none
 - Protected parts touched: none
 - Human review needed: none for this request
-- Sources: cards T19a2, T19b1, T22d4c, T22d4d, T31a2 and T32c8; pull requests 373, 382, 383, 385 and 386; the review of the joins of train 20; `docs/company/decisions.md`
+- Sources: cards T19a2, T19b1, T22d4c, T22d4d, T31a2 and T32c8; pull requests 370, 373, 382, 383, 385, 386 and 399; the review of the joins of train 20; `docs/company/decisions.md`
 
 ## What is asked
 

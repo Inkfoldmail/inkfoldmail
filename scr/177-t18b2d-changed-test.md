@@ -1,6 +1,6 @@
 # SCR-177: the merged test that card T18b2d changes
 
-- Status: recorded on the CTO's grant, 2027-01-01.
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01.
 - Card: [T18b2d](../plan/tasks/T18.md). Spec sections changed: none.
 
 | File and test | Change | What it still proves |

@@ -839,8 +839,8 @@ pub enum OwnerRemoved {
     Used,
 }
 
-/// `system.db` for `inkfoldmail init`, on the host and with the vault stopped (SCR-070, decision 9). It can do nothing
-/// once an account is active but write the same install again.
+/// `system.db` for `inkfoldmail init`, on the host and with the vault stopped (SCR-070, decision 9). Once an account
+/// is active, it can read the install and repeat the same install write.
 pub struct Founding(pub(super) SystemDb);
 
 impl Founding {
@@ -866,7 +866,7 @@ impl Founding {
     ///
     /// # Errors
     ///
-    /// [`SystemError::DamagedRow`] for a malformed install or more than one row, or a failure of `SQLite`.
+    /// [`SystemError::DamagedRow`] for a malformed install or more than one row. SQLite read failures are propagated.
     pub fn read_install(&self) -> Result<Option<Install>, SystemError> {
         let reader = lock(&self.0.reader);
         let mut statement = reader.prepare(

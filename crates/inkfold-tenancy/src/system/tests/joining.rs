@@ -944,10 +944,11 @@ fn reading_the_install_after_reopen_preserves_its_metadata_and_files() {
         assert!(contents(&dir) == before);
 
         let expected = Install {
+            id: *b"install-id-12345",
+            identity_pub: *b"0123456789abcdefghijklmnopqrstuv",
             access_mode,
             name,
             created,
-            ..install()
         };
         assert_eq!(init.write_install(&expected), Ok(Ok(())));
         drop(init);

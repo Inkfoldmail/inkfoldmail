@@ -44,6 +44,10 @@ Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM pa
 and #445 (five additional pinned DSN references). See [the integration status](../plan/status/train-27-extension.md)
 for combined verification.
 
+Train 28 stages #446, #447, #448, #450 and #451. It includes #449 provisionally.
+The candidate is held until the disposable login, Session and Inbox witness succeeds
+against the running vault daemons in both Linux musl jobs.
+
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
 | [T01](../plan/tasks/T01.md) | workspace skeleton, CI and xtask | `03-t01-skeleton` | 2 | merged (2) |
@@ -254,11 +258,11 @@ for combined verification.
 | [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | merged (419, in train 25) ([status](../plan/status/T24c2.md)); T24c1 is merged |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: the seal and spool authority are proposed in [SCR-198](../scr/198-t24d-report-reservation-and-handoff.md); B3 is accepted under [SCR-194](../scr/194-t24d-report-format.md) (T24d1 covers fixtures); T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md), with five more references under [SCR-197](../scr/197-t24d-pin-more-dsn-texts.md); not on the first-delivery path |
 | [T24d1](../plan/tasks/T24.md#t24d1-the-ascii-report-writer) | pure ASCII delay and terminal report writer | `620-t24d-report` | 446 | staged locally in train 28 for fixture use under SCR-194 ([status](../plan/status/T24d1.md)). The product caller comes with B1/T24f2b |
-| [T24d2](../plan/tasks/T24.md#t24d2-durable-report-reservation-and-settlement) | report reservation and durable settlement | `630-t24d-b1` | none | built for fixtures under SCR-198 §1 ([status](../plan/status/T24d2.md)). B1 transport and startup remain separate |
+| [T24d2](../plan/tasks/T24.md#t24d2-durable-report-reservation-and-settlement) | report reservation and durable settlement | `630-t24d-b1` | 451 | reviewed and staged locally in train 28 for fixtures under SCR-198 §1 ([status](../plan/status/T24d2.md)). B1 transport and startup remain separate |
 | [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436 on 2027-01-01. Still not ready: SCR-108 and its delta check, SCR-003 part b, ADR-018, delivery of the device list to the edge, and the submission key (T13g). T13c2's test-install seal-key work is merged (358) |
 | [T24e6a](../plan/tasks/T24.md#t24e6a-split-dkim-header-reading-from-body-feeding) | internal DKIM header and body split | `616-t24e6a` | 441 | staged locally in train 27 at `142c00bd` ([status](../plan/status/T24e6a.md)). T24e6 still owes the SMTP piece source |
 | [T24e6b](../plan/tasks/T24.md#t24e6b-bounded-message-pieces-in-the-smtp-writer) | bounded pieces in the existing SMTP writer | `627-t24e6b` | 448 | staged locally in train 28 ([status](../plan/status/T24e6b.md)). The production reader and joining remain T24e7 and T24f2b work |
-| [T24e7a](../plan/tasks/T24.md#t24e7a-dkim-and-smtp-message-checks-on-one-cleartext-traversal) | DKIM and SMTP message checks on one cleartext traversal | `631-t24e7-brief` | none | implemented locally ([status](../plan/status/T24e7a.md)). The full first pass remains T24e7 work |
+| [T24e7a](../plan/tasks/T24.md#t24e7a-dkim-and-smtp-message-checks-on-one-cleartext-traversal) | DKIM and SMTP message checks on one cleartext traversal | `631-t24e7-brief` | 450 | reviewed and staged locally in train 28 ([status](../plan/status/T24e7a.md)). The full first pass remains T24e7 work |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | `570-t24f2a` | 418 | merged (418, in train 23) |
 | [T24f2b](../plan/tasks/T24.md) | the steps of the queue, the signer and the process (outline) | none | none | outline; waits for T24f2a, T24c2, T24d and T24e |
@@ -313,7 +317,7 @@ for combined verification.
 | [T31a1b](../plan/tasks/T31.md) | the harness of a test install starts `edge-keyd` and `edge-smtpd`; the way down when daemons depend on each other | `405-t31a1b` | 283 | merged (283) |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | `515-t31a2` | 385 | merged (385, in train 20) |
 | [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T13c2, T12c2b (being built; SCR-111 is accepted), T12c3a, T33c, T12c4b to T12c4e and T12c5b1; T15g4 (merged (329, in train 11)), T13c3 (merged (314, in train 6)), T12c2a (merged (287, in train 5)) and T31a1c (merged (322, in train 8)) are done |
-| [T31a4](../plan/tasks/T31.md#t31a4-a-disposable-member-logs-in-and-reads-its-inbox) | a disposable member logs in through real vault daemons and reads its Inbox | `623-server-login` | none | accepted for test-install implementation; SCR-196 accepted |
+| [T31a4](../plan/tasks/T31.md#t31a4-a-disposable-member-logs-in-and-reads-its-inbox) | a disposable member logs in through real vault daemons and reads its Inbox | `623-server-login` | 449 | provisionally staged in train 28 under SCR-196 ([status](../plan/status/T31a4.md)). Held for successful execution of the real-daemon login, Session and Inbox witness on Linux musl x86-64 and arm64 |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | `175-t32b1-migrate-account` | 147 | merged (147) |
 | [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | `395-t32b2` | 273 | merged (273). Released by the CTO on 2026-12-30; ruled: `cargo mutants` over the files the card owns only, locally. T32b1 (147), T32c2 (178) and pull request 155, which it waited for, are merged |

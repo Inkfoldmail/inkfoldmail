@@ -193,109 +193,111 @@ fn the_list_has_no_call_twice_and_no_way_out() {
 }
 
 /// The whole list by name: a call that is added to what the filter is made of, or taken from it, changes this table.
+const THE_LIST: &[libc::c_long] = &[
+    libc::SYS_accept4,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_access,
+    libc::SYS_bind,
+    libc::SYS_brk,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_chmod,
+    libc::SYS_clock_gettime,
+    libc::SYS_clock_nanosleep,
+    libc::SYS_clone,
+    #[cfg(target_env = "gnu")]
+    libc::SYS_clone3,
+    libc::SYS_close,
+    libc::SYS_epoll_create1,
+    libc::SYS_epoll_ctl,
+    libc::SYS_epoll_pwait,
+    #[cfg(all(target_env = "gnu", target_arch = "x86_64"))]
+    libc::SYS_epoll_wait,
+    libc::SYS_eventfd2,
+    libc::SYS_exit,
+    libc::SYS_exit_group,
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
+    libc::SYS_faccessat,
+    libc::SYS_fchmod,
+    #[cfg(target_arch = "aarch64")]
+    libc::SYS_fchmodat,
+    libc::SYS_fcntl,
+    libc::SYS_fdatasync,
+    libc::SYS_flock,
+    libc::SYS_fstat,
+    libc::SYS_fsync,
+    libc::SYS_ftruncate,
+    libc::SYS_futex,
+    libc::SYS_getcwd,
+    libc::SYS_getdents64,
+    libc::SYS_geteuid,
+    libc::SYS_getpid,
+    libc::SYS_getrandom,
+    libc::SYS_getsockopt,
+    libc::SYS_gettid,
+    libc::SYS_ioctl,
+    libc::SYS_listen,
+    libc::SYS_lseek,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_lstat,
+    libc::SYS_madvise,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_mkdir,
+    #[cfg(target_arch = "aarch64")]
+    libc::SYS_mkdirat,
+    libc::SYS_mmap,
+    libc::SYS_mprotect,
+    libc::SYS_mremap,
+    libc::SYS_munmap,
+    libc::SYS_nanosleep,
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
+    libc::SYS_newfstatat,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_open,
+    libc::SYS_openat,
+    libc::SYS_prctl,
+    libc::SYS_pread64,
+    libc::SYS_prlimit64,
+    libc::SYS_pwrite64,
+    libc::SYS_read,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_readlink,
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
+    libc::SYS_readlinkat,
+    libc::SYS_recvfrom,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_rename,
+    #[cfg(target_arch = "aarch64")]
+    libc::SYS_renameat,
+    libc::SYS_restart_syscall,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_rmdir,
+    #[cfg(target_env = "gnu")]
+    libc::SYS_rseq,
+    libc::SYS_rt_sigprocmask,
+    #[cfg(target_env = "gnu")]
+    libc::SYS_sched_getaffinity,
+    libc::SYS_sched_yield,
+    libc::SYS_sendto,
+    #[cfg(target_env = "gnu")]
+    libc::SYS_set_robust_list,
+    libc::SYS_setsockopt,
+    libc::SYS_shutdown,
+    libc::SYS_sigaltstack,
+    libc::SYS_socket,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_stat,
+    libc::SYS_statfs,
+    libc::SYS_statx,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_unlink,
+    libc::SYS_unlinkat,
+    libc::SYS_write,
+    libc::SYS_writev,
+];
+
 #[test]
 fn the_list_is_these_calls_and_no_other() {
-    let expected = BTreeSet::from([
-        libc::SYS_accept4,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_access,
-        libc::SYS_bind,
-        libc::SYS_brk,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_chmod,
-        libc::SYS_clock_gettime,
-        libc::SYS_clock_nanosleep,
-        libc::SYS_clone,
-        #[cfg(target_env = "gnu")]
-        libc::SYS_clone3,
-        libc::SYS_close,
-        libc::SYS_epoll_create1,
-        libc::SYS_epoll_ctl,
-        libc::SYS_epoll_pwait,
-        #[cfg(all(target_env = "gnu", target_arch = "x86_64"))]
-        libc::SYS_epoll_wait,
-        libc::SYS_eventfd2,
-        libc::SYS_exit,
-        libc::SYS_exit_group,
-        #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
-        libc::SYS_faccessat,
-        libc::SYS_fchmod,
-        #[cfg(target_arch = "aarch64")]
-        libc::SYS_fchmodat,
-        libc::SYS_fcntl,
-        libc::SYS_fdatasync,
-        libc::SYS_flock,
-        libc::SYS_fstat,
-        libc::SYS_fsync,
-        libc::SYS_ftruncate,
-        libc::SYS_futex,
-        libc::SYS_getcwd,
-        libc::SYS_getdents64,
-        libc::SYS_geteuid,
-        libc::SYS_getpid,
-        libc::SYS_getrandom,
-        libc::SYS_getsockopt,
-        libc::SYS_gettid,
-        libc::SYS_ioctl,
-        libc::SYS_listen,
-        libc::SYS_lseek,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_lstat,
-        libc::SYS_madvise,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_mkdir,
-        #[cfg(target_arch = "aarch64")]
-        libc::SYS_mkdirat,
-        libc::SYS_mmap,
-        libc::SYS_mprotect,
-        libc::SYS_mremap,
-        libc::SYS_munmap,
-        libc::SYS_nanosleep,
-        #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
-        libc::SYS_newfstatat,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_open,
-        libc::SYS_openat,
-        libc::SYS_prctl,
-        libc::SYS_pread64,
-        libc::SYS_prlimit64,
-        libc::SYS_pwrite64,
-        libc::SYS_read,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_readlink,
-        #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
-        libc::SYS_readlinkat,
-        libc::SYS_recvfrom,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_rename,
-        #[cfg(target_arch = "aarch64")]
-        libc::SYS_renameat,
-        libc::SYS_restart_syscall,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_rmdir,
-        #[cfg(target_env = "gnu")]
-        libc::SYS_rseq,
-        libc::SYS_rt_sigprocmask,
-        #[cfg(target_env = "gnu")]
-        libc::SYS_sched_getaffinity,
-        libc::SYS_sched_yield,
-        libc::SYS_sendto,
-        #[cfg(target_env = "gnu")]
-        libc::SYS_set_robust_list,
-        libc::SYS_setsockopt,
-        libc::SYS_shutdown,
-        libc::SYS_sigaltstack,
-        libc::SYS_socket,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_stat,
-        libc::SYS_statfs,
-        libc::SYS_statx,
-        #[cfg(target_arch = "x86_64")]
-        libc::SYS_unlink,
-        libc::SYS_unlinkat,
-        libc::SYS_write,
-        libc::SYS_writev,
-    ]);
+    let expected: BTreeSet<_> = THE_LIST.iter().copied().collect();
     let built: BTreeSet<_> = linux::calls().unwrap().into_keys().collect();
     assert_eq!(built, expected);
 }

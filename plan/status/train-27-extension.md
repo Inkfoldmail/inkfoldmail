@@ -31,7 +31,7 @@ at `76f91cc7`.
 - The fresh combined default-feature test build failed before #443's correction because the
   administration tests could not find `plain_store`. The clean merge at `4c55a410` makes the
   fixture available within the existing test module in both build modes. The corrected default
-  workspace check remains pending.
+  workspace check passed on `75d51935`.
 
 - #445 merged with no conflicts. Its tree matches `git merge-tree --write-tree`. An independent
   SHA-256 check matched all 88 tracked contract files to the lock. Five RFC files were added
@@ -54,6 +54,13 @@ at `76f91cc7`.
   cover capability and install scope, role, persistence, audit and the browser-only refusal.
 - The selection also covered key and device dispatch, administration and invite handlers,
   the shared-pool ownership witness, 21 DKIM tests and ten disposable first-founder tests.
-- Format and whitespace checks passed. Final-head Clippy and the layer, contract, test-deletion
-  and ownership gates remain pending.
-- Linux confinement and hosted CI are pending on the combined tree.
+- At corrected integration head `75d51935`, the full workspace passed 5,926 tests with 109
+  configured skips. Default all-target checking, all-feature Clippy, formatting and the static
+  gates passed.
+- All four hosted checks passed for Train 26. Its hosted workspace run passed 6,023 tests with
+  120 configured skips. The mutation run had 393 caught, two timeouts and six missed out of 401.
+  Follow-up regression coverage is owed for the six missed in `key_get` and `key_bytes_or_null`.
+- Train 27 joined the actual Train 26 merge `2ed9d035` at `4fde612b`. That merge matched
+  Git's automatic merge tree and kept the previous Train 27 tree byte for byte. The prep
+  changes after `75d51935` are documentation only.
+- Train 27's own hosted CI and Linux confinement checks remain pending.

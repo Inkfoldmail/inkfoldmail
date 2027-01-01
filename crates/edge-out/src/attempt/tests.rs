@@ -944,7 +944,9 @@ async fn three_minutes_before_the_first_connect() {
             sleep(Duration::from_millis(179_999)).await;
             assert_eq!(*log.borrow(), [], "{hang:?}");
         };
-        let ((ended, tally), ()) = tokio::join!(case.run(), watch);
+        // The outer bound is the test's own: without one of ours a lookup that never answers would not end.
+        let (ran, ()) = tokio::join!(tokio::time::timeout(seconds(1_000), case.run()), watch);
+        let (ended, tally) = ran.unwrap();
         assert_eq!(began.elapsed(), seconds(180), "{hang:?}");
         assert_eq!(ended, Ended::Done);
         assert!(tally.lookups_out_of_time);

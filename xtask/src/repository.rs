@@ -342,6 +342,85 @@ fn only_tls_rs_of_edge_out_calls_dangerous() {
     assert_eq!(dangerous_outside_tls(&sources()), [""; 0]);
 }
 
+/// The product files of `edge-out` but `attempt.rs` that begin a conversation on port 25: they call `transact`, or
+/// connect with `mail` or `mail_by`. The files that define them are left their own.
+fn port_25_outside_attempt(sources: &[Source]) -> Vec<&str> {
+    let begins = |source: &&Source| {
+        let path = source.path.as_str();
+        if !path.starts_with("crates/edge-out/src/") || path == "crates/edge-out/src/attempt.rs" {
+            return false;
+        }
+        let tokens = product(&tokens(&source.text));
+        let imported = (0..tokens.len()).any(|at| match tokens[at..] {
+            ["connect", ":", ":", "mail", ..] => true,
+            ["connect", ":", ":", "{", ..] => group(&tokens[at + 3..]).contains(&"mail"),
+            _ => false,
+        });
+        (path != "crates/edge-out/src/client.rs" && tokens.contains(&"transact"))
+            || (path != "crates/edge-out/src/connect.rs"
+                && (imported || tokens.contains(&"mail_by")))
+    };
+    let found = sources.iter().filter(begins);
+    found.map(|source| source.path.as_str()).collect()
+}
+
+/// Card T24f2a: one file of `edge-out` holds what may go to port 25, so that no stream of port 443 reaches it.
+#[test]
+fn only_attempt_rs_of_edge_out_begins_a_conversation_on_port_25() {
+    let source = |path: &str, text: &str| Source {
+        package: "edge-out".into(),
+        path: path.into(),
+        text: text.into(),
+    };
+    let transacts = "fn a() { transact(&t, &l, s, h, b); }";
+    let connects = "fn a() { connect::mail(address, own, &state); }";
+    let made_up = [
+        source("crates/edge-out/src/service.rs", transacts),
+        source("crates/edge-out/src/steps.rs", connects),
+        source(
+            "crates/edge-out/src/a.rs",
+            "use crate::connect::{self, mail};",
+        ),
+        source(
+            "crates/edge-out/src/b.rs",
+            "fn a() { connect::mail_by(a, o, s, f); }",
+        ),
+        source("crates/edge-out/src/client.rs", connects),
+        source("crates/edge-out/src/connect.rs", transacts),
+        source("crates/edge-out/src/attempt.rs", transacts),
+        source(
+            "crates/edge-out/src/c.rs",
+            "#[cfg(test)] mod tests { fn a() { transact(); } }",
+        ),
+        source(
+            "crates/edge-out/src/d.rs",
+            "// transact\nfn mail() { Mailing::mail(); }",
+        ),
+    ];
+    assert_eq!(
+        port_25_outside_attempt(&made_up),
+        [
+            "crates/edge-out/src/service.rs",
+            "crates/edge-out/src/steps.rs",
+            "crates/edge-out/src/a.rs",
+            "crates/edge-out/src/b.rs",
+            "crates/edge-out/src/client.rs",
+            "crates/edge-out/src/connect.rs",
+        ]
+    );
+    let (product, doubts) = product_sources(root(), &packages()).unwrap();
+    assert_eq!(doubts, [""; 0]);
+    assert_eq!(port_25_outside_attempt(&product), [""; 0]);
+    // The tests of the client call `transact`, and their file is no product code.
+    let tests = "crates/edge-out/src/client/tests.rs";
+    assert!(
+        fs::read_to_string(root().join(tests))
+            .unwrap()
+            .contains("transact(")
+    );
+    assert!(product.iter().all(|source| source.path != tests));
+}
+
 /// The features that cargo resolves for `rustls` in a build of the whole workspace, over these kinds of edges.
 fn features_of_rustls(edges: &str) -> Vec<String> {
     let output = Command::new("cargo")

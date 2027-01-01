@@ -38,8 +38,8 @@ mod tests {
     use inkfold_tenancy::AccountDbPool;
     use inkfold_tenancy::system::SystemDb;
     use inkfold_testkit::install::{
-        CLIENT_KEY, DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY,
-        contains, in_an_install, items, mark, mark_of, pkcs8, signed,
+        CERTIFICATE, CLIENT_KEY, DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS,
+        RUN, THROWAWAY, contains, in_an_install, items, mark, mark_of, pkcs8, signed,
     };
 
     /// The folder of the programs that the step of CI has built.
@@ -106,7 +106,14 @@ mod tests {
     #[test]
     fn two_installs_share_no_key() {
         let all = |keys: DisposableKeys| {
-            [keys.owner, keys.directory, keys.edge_link, keys.vault_link].map(|key| key.to_bytes())
+            [
+                keys.owner,
+                keys.directory,
+                keys.edge_link,
+                keys.vault_link,
+                keys.port_25,
+            ]
+            .map(|key| key.to_bytes())
         };
         let mut seen = [
             all(DisposableKeys::random().unwrap()),
@@ -115,7 +122,7 @@ mod tests {
         .concat();
         seen.sort_unstable();
         seen.dedup();
-        assert_eq!(seen.len(), 8);
+        assert_eq!(seen.len(), 10);
     }
 
     /// The example key of RFC 8410, 10.3, and the sum of SCR-074, part 2.
@@ -546,6 +553,16 @@ mod tests {
             // The port of the configuration is free.
             drop(net::TcpListener::bind("127.0.0.1:2525")?);
 
+            // Without the certificate of port 25 it does not start (SCR-111).
+            fs::remove_file(CERTIFICATE)?;
+            let before = install.log("edge-smtpd")?.len();
+            install.start(&folder, "edge-smtpd", &[])?;
+            assert_eq!(install.ended("edge-smtpd", LIMIT)?.code(), Some(1));
+            assert_eq!(
+                install.log("edge-smtpd")?.split_off(before),
+                "edge-smtpd: refusing to start: the certificate of port 25: no file\n"
+            );
+
             refuses_alone(install, &folder, "edge-smtpd", &first, Error::Older)
         })
         .unwrap();
@@ -724,11 +741,13 @@ mod tests {
 
     /// New keys for `edge-keyd`, planted for the search of the logs. The link's is the install's.
     fn keyd_keys(install: &mut Install) -> io::Result<KeydKeys> {
-        // Two more new Ed25519 keys. What the fields are called means nothing here.
+        // The port-25 key is the install's, whose certificate it has. One more new Ed25519 key: what its field is called
+        // means nothing here.
+        let port = install.keys.port_25.clone();
         let more = DisposableKeys::random()?;
         let rsa = rsa_key()?;
         for (what, secret) in [
-            (PORT_25, &more.owner.as_bytes()[..]),
+            (PORT_25, &port.as_bytes()[..]),
             (DKIM_ED25519, &more.directory.as_bytes()[..]),
             (DKIM_RSA, &rsa[..]),
         ] {
@@ -736,9 +755,9 @@ mod tests {
             install.plant(what, hex(secret).as_bytes())?;
         }
         Ok(KeydKeys {
-            port_25: more.owner.verifying_key(),
+            port_25: port.verifying_key(),
             input: vec![
-                pkcs8(&more.owner),
+                pkcs8(&port),
                 pkcs8(&install.keys.edge_link),
                 pkcs8(&more.directory),
                 rsa,

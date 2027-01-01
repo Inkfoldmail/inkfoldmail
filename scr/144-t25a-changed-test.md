@@ -24,7 +24,7 @@ Nothing else is allowed by this request. No test is renamed, moved, deleted or s
 
 | Test | Before | Now |
 |---|---|---|
-| `a_closed_list_has_its_names_and_no_other` | The states are the seven names up to `canceled`. `"cancelled"`, `"unknown"` and `"pending"` are refused | The states are those seven and `unknown`. `"cancelled"` and `"pending"` are refused. **One refusal is removed: `"unknown"` is no longer refused, it is a name** |
+| `a_closed_list_has_its_names_and_no_other` | The states are the six names from `held` to `canceled`. `"cancelled"`, `"unknown"` and `"pending"` are refused | The states are those six and `unknown`. `"cancelled"` and `"pending"` are refused. **One refusal is removed: `"unknown"` is no longer refused, it is a name** |
 | `a_name_is_that_of_its_variant` | Each name reads as its variant | The same, and `unknown` reads as `SubmissionState::Unknown`. Nothing removed |
 | `a_value_gives_its_own_text` | Each variant writes its name | The same, and `SubmissionState::Unknown` writes `unknown`. Nothing removed |
 

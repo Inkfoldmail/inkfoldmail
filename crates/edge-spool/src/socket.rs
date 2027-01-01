@@ -34,12 +34,20 @@ pub fn bind_pair(
     first: Directory<'_>,
     second: Directory<'_>,
 ) -> io::Result<(UnixListener, UnixListener)> {
-    let first = lock(first, File::try_lock).map_err(Refused::log)?;
-    let second = lock(second, File::try_lock).map_err(Refused::log)?;
-    first.recheck().map_err(Refused::log)?;
-    second.recheck().map_err(Refused::log)?;
-    let inbound = first.bind().map_err(Refused::log)?;
-    let outbound = second.bind().map_err(Refused::log)?;
+    bind_pair_with(first, second, File::try_lock).map_err(Refused::log)
+}
+
+fn bind_pair_with(
+    first: Directory<'_>,
+    second: Directory<'_>,
+    mut take: impl FnMut(&File) -> Result<(), TryLockError>,
+) -> Result<(UnixListener, UnixListener), Refused> {
+    let first = lock(first, &mut take)?;
+    let second = lock(second, &mut take)?;
+    first.recheck()?;
+    second.recheck()?;
+    let inbound = first.bind()?;
+    let outbound = second.bind()?;
     // Only the end of the process releases either directory.
     std::mem::forget((first.held, second.held));
     Ok((inbound, outbound))

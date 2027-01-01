@@ -189,7 +189,7 @@ fn run_paired(
         } else {
             own.gid()
         };
-        let (first, second) = socket::bind_pair(
+        bind_sockets(
             socket::Directory {
                 path: &first,
                 owner: uid,
@@ -200,8 +200,8 @@ fn run_paired(
                 owner: uid,
                 group,
             },
-        )?;
-        Ok((first, Some((out_uid, second))))
+            out_uid,
+        )
     };
     run(settings, &Registry::default(), sockets, vault, quit)
 }

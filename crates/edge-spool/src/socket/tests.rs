@@ -632,6 +632,51 @@ fn neither_socket_changes_if_either_directory_is_bad_or_held() {
     }
 }
 
+#[test]
+fn neither_socket_changes_if_either_locked_directory_is_exchanged() {
+    for replace_first in [true, false] {
+        let place = Place::new();
+        let first = place.directory();
+        let second = place.root.join("out");
+        let old = place.root.join("old");
+        make_directory(&second);
+        let (exchanged, untouched) = if replace_first {
+            (&first, &second)
+        } else {
+            (&second, &first)
+        };
+        let made = fs::metadata(&first).unwrap();
+        let directory = |path| Directory {
+            path,
+            owner: made.uid(),
+            group: made.gid(),
+        };
+        let stale = |folder: &Path| {
+            let path = folder.join(NAME);
+            drop(UnixListener::bind(&path).unwrap());
+            fs::hard_link(&path, folder.join("witness")).unwrap();
+            state(&path)
+        };
+        let original = stale(exchanged);
+        let unchanged = stale(untouched);
+        let exchanged_inode = fs::metadata(exchanged).unwrap().ino();
+        let mut replacement = None;
+        let refused = bind_pair_with(directory(&first), directory(&second), |file| {
+            file.try_lock()?;
+            if file.metadata()?.ino() == exchanged_inode {
+                fs::rename(exchanged, &old).unwrap();
+                make_directory(exchanged);
+                replacement = Some(stale(exchanged));
+            }
+            Ok(())
+        });
+        assert!(matches!(refused, Err(Refused::BadDirectory)));
+        assert_eq!(state(&old.join(NAME)), original);
+        assert_eq!(state(&exchanged.join(NAME)), replacement.unwrap());
+        assert_eq!(state(&untouched.join(NAME)), unchanged);
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs root"]

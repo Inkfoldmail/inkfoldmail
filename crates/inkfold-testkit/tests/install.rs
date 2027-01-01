@@ -1329,8 +1329,8 @@ mod tests {
 
     /// `vault-core`, ready when its health is good: the link listens by then.
     fn start_vault(install: &mut Install, folder: &Path) -> io::Result<()> {
-        // One item: the listener for clients has nothing that starts it (card T20d3).
-        let keys = [pkcs8(&install.keys.vault_link)];
+        // The link's key, then the key for clients (card T20d3).
+        let keys = [pkcs8(&install.keys.vault_link), CLIENT_KEY.to_vec()];
         install.start(folder, "vault-core", &keys)?;
         install.ready("vault-core", healthy, LIMIT)
     }

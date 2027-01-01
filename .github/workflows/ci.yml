@@ -378,6 +378,7 @@ jobs:
           binary=$(binaries --bin vault-core)
           "$binary" sandbox_tests:: 2>&1 | tee sandbox.txt
           grep --quiet '^test result: ok\. 24 passed; 0 failed; 1 ignored;' sandbox.txt
+          "$binary" start::tests::with_keys::clients:: | tee /dev/stderr | grep --quiet '^test result: ok\. 15 passed; 0 failed; 0 ignored;'
           test=sandbox_tests::login::the_login_folder_cannot_be_opened
           sudo "$binary" --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt

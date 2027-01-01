@@ -578,9 +578,12 @@ pub fn paths_of_vault_auth() -> Vec<&'static str> {
         .split("const PATHS: &'static [&'static str] = &[")
         .skip(1);
     let lists = lists.map(|list| list.split(']').next().unwrap());
-    lists
+    let paths: Vec<_> = lists
         .flat_map(|list| list.split('"').skip(1).step_by(2))
-        .collect()
+        .collect();
+    // A source laid out in another way must not give a test with nothing in it.
+    assert_ne!(paths, [""; 0]);
+    paths
 }
 
 fn invite(account: [u8; 16], login: &str, role: tenancy::Role) -> NewInvite {

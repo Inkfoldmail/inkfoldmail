@@ -575,6 +575,35 @@ fn a_refused_client_key_binds_no_port() {
 }
 
 #[test]
+fn a_port_for_clients_that_is_taken_is_a_refusal() {
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let number = taken.local_addr().unwrap().port().to_string();
+    let mut vault = launch(members(), &[(CLIENT_PORT, &number)]);
+    assert_eq!(vault.started.end(), Some(1), "{}", vault.started.log());
+    let last = last_line(&vault.started);
+    let line = "message=\"refusing to start: clients cannot be listened for\"";
+    assert!(last.contains(line), "{last}");
+}
+
+#[test]
+fn two_uploads_have_two_names_and_each_its_own_bytes() {
+    let vault = served(&[]);
+    let account = ANNAS.id();
+    let path = format!("/jmap/upload/{account}");
+    let [first, second] = ["first", "second"].map(|bytes| {
+        let (reply, _) = vault.ask(ANNAS, upload(&path, bytes));
+        member(&reply.body, "blobId")
+    });
+    assert_ne!(first, second);
+    // Only what a message has is served by a download, so the files are read.
+    let files = files_of(&vault.home.path("data"), "blobs");
+    let mut kept: Vec<_> = files.iter().map(|file| fs::read(file).unwrap()).collect();
+    kept.sort();
+    assert_eq!(kept, [b"first".to_vec(), b"second".to_vec()]);
+    vault.log_is_clean();
+}
+
+#[test]
 fn a_link_that_cannot_bind_keeps_no_client_waiting() {
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port();

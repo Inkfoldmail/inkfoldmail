@@ -1,6 +1,6 @@
 # SCR-166: The merged tests that card T20d3 changes
 
-- Status: proposed
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01
 - Date: 2027-01-01
 - Author: an engineer, briefed by the CTO
 - Spec sections changed: none
@@ -10,8 +10,8 @@
 
 ## What is asked
 
-The merged tests below change what they set up or assert. No test is renamed, moved, deleted or skipped. All are in
-`crates/vault-core`.
+The merged tests below change what they set up or assert. No test is renamed, moved, deleted or skipped. All but the last
+row are in `crates/vault-core`.
 
 ## Behaviour that the cards change
 
@@ -34,3 +34,4 @@ The merged tests below change what they set up or assert. No test is renamed, mo
 | The step 6 refusals of `start/tests.rs` | The input has the link's key alone | It has the key for clients as a second item, and the input with one item too many has three | The same refusals for the same faults |
 | The two host tests and the release host test (`tests/main.rs`) | A configuration signed by hand, with `[link]`; one key | Signed by the test with a disposable seed, with `access` and `[client]`; two keys; the folder `auth-core` | Every assert is as it was |
 | The other tests of `sandbox_tests`, `sandbox_tests/login.rs`, `sandbox_tests/starts.rs` and `one_thread.rs` that build a view | No folder of `vault-auth` | They make `auth-core` and name it; the missing-folder list has it as a fifth name | Nothing lost |
+| `start_vault` (`crates/inkfold-testkit/tests/install.rs`), which the delivery tests of that file use to start the real vault | `// One item: the listener for clients has nothing that starts it (card T20d3).` and `let keys = [pkcs8(&install.keys.vault_link)];` | The comment says the two items, and `let keys = [pkcs8(&install.keys.vault_link), CLIENT_KEY.to_vec()];` | No assert is changed or lost |

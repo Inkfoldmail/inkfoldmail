@@ -19,7 +19,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, ffi};
 
 use crate::migrate::migrate_in_steps;
-use crate::open::{absolute, open_reader, remove};
+use crate::open::{absolute, connect_unsettled, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
 mod admin;
@@ -558,7 +558,7 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
     }
     uri.push('?');
     uri.push_str(how);
-    let conn = Connection::open_with_flags(
+    let conn = connect_unsettled(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI

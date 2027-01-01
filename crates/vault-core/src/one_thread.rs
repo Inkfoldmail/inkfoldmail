@@ -8,7 +8,8 @@ use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 mod sandbox;
@@ -18,6 +19,9 @@ const DOES: &str = "T28E_DOES";
 
 /// The folder of the vault of a case.
 const PLACE: &str = "T28E_PLACE";
+
+/// The call that is not on the list, made by a thread that starts after `confine`.
+const ON_A_SECOND: &str = "make a unix datagram socket on a second thread";
 
 /// The signal of the filter, on both processors.
 const SIGSYS: i32 = 31;
@@ -44,6 +48,17 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
         UnixDatagram::unbound()?;
         return Ok(());
     }
+    if does == "make a unix datagram socket on a second thread, free" {
+        return on_a_second_thread();
+    }
+    if does == ON_A_SECOND {
+        // The C library prepares some of itself at the first thread of a process, before the sandbox here, as in a
+        // program that has had a thread.
+        thread::spawn(|| {}).join().map_err(|_| "no thread")?;
+        while !fs::read_to_string("/proc/self/status")?.contains("\nThreads:\t1\n") {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
     if does == "start a second thread" {
         thread::spawn(|| {
             loop {
@@ -62,8 +77,22 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
     if does == "make a unix datagram socket" {
         UnixDatagram::unbound()?;
     }
+    if does == ON_A_SECOND {
+        on_a_second_thread()?;
+    }
     let _again = (does == "panic in a panic").then_some(PanicsAgain);
     assert!(!does.starts_with("panic"), "the panic that was asked for");
+    Ok(())
+}
+
+fn on_a_second_thread() -> Result<(), Box<dyn Error>> {
+    let thread = thread::spawn(|| {
+        println!("the second thread makes its call");
+        UnixDatagram::unbound().map(drop)
+    });
+    thread
+        .join()
+        .map_err(|_| "the thread did not come back")??;
     Ok(())
 }
 
@@ -101,6 +130,33 @@ fn cases() -> Result<(), Box<dyn Error>> {
     let ended = run("make a unix datagram socket", "0")?;
     assert_eq!(ended.status.signal(), Some(SIGSYS), "{ended:?}");
     println!("a unix datagram socket after confine ends with signal {SIGSYS} ... ok");
+
+    // The whole process ends, and not the thread alone, while the first thread waits for it.
+    let free = run(&format!("{ON_A_SECOND}, free"), "0")?;
+    assert_eq!(free.status.code(), Some(0), "{free:?}");
+    let mut command = Command::new(env::current_exe()?);
+    command.env(DOES, ON_A_SECOND).env(PLACE, &place.0);
+    let mut child = command
+        .env("RUST_BACKTRACE", "0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let limit = Instant::now() + Duration::from_secs(10);
+    while child.try_wait()?.is_none() {
+        if Instant::now() > limit {
+            child.kill()?;
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let ended = child.wait_with_output()?;
+    let said = String::from_utf8_lossy(&ended.stdout);
+    assert!(
+        said.contains("the second thread makes its call"),
+        "{ended:?}"
+    );
+    assert_eq!(ended.status.signal(), Some(SIGSYS), "{ended:?}");
+    println!("the call on a second thread ends the process with signal {SIGSYS} ... ok");
 
     // It ends as it would without the sandbox. It says where, and not the message (INV-7).
     let panic = run("panic", "0")?;

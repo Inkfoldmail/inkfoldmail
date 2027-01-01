@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use inkfold_store::{AccountUuid, database_path};
 use inkfold_tenancy::{AccountDbPool, create_database};
+use rustix::fs::{CWD, Mode, mkfifoat};
+use rustix::net::{AddressFamily, SendFlags, SocketType, sendto, socket};
 
 use super::*;
 use crate::health::{self, SOCKET};
@@ -50,6 +52,7 @@ fn attempt(what: &str, root: &Path) -> Attempt {
     let (blobs, snapshots) = (data.join("accounts/a/blobs"), data.join("snapshots"));
     let (tmp, placed) = (blobs.join("tmp"), blobs.join("aa"));
     let (outside, system) = (root.join("outside"), data.join("system.db"));
+    let run = root.join("run");
     match what {
         "read the login database in the data" => did(move || fs::read(data.join("auth/auth.db"))),
         "read a file of the data" => {
@@ -77,6 +80,41 @@ fn attempt(what: &str, root: &Path) -> Attempt {
             fs::write(snapshots.join("file"), "a row").unwrap();
             did(move || fs::rename(snapshots.join("file"), data.join("accounts/file")))
         }
+
+        "make a file in the health folder" => did(move || File::create_new(run.join("file"))),
+        "read a file in the health folder" => {
+            fs::write(run.join("file"), "a file").unwrap();
+            did(move || fs::read(run.join("file")))
+        }
+        "write a file in the health folder" => {
+            fs::write(run.join("file"), "a file").unwrap();
+            did(move || File::options().write(true).open(run.join("file")))
+        }
+        "make a folder in the health folder" => did(move || fs::create_dir(run.join("sub"))),
+        "remove a folder of the health folder" => {
+            fs::create_dir(run.join("sub")).unwrap();
+            did(move || fs::remove_dir(run.join("sub")))
+        }
+        "bind a unix socket in the data" => {
+            did(move || UnixListener::bind(data.join("accounts/socket")))
+        }
+        "make a pipe in the data" => did(move || {
+            mkfifoat(CWD, data.join("accounts/pipe"), Mode::RUSR | Mode::WUSR)?;
+            Ok(())
+        }),
+        // This test program, as a program that lies in the data. With a loader outside the view (glibc) it is refused
+        // whatever the data allows; the static program of the `musl` job is what shows the right.
+        "run a program that lies in the data" => {
+            let program = data.join("accounts/program");
+            fs::copy(env::current_exe().unwrap(), &program).unwrap();
+            did(move || Command::new(program).arg("--list").status())
+        }
+        "list a folder that is not in the view" => did(|| fs::read_dir("/etc")),
+        "send with a fast open" => did(|| {
+            let stream = socket(AddressFamily::INET, SocketType::STREAM, None)?;
+            let fast_open = SendFlags::from_bits_retain(libc::MSG_FASTOPEN.cast_unsigned());
+            Ok(sendto(&stream, b"x", fast_open, &local(OTHER_PORT))?)
+        }),
 
         "make a folder of an account" => did(move || fs::create_dir_all(data.join("accounts/a"))),
         // SCR-072, change 6: a set of copies is made, renamed in its folder and removed.
@@ -222,7 +260,7 @@ fn outcome(what: &str, with: &[&str]) -> String {
     let number = |listener: &TcpListener| listener.local_addr().unwrap().port().to_string();
     let (link, other) = (listen(), listen());
     let (link_port, other_port) = (number(&link), number(&other));
-    let connects = what.starts_with("connect over");
+    let connects = what.starts_with("connect over") || what == "send with a fast open";
     let held = connects.then_some((link, other));
     let _socket = UnixListener::bind(place.root().join("run/other")).unwrap();
     let output = place
@@ -284,6 +322,7 @@ fn no_folder_is_made_renamed_or_removed_in_the_data_and_nothing_outside_is_reach
         "read a file outside",
         "write a file outside",
         "read what the count of threads reads",
+        "list a folder that is not in the view",
     ] {
         assert_eq!(outcome(what, &[]), EACCES, "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
@@ -327,11 +366,50 @@ fn only_the_port_of_the_link_is_bound() {
     assert_eq!(outcome("bind another port", &[]), expected);
     assert_eq!(outcome("bind another port", &[FREE]), "done");
     if abi >= 4 {
-        assert_eq!(
-            outcome("connect over tcp", &[TRACE]),
-            EACCES,
-            "Landlock alone"
-        );
+        for what in [
+            "connect over tcp",
+            "connect over tcp to the port of the link",
+        ] {
+            assert_eq!(outcome(what, &[TRACE]), EACCES, "Landlock alone: {what}");
+        }
+    }
+}
+
+/// `sendto` is on the list, and with the flag for a fast open it connects a new TCP socket. Below ABI 4 only the filter
+/// is in the way of that.
+#[test]
+fn a_send_that_would_open_a_connection_ends_the_process() {
+    assert_eq!(outcome("send with a fast open", &[]), "ended");
+    assert_eq!(outcome("send with a fast open", &[FREE]), "done");
+}
+
+/// The directory of the health socket: listed, and a file removed and a socket made in it. Nothing else.
+#[test]
+fn the_health_folder_takes_no_file_and_no_folder() {
+    for what in [
+        "make a file in the health folder",
+        "read a file in the health folder",
+        "write a file in the health folder",
+        "make a folder in the health folder",
+        "remove a folder of the health folder",
+    ] {
+        assert_eq!(outcome(what, &[]), EACCES, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// The data has files and folders only. Where the filter would end the call first, it is set to log, and Landlock alone
+/// refuses.
+#[test]
+fn no_socket_pipe_link_or_program_is_made_or_run_below_the_data() {
+    for (what, with) in [
+        ("bind a unix socket in the data", &[][..]),
+        ("make a pipe in the data", &[TRACE][..]),
+        ("make a symbolic link", &[TRACE][..]),
+        ("run a program that lies in the data", &[TRACE][..]),
+    ] {
+        assert_eq!(outcome(what, with), EACCES, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
 }
 

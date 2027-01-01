@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use landlock::LandlockStatus;
+use landlock::{AccessNet, LandlockStatus};
 use seccompiler::{BpfProgram, SeccompFilter, TargetArch, apply_filter};
 
 use super::*;
@@ -192,6 +192,31 @@ fn the_list_has_no_call_twice_and_no_way_out() {
     assert_eq!(linux::UNKNOWN, unknown);
 }
 
+/// The places and the rights, as a table, as the list of calls is held.
+#[test]
+fn the_view_is_these_places_with_these_rights() {
+    use AccessFs::{
+        MakeDir, MakeReg, MakeSock, ReadDir, ReadFile, Refer, RemoveDir, RemoveFile, Truncate,
+        WriteFile,
+    };
+    let view = View {
+        data: Path::new("/d"),
+        health: Path::new("/h"),
+        link_port: 1,
+    };
+    let expected = [
+        (
+            PathBuf::from("/d"),
+            ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Truncate,
+        ),
+        (PathBuf::from("/d/accounts"), MakeDir | RemoveDir | Refer),
+        (PathBuf::from("/d/snapshots"), MakeDir | RemoveDir),
+        (PathBuf::from("/h"), ReadDir | RemoveFile | MakeSock),
+    ];
+    assert_eq!(linux::places(&view, linux::ACCOUNTS), expected);
+    assert_eq!(linux::PORT, BitFlags::from(AccessNet::BindTcp));
+}
+
 /// Most of these calls cannot be tried without `unsafe`, so the conditions themselves are held here: the place of the
 /// argument, the mask and the value. A call that is not here is allowed with any argument.
 #[test]
@@ -235,6 +260,8 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
         // Of this process, and nothing set.
         (libc::SYS_prlimit64, vec![vec![(0, -1, 0), (2, -1, 0)]]),
+        // Never MSG_FASTOPEN.
+        (libc::SYS_sendto, vec![vec![(3, 0x2000_0000, 0)]]),
         // SOL_SOCKET, SO_REUSEADDR
         (libc::SYS_setsockopt, vec![vec![(1, -1, 1), (2, -1, 2)]]),
         (

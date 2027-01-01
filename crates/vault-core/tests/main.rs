@@ -263,11 +263,32 @@ mod as_root {
             && answer.ends_with("{\"state\":\"serving\"}")
     }
 
+    /// SCR-075, test 4: every thread of the program has its filter, can gain no privilege and has no capability.
+    #[cfg(feature = "test-install")]
+    fn every_thread_is_confined(program: u32) {
+        let threads: Vec<_> = fs::read_dir(format!("/proc/{program}/task"))
+            .unwrap()
+            .map(|thread| fs::read_to_string(thread.unwrap().path().join("status")).unwrap())
+            .collect();
+        // The main one, and the one of the log.
+        assert!(threads.len() >= 2, "{}", threads.len());
+        for status in threads {
+            for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
+                let line = format!("{set}:\t0000000000000000");
+                assert!(status.lines().any(|has| has == line), "{status}");
+            }
+            for line in ["NoNewPrivs:\t1", "Seccomp:\t2"] {
+                assert!(status.lines().any(|has| has == line), "{status}");
+            }
+        }
+    }
+
     #[cfg(feature = "test-install")]
     fn serves(host: &Host) {
         let mut started = host.start(&input(&[&pkcs8(SEED)]));
         started.stdin = None;
         until("serving", healthy);
+        every_thread_is_confined(started.child.id());
         let first = log().lines().next().unwrap().to_owned();
         assert!(first.contains(TEST_MARKER.unwrap()), "{first}");
     }

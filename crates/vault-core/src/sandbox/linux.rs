@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
+use std::path::PathBuf;
 
 use landlock::{
     ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, NetPort,
@@ -31,6 +32,18 @@ pub const ACCOUNTS: BitFlags<AccessFs> = make_bitflags!(AccessFs::{MakeDir | Rem
 const SNAPSHOTS: BitFlags<AccessFs> = make_bitflags!(AccessFs::{MakeDir | RemoveDir});
 /// The lock on the directory, a dead socket that goes, and the new one.
 const HEALTH: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ReadDir | RemoveFile | MakeSock});
+/// The right on the one port of the view, the link's.
+pub const PORT: BitFlags<AccessNet> = make_bitflags!(AccessNet::{BindTcp});
+
+/// The places of the view with the rights below each. No other place has a rule.
+pub fn places(view: &View<'_>, accounts: BitFlags<AccessFs>) -> [(PathBuf, BitFlags<AccessFs>); 4] {
+    [
+        (view.data.to_owned(), DATA),
+        (view.data.join("accounts"), accounts),
+        (view.data.join("snapshots"), SNAPSHOTS),
+        (view.health.to_owned(), HEALTH),
+    ]
+}
 
 /// Whether this `/proc/self/status` shows one thread. One that cannot be read does not.
 pub fn one_thread(status: io::Result<String>) -> bool {
@@ -63,22 +76,24 @@ pub fn confine(
 
 fn restrict(view: &View<'_>, accounts_rights: BitFlags<AccessFs>) -> Result<Abi, Refused> {
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
-    let open = |path: &std::path::Path| PathFd::new(path).map_err(|_| Refused::PathMissing);
-    let data = open(view.data)?;
-    let accounts = open(&view.data.join("accounts"))?;
-    let snapshots = open(&view.data.join("snapshots"))?;
-    let health = open(view.health)?;
+    // All are opened before a rule is made.
+    let [data, accounts, snapshots, health] =
+        places(view, accounts_rights).map(|(path, rights)| {
+            let folder = PathFd::new(path).map_err(|_| Refused::PathMissing);
+            folder.map(|folder| PathBeneath::new(folder, rights))
+        });
+    let (data, accounts, snapshots, health) = (data?, accounts?, snapshots?, health?);
 
     let hard = CompatLevel::HardRequirement;
     let status = ruleset.create().and_then(|rules| {
         // The rule on `data` asks for what the kernel has, so that truncation does not need ABI 3.
         let rules = rules
-            .add_rule(PathBeneath::new(data, DATA))?
-            .add_rule(PathBeneath::new(accounts, accounts_rights).set_compatibility(hard))?
-            .add_rule(PathBeneath::new(snapshots, SNAPSHOTS).set_compatibility(hard))?
-            .add_rule(PathBeneath::new(health, HEALTH).set_compatibility(hard))?
+            .add_rule(data)?
+            .add_rule(accounts.set_compatibility(hard))?
+            .add_rule(snapshots.set_compatibility(hard))?
+            .add_rule(health.set_compatibility(hard))?
             // Left out by a kernel that has no ports.
-            .add_rule(NetPort::new(view.link_port, AccessNet::BindTcp))?;
+            .add_rule(NetPort::new(view.link_port, PORT))?;
         // A second wall for a second thread, where the kernel has it (ABI 8).
         rules
             .set_compatibility(CompatLevel::BestEffort)
@@ -284,8 +299,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_sched_getaffinity, ANY),
     // A channel of `std` that is waited for.
     (libc::SYS_sched_yield, ANY),
-    // Every socket.
-    (libc::SYS_sendto, ANY),
+    // Every socket. Never the flag for a fast open, with which a send on a new TCP socket connects it.
+    (libc::SYS_sendto, &[&[(3, libc::MSG_FASTOPEN, 0)]]),
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
@@ -295,8 +310,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_shutdown, ANY),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // The health socket (a Unix stream) and the link (TCP over IPv4 and IPv6). No UDP, and Unix sockets are never
-    // connected to, because `connect` is not on the list.
+    // The health socket (a Unix stream) and the link (TCP over IPv4 and IPv6). No UDP. Nothing is connected to:
+    // `connect` is not on the list, and `sendto` may not open a connection.
     (libc::SYS_socket, &[
         &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],

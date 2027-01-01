@@ -365,6 +365,23 @@ jobs:
             grep --quiet "^test $test \.\.\. ok\$" disk.txt
           done
 
+      # The sandbox of `vault-core` (cards T28e1 and T28e2). Root starts only the test of the login folder.
+      - name: Run vault-core in its sandbox (cards T28e1, T28e2)
+        shell: bash
+        run: |
+          binaries() {
+            cargo test --profile test-install --features test-install --locked --package vault-core --target "$MUSL_TARGET" --no-run --message-format=json "$@" \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable'
+          }
+          "$(binaries --test one_thread)" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          binary=$(binaries --bin vault-core)
+          "$binary" sandbox_tests:: 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 22 passed; 0 failed; 1 ignored;' sandbox.txt
+          test=sandbox_tests::login::the_login_folder_cannot_be_opened
+          sudo "$binary" --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
       - name: Run the hand-over of edge-smtpd with real UIDs
         shell: bash
         run: |

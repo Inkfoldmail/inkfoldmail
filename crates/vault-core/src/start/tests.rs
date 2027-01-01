@@ -35,6 +35,8 @@ const AT: &str = "T20D_AT";
 const PANIC: &str = "T20D_PANIC";
 /// Set to have a line each time the databases are opened.
 const COUNT: &str = "T20D_COUNT";
+/// Set by the one case whose fault takes a folder of the view away: its child is not confined. Every other child is.
+const UNCONFINED: &str = "T20D_UNCONFINED";
 /// The group that the socket's directory must have, if not the one that it has.
 const GROUP: &str = "T20D_GROUP";
 /// The two accounts of a start.
@@ -170,24 +172,32 @@ pub fn step(name: &str) {
     // start runs in the sandbox (card T28e1).
     #[cfg(target_os = "linux")]
     if name == "sandbox"
+        && env::var_os(UNCONFINED).is_none()
         && let Some(dir) = env::var_os(CHILD).map(PathBuf::from)
     {
         let (data, health) = (dir.join("data"), dir.join("run"));
-        // A test that takes one of them away, or puts a file there, is about the refusal of a later step. The program
-        // itself would refuse here already.
-        let folders = [
+        for folder in [
             &data,
             &data.join("accounts"),
             &data.join("snapshots"),
             &health,
-        ];
-        if folders.into_iter().all(|folder| folder.is_dir()) {
-            crate::sandbox_tests::confine(&crate::sandbox::View {
-                data: &data,
-                health: &health,
-                link_port: link().vault.port(),
-            });
+        ] {
+            assert!(
+                folder.is_dir(),
+                "the sandbox of this child needs the folder {}, which is not there",
+                folder.display()
+            );
         }
+        crate::sandbox_tests::confine(&crate::sandbox::View {
+            data: &data,
+            health: &health,
+            link_port: link().vault.port(),
+        });
+        // Nothing of `/proc` is in the view.
+        assert!(
+            fs::read_dir("/proc/self").is_err(),
+            "the child of this test is not confined"
+        );
     }
 }
 
@@ -718,10 +728,20 @@ mod with_keys {
         items: &[u8],
         fault: impl FnOnce(&Home) -> Vec<Box<dyn Any>>,
     ) {
+        refused_with(&[], line, limit, items, fault);
+    }
+
+    fn refused_with(
+        variables: &[(&str, &str)],
+        line: &str,
+        limit: u32,
+        items: &[u8],
+        fault: impl FnOnce(&Home) -> Vec<Box<dyn Any>>,
+    ) {
         let home = Home::new();
         let held = fault(&home);
         let before = home.data();
-        let mut started = home.start(limit, items, &[]);
+        let mut started = home.start(limit, items, variables);
         // Longer than 40 s is not needed: a busy database is tried 5 times with 5 s each.
         started.stdin = None;
         assert_eq!(started.end(), Some(1), "{line}: {}", started.log());
@@ -822,11 +842,18 @@ mod with_keys {
             &keys,
             |home| locked(home, "run"),
         );
-        refused("the data directory cannot be locked", 8192, &keys, |home| {
-            fs::rename(home.path("data"), home.path("aside")).unwrap();
-            fs::write(home.path("data"), "").unwrap();
-            Vec::new()
-        });
+        // The folders of the view go with `data`, so this child alone is not confined.
+        refused_with(
+            &[(UNCONFINED, "1")],
+            "the data directory cannot be locked",
+            8192,
+            &keys,
+            |home| {
+                fs::rename(home.path("data"), home.path("aside")).unwrap();
+                fs::write(home.path("data"), "").unwrap();
+                Vec::new()
+            },
+        );
         for mode in [0o700, 0o750, 0o711, 0o2710] {
             refused(
                 "the socket's directory is not as it must be",

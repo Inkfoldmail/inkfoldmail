@@ -224,7 +224,7 @@ card's own branch and arrives here when that card merges.
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
 | [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | merged (416, in train 23) |
-| [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | in review; T24c1 is merged; waits for T15i ([status](../plan/status/T24c2.md)) |
+| [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | in review, waiting for T15i. T24c1 is merged ([status](../plan/status/T24c2.md)) |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal, the text of RFC 3464 and 6522, T12c4d and T13c2 (T13c3 is merged (314, in train 6)); not on the first-delivery path |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |

@@ -75,14 +75,14 @@ card's own branch and arrives here when that card merges.
 | [T12b3](../plan/tasks/T12.md) | the classifier as a function over values | `144-t12b3-classifier` | 114 | merged (114) |
 | [T12c1](../plan/tasks/T12.md) | the listener, over a socket that is handed in | `62-t12c1-listener` | 35 | merged (35) |
 | [T12c2a](../plan/tasks/T12.md) | `STARTTLS`: TLS and the signer, the key in `edge-keyd`; the certificate is handed in | `408-t12c2a` | 287 | merged (287, squashed into train 5) |
-| [T12c2b](../plan/tasks/T12.md) | the certificate file of port 25 | none | none | released by the CTO on 2026-12-31, being built (branch `527-t12c2b`); SCR-111 is accepted (2026-12-31); T31a2, which the harness lines waited for, is merged (385, in train 20); T12c2a is merged (287, in train 5) |
+| [T12c2b](../plan/tasks/T12.md) | the certificate file of port 25 | `527-t12c2b` | 393 | merged (393, in train 22) ([status](../plan/status/T12c2b.md)); SCR-111 is accepted (2026-12-31); T31a2, which the harness lines waited for, is merged (385, in train 20); T12c2a is merged (287, in train 5) |
 | [T12c3](../plan/tasks/T12.md) | recipients from the Directory: what is left is the alert to the vault (deliverable 15, outline); the deadline on a lookup is T12c3a's. The KeyBundle check is T33c's | none | none | no card to build; 15 waits for part c of SCR-004 (not written) |
 | [T12c3a](../plan/tasks/T12.md) | recipients from the file of the Directory: `550`, `451`, reload, the account handed on; the deadline on a lookup | `488-t12c3a` | 357 | merged (357, in train 17); SCR-118 is accepted (2026-12-31); test installs only |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | `150-t12c4a-handover` | 135 | its first part, the hand-over to the spool (T12c4a), is merged (135); the rest not started |
 | [T12c4b](../plan/tasks/T12.md) | encrypted staging, the session's half; the reply to a message of 0 bytes (SCR-107) | `473-t12c4b` | 340 | merged (340, in train 14); released by the CTO on 2026-12-31 ([status](../plan/status/T12c4b.md)) |
 | [T12c4c](../plan/tasks/T12.md) | the check on a staged message: one slot, the guard, the classifier (SCR-107) | `487-t12c4c` | 351 | merged (351, in train 17) |
-| [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | none | none | released by the CTO on 2026-12-31, being built (branch `538-t12c4d`); T33c is merged (384, in train 19); T05c (372, in train 18), T12c4c (351, in train 17), T12c3a (357, in train 17), T12c4b (340, in train 14) and T13c3 (314, in train 6) are merged; T13c2 for a real run (merged, 358, in train 17) |
-| [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | none | none | card written, not released: waits for the CTO's read and T12c4d (being built); T33c is merged (384, in train 19); T05c (372, in train 18), T12c3a (357, in train 17), T12c4b (340, in train 14) and T12c4c (351, in train 17) are merged |
+| [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | `538-t12c4d` | 396 | merged (396, in train 22) ([status](../plan/status/T12c4d.md)); T33c is merged (384, in train 19); T05c (372, in train 18), T12c4c (351, in train 17), T12c3a (357, in train 17), T12c4b (340, in train 14) and T13c3 (314, in train 6) are merged; T13c2 for a real run (merged, 358, in train 17) |
+| [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | none | none | card written, not released: waits for the CTO's read; T12c4d is merged (396, in train 22); T33c is merged (384, in train 19); T05c (372, in train 18), T12c3a (357, in train 17), T12c4b (340, in train 14) and T12c4c (351, in train 17) are merged |
 | [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | merged (222) |
 | [T12c5b1](../plan/tasks/T12.md) | `edge-smtpd` listens: from SMTP to a committed record | none | none | card written, not released: waits for the CTO's read, T12c2a (merged, 287, in train 5), T12c3a, T33c, T12c4b to T12c4e and T13c2; T13c3 (314, in train 6) and T15g4 (329, in train 11) are merged |
 | [T12c5b2](../plan/tasks/T12.md) | the proof: the binary's refusals, the swaks list, memory and stacks on Linux | none | none | card written, not released: waits for T12c5b1 and the CTO's read |
@@ -121,7 +121,7 @@ card's own branch and arrives here when that card merges.
 | [T15d4](../plan/tasks/T15.md), first half | the first frames, the times and the version | `96-t15d4-first-frames` | 68 | merged (68) |
 | [T15d4](../plan/tasks/T15.md), second half | the start and the life of a link at the edge | `103-t15d4b-link-life` | 74 | merged (74) |
 | [T15d](../plan/tasks/T15.md) (the rest) | the link over the real spool port on a simulated network: partitions, a three-day outage, duplicates, reconnects | none | none | not to be built as written: `turmoil` is not granted (the CTO, 2026-12-31); its tests are T15d5 |
-| [T15d5](../plan/tasks/T15.md) | the rest of T15d without a simulator: `keep_up` over the real spool port on a fake network that a seed draws | none | none | card written on 2026-12-31, not released: waits for the CTO's read; it needs no crate and no other card |
+| [T15d5](../plan/tasks/T15.md) | the rest of T15d without a simulator: `keep_up` over the real spool port on a fake network that a seed draws | `554-t15d5` | 404 | merged (404, in train 22) ([status](../plan/status/T15d5.md)) |
 | [T15e](../plan/tasks/T15.md), first part | the frames between `edge-smtpd` and `edge-keyd` | `92-t15e1-ipc-frames` | 65 | merged (65) |
 | [T15e](../plan/tasks/T15.md), second part | the frames between `edge-smtpd` and `edge-spool` | `101-t15e2-spool-frames` | 77 | merged (77) |
 | [T15f](../plan/tasks/T15.md) | the listener in `edge-spool` | `111-t15f-spool-listener` | 82 | merged (82) |
@@ -214,7 +214,7 @@ card's own branch and arrives here when that card merges.
 | [T23b2](../plan/tasks/T23.md) | the TLSA reader and DANE checks | none | none | card written, not released; SCR-109 is accepted (2026-12-31) and leaves DANE out of version 1, so the card is not on the way of the first install; waits for G3; T23b3 is merged (390, in train 21); pull request 257 is merged |
 | [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | `531-t23b3` | 390 | merged (390, in train 21) ([status](../plan/status/T23b3.md)) |
 | [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | split on 2026-12-31 into T23b4b and T23b4a; nothing is left in it |
-| [T23b4b](../plan/tasks/T23.md) | the TCP connect to a checked address, the TLS client of `edge-out`, the file of roots; `tls12` of `rustls` and its four conditions | `551-t23b4b` | 402 | in review (pull request 402); T23b3 is merged (390, in train 21); G3 is ruled (2026-12-31) |
+| [T23b4b](../plan/tasks/T23.md) | the TCP connect to a checked address, the TLS client of `edge-out`, the file of roots; `tls12` of `rustls` and its four conditions | `551-t23b4b` | 402 | merged (402, in train 22) ([status](../plan/status/T23b4b.md)); G3 is ruled (2026-12-31) |
 | [T23b4a](../plan/tasks/T23.md) | the MTA-STS cache and the fetch of a policy (`hyper` as a client; `want` and `try-lock` enter the lock) | `553-t23b4a-cache` | 399 | the cache half is merged (399, in train 20) ([status](../plan/status/T23b4a.md)); the fetch half is not built and waits for T23b4b |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |
@@ -242,7 +242,7 @@ card's own branch and arrives here when that card merges.
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | `500-t26c1` | 366 | merged (366, in train 17); the contract lines of `spec/account.sql` (SCR-077, decision 4) came with 369 (train 15) |
 | [T26c2a](../plan/tasks/T26.md) | push: the handles past ingest to a sink | `509-t26c2a` | 375 | merged (375, in train 19) |
-| [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` (outline) | none | none | waits for T26c1, T26c2a, T20d3 |
+| [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` | `552-t26c2b` | 401 | merged (401, in train 22) ([status](../plan/status/T26c2b.md)); SCR-159 is accepted (2027-01-01); not reachable before T20d3 and the store call of SCR-159, point 2 |
 | [T26c2c](../plan/tasks/T26.md) | push: the sink, the loop and the registration (outline) | none | none | waits for T26b, T26c2a, T20d2 (merged, 343, in train 15); O-31 for a real install; T27c for the relay's address |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
@@ -301,7 +301,9 @@ card's own branch and arrives here when that card merges.
 | [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | merged (193); the bytes of `sealed` are not in it and wait for a sentence in an SCR ([status](../plan/status/T37a.md)) |
 | [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | merged (205) |
 | [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | merged (221): the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
-| [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | not released; T22d7 (245), T16c4 (238), T22d6 (218) and the library part of T37d (221), which it waited for, are merged |
+| [T37e](../plan/tasks/T37.md) | the enrolment calls | `518-t37e` | 387 | part A (the writes) is merged (387, in train 22); parts B (T37e2) and C (T37e3) are rows of their own |
+| [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | none | none | written on 2026-12-31, not released; waits for the CTO's read, T37e part A (387), T22d4c (367, in train 19), T22d4d (386) and its OP-1 (where the signed descriptor lies) |
+| [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process, reachable only after a join card that comes after T20d3 |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |
@@ -433,7 +435,7 @@ here, so the heading stands for every split.
   has a second part, T39b, for its `main`.
 - **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4, T32c6 to T32c8 and T32d by its card. **T34** is split into T34a to T34c, **T35** into T35a,
   T35b and T35c, and **T47** into T47a to T47c.
-- **T37** is split into T37a and T37c to T37g by its card. Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
+- **T37** is split into T37a and T37c to T37g by its card, and T37e into T37e, T37e2 and T37e3 (2026-12-31). Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
   (T44e1). T02h, T32c5 and T51n to T51q stand in T37's card and have not moved to the cards of T02, T32 and T51, which are on `main`. There is no T37b.
   SCR-069 to SCR-071 are accepted (2026-12-29), and that releases no card: a row that waits for one of them waits until it is on `main` and the CTO releases the card.
 - **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c1 to T44c5, T44d1 to T44d4 (with T44d1a and T44d1c beside T44d1, and T44d4 as T44d4a to T44d4e),

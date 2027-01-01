@@ -51,6 +51,11 @@ pub const ADMIN_TABLE: &[(AdminMethod, Role, Reach)] = &[
     (AdminMethod::AccountOffboard, Role::Owner, Reach::AllButSelf),
     (AdminMethod::AccountOffboard, Role::Admin, Reach::Members),
     (AdminMethod::AccountOffboard, Role::Member, Reach::None),
+    // The target of an invite is not there yet, so the row only opens the method: `InviteScope` judges the role
+    // that is given (SCR-070, decision 10).
+    (AdminMethod::InviteSet, Role::Owner, Reach::All),
+    (AdminMethod::InviteSet, Role::Admin, Reach::Members),
+    (AdminMethod::InviteSet, Role::Member, Reach::None),
 ];
 
 /// A call that [`judge`] let through. Nothing else makes one.

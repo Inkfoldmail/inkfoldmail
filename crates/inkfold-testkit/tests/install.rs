@@ -38,8 +38,8 @@ mod tests {
     use inkfold_tenancy::AccountDbPool;
     use inkfold_tenancy::system::SystemDb;
     use inkfold_testkit::install::{
-        CLIENT_KEY, DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY,
-        contains, in_an_install, items, mark, mark_of, pkcs8, signed,
+        CERTIFICATE, CLIENT_KEY, DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS,
+        RUN, THROWAWAY, contains, in_an_install, items, mark, mark_of, pkcs8, signed,
     };
 
     /// The folder of the programs that the step of CI has built.
@@ -106,7 +106,14 @@ mod tests {
     #[test]
     fn two_installs_share_no_key() {
         let all = |keys: DisposableKeys| {
-            [keys.owner, keys.directory, keys.edge_link, keys.vault_link].map(|key| key.to_bytes())
+            [
+                keys.owner,
+                keys.directory,
+                keys.edge_link,
+                keys.vault_link,
+                keys.port_25,
+            ]
+            .map(|key| key.to_bytes())
         };
         let mut seen = [
             all(DisposableKeys::random().unwrap()),
@@ -115,7 +122,7 @@ mod tests {
         .concat();
         seen.sort_unstable();
         seen.dedup();
-        assert_eq!(seen.len(), 8);
+        assert_eq!(seen.len(), 10);
     }
 
     /// The example key of RFC 8410, 10.3, and the sum of SCR-074, part 2.
@@ -545,6 +552,16 @@ mod tests {
             assert_eq!(fs::read(mark_of("edge-smtpd"))?, mark(2, &right));
             // The port of the configuration is free.
             drop(net::TcpListener::bind("127.0.0.1:2525")?);
+
+            // Without the certificate of port 25 it does not start (SCR-111).
+            fs::remove_file(CERTIFICATE)?;
+            let before = install.log("edge-smtpd")?.len();
+            install.start(&folder, "edge-smtpd", &[])?;
+            assert_eq!(install.ended("edge-smtpd", LIMIT)?.code(), Some(1));
+            assert_eq!(
+                install.log("edge-smtpd")?.split_off(before),
+                "edge-smtpd: refusing to start: the certificate of port 25: no file\n"
+            );
 
             refuses_alone(install, &folder, "edge-smtpd", &first, Error::Older)
         })
@@ -978,6 +995,7 @@ mod tests {
                     directory: install.keys.directory.clone(),
                     edge_link: install.keys.edge_link.clone(),
                     vault_link: install.keys.vault_link.clone(),
+                    port_25: install.keys.port_25.clone(),
                 };
                 // The edge waits longer after each attempt that fails, from the start of `edge-spool` on.
                 let spool_since;

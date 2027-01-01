@@ -17,6 +17,7 @@ mod handlers;
 mod keys;
 mod mail;
 mod method;
+mod push;
 mod session;
 pub mod submission;
 
@@ -27,6 +28,7 @@ pub use door::{
 };
 pub use handlers::{HANDLERS, Handler, Ready, store_failed};
 pub use method::Method;
+pub use push::{Full, PushPort, get as push_get, set as push_set};
 pub use session::{
     BaseAddress, Capability, MAX_CONCURRENT_REQUESTS, MAX_CONCURRENT_UPLOAD, MAX_SIZE_REQUEST,
     MAX_SIZE_UPLOAD, Served, WrittenSession, session,

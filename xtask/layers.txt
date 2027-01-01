@@ -296,6 +296,8 @@ dev-allow vault-core ed25519-dalek
 allow vault-core inkfold-ingest
 # Cards T28e1 and T28e2 (SCR-075, decision 2): the sandbox.
 allow vault-core landlock seccompiler libc
+# Card T37e (OP-5): the enrolment binding is read and its signature checked (SCR-070, decision 6).
+allow vault-core inkfold-signed
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
@@ -352,6 +354,8 @@ dev-allow edge-out inkfold-authcheck proptest
 allow edge-out inkfold-smtp-codec tokio
 # Card T24f1 (SCR-098, decision 2): the outcomes are the queue's.
 allow edge-out inkfold-mta
+# Card T23b4b (SCR-109, section 3): TLS to other servers, with the feature `tls12`.
+allow edge-out rustls tokio-rustls
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls
 # Card T12c4b (SCR-107): a message is encrypted while it arrives.
@@ -364,3 +368,5 @@ allow edge-smtpd sha2
 allow edge-smtpd inkfold-signed zeroize
 # Card T33c (SCR-004, part b): the account's KeyBundle is checked before anything is sealed to it.
 allow edge-smtpd inkfold-keybundle
+# Card T12c4d: the sealed record of a recipient.
+allow edge-smtpd getrandom inkfold-envelope inkfold-wire

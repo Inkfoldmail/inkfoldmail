@@ -3,9 +3,13 @@
 
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use inkfold_jmap::{AllowedCall, Handler, Handlers, Method, store_failed};
+use inkfold_jmap::{
+    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, push_get, push_set, store_failed,
+};
 use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
+use inkfold_tenancy::system::{self, AdminError, MemberScope, SystemDb};
 use inkfold_wire::{AccountId, Answer, Arguments, Budget, DeviceId, MethodErrorType};
 
 use crate::http::api::{Member, Methods};
@@ -22,6 +26,9 @@ pub trait Standing: Send + Sync + 'static {
     fn stands(&self, device: DeviceId, account: AccountId) -> Result<bool, NotKnown>;
 }
 
+/// What the two methods of push need beside the store: `system.db` and the wall clock.
+type PushParts = (Arc<SystemDb>, fn() -> SystemTime);
+
 /// The [`Methods`] of the vault, for callers of type `C`.
 // No `Debug`, here or on `OfOne`: they name the account (INV-7).
 pub struct StoreMethods<S, C> {
@@ -29,6 +36,7 @@ pub struct StoreMethods<S, C> {
     standing: Arc<S>,
     /// [`HANDLERS`](inkfold_jmap::HANDLERS) in the program.
     table: &'static [(Method, Handler)],
+    system: Option<PushParts>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -42,8 +50,18 @@ impl<S, C> StoreMethods<S, C> {
             store,
             standing,
             table,
+            system: None,
             callers: PhantomData,
         }
+    }
+
+    /// With this the vault has `PushSubscription/get` and `/set`, which are in no table. `set` reads in
+    /// `system.db` which devices of its caller's account stand, and takes its time from `wall`. Without it the two
+    /// are `unknownMethod`.
+    #[must_use]
+    pub fn with_push(mut self, system: Arc<SystemDb>, wall: fn() -> SystemTime) -> Self {
+        self.system = Some((system, wall));
+        self
     }
 }
 
@@ -57,6 +75,7 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             store: Arc::clone(&self.store),
             standing: Arc::clone(&self.standing),
             table: self.table,
+            system: self.system.clone(),
             account,
             device: caller.device(),
             // `account` comes from a checked token only.
@@ -72,6 +91,7 @@ pub struct OfOne<S> {
     store: Arc<AccountStore>,
     standing: Arc<S>,
     table: &'static [(Method, Handler)],
+    system: Option<PushParts>,
     account: AccountId,
     device: DeviceId,
     auth: AuthContext,
@@ -92,6 +112,59 @@ impl<S: Standing> OfOne<S> {
         let opened = self.store.account(AccountUuid(id.0), &self.auth);
         opened.map_err(store_failed)
     }
+
+    /// The two methods of push, which need the device of the token and so are in no table (card T26c2b).
+    fn push(&self, method: Method, arguments: Arguments) -> Result<Ready, MethodErrorType> {
+        let invalid = |_| MethodErrorType::InvalidArguments;
+        let (account, device) = (self.account, self.device);
+        if method == Method::PushSubscriptionGet {
+            let call = arguments.into_type().map_err(invalid)?;
+            return Ok(Box::new(move |handle| {
+                push_get(&call, handle, device.0, &NoQueue)
+            }));
+        }
+        let call = arguments.into_type().map_err(invalid)?;
+        let system = self.system.clone();
+        let (system, wall) = system.ok_or(MethodErrorType::UnknownMethod)?;
+        Ok(Box::new(move |handle| {
+            let standing = standing_devices(&system, account, device)?;
+            let since = wall().duration_since(UNIX_EPOCH);
+            let now = since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            push_set(call, handle, device.0, &NoQueue, now, &standing)
+        }))
+    }
+}
+
+/// The devices of the caller's account that are not revoked. It reads `system.db` and writes nothing.
+fn standing_devices(
+    db: &SystemDb,
+    account: AccountId,
+    device: DeviceId,
+) -> Result<Vec<[u8; 16]>, MethodErrorType> {
+    let account = system::AccountId(account.0);
+    let member = MemberScope::new(db, account, system::DeviceId(device.0));
+    let devices = member.devices().map_err(|error| match error {
+        AdminError::Forbidden => MethodErrorType::Forbidden,
+        // Never an empty list instead: it would take every row away.
+        _ => MethodErrorType::ServerFail,
+    })?;
+    let standing = devices.into_iter().filter(|device| !device.revoked);
+    Ok(standing.map(|device| device.id.0).collect())
+}
+
+/// Stands in for the queue until card T26c2c: it binds nothing, forgets nothing and says that no device is gone.
+struct NoQueue;
+
+impl PushPort for NoQueue {
+    fn bind(&self, _: [u8; 16], _: &[u8; 32], _: i64) -> Result<(), Full> {
+        Ok(())
+    }
+
+    fn forget(&self, _: &[u8; 16]) {}
+
+    fn is_gone(&self, _: &[u8; 16]) -> bool {
+        false
+    }
 }
 
 impl<S: Standing> Handlers for OfOne<S> {
@@ -100,8 +173,16 @@ impl<S: Standing> Handlers for OfOne<S> {
         call: AllowedCall<'_>,
         arguments: Arguments,
     ) -> Result<Answer, MethodErrorType> {
-        let row = self.table.iter().find(|row| row.0 == call.method());
-        let (method, handler) = row.ok_or(MethodErrorType::UnknownMethod)?;
+        let method = call.method();
+        let row = self.table.iter().find(|row| row.0 == method);
+        let push = self.system.is_some()
+            && matches!(
+                method,
+                Method::PushSubscriptionGet | Method::PushSubscriptionSet
+            );
+        if row.is_none() && !push {
+            return Err(MethodErrorType::UnknownMethod);
+        }
         // Before each call, and before its arguments (SCR-060, decision 3): a call before it may have revoked.
         if method.changes_state() {
             match self.standing.stands(self.device, self.account) {
@@ -110,7 +191,10 @@ impl<S: Standing> Handlers for OfOne<S> {
                 Err(NotKnown) => return Err(MethodErrorType::ServerFail),
             }
         }
-        let ready = handler(arguments)?;
+        let ready = match row {
+            Some((_, handler)) => handler(arguments)?,
+            None => self.push(method, arguments)?,
+        };
         let handle = match self.handle.take() {
             Some(handle) => handle,
             None => self.open(call.account())?,

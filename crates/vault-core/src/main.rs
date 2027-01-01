@@ -19,6 +19,8 @@ use inkfold_obs::{log_written_within, refuse};
 
 use start::{NAME, Setup};
 
+#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+mod account_locks;
 #[cfg_attr(
     not(any(test, feature = "test-install")),
     expect(dead_code, reason = "a release serves nothing (O-31)")
@@ -43,6 +45,8 @@ mod devices;
 )]
 mod download;
 mod edge_link;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+mod enrol;
 #[cfg(test)]
 mod fakes;
 mod health;
@@ -51,16 +55,26 @@ mod health;
     expect(dead_code, reason = "a release serves nothing (O-31)")
 )]
 mod http;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the join card of administration calls it")
+)]
+mod invites;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T37f calls it"))]
 mod links;
+// In a test install too: one of its items has no caller yet.
 #[cfg_attr(
-    not(any(test, feature = "test-install")),
-    expect(dead_code, reason = "a release serves nothing (O-31)")
+    not(test),
+    expect(
+        dead_code,
+        reason = "the enrolment card of recovery calls the rest of it"
+    )
 )]
 mod logins;
+// In a test install too: one of its items has no caller yet.
 #[cfg_attr(
-    not(any(test, feature = "test-install")),
-    expect(dead_code, reason = "a release serves nothing (O-31)")
+    not(test),
+    expect(dead_code, reason = "the push card calls `with_push` (SCR-159)")
 )]
 mod methods;
 mod names;

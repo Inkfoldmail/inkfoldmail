@@ -15,10 +15,26 @@ fn run(words: &[&OsStr]) -> std::io::Result<Output> {
 
 #[test]
 fn init_is_not_built_yet() {
-    let output = run(&["init".as_ref()]).unwrap();
+    // Keep the T44a test name while the remainder of init waits for T44e2b (SCR-180).
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("init-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_inkfoldmail"))
+        .arg("init")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(output.stdout, b"");
-    assert_eq!(output.stderr, b"inkfoldmail: init is not built yet\n");
+    assert_eq!(
+        output.stdout,
+        b"Mail domains, one a line; an empty line ends the list:\n"
+    );
+    assert_eq!(
+        output.stderr,
+        b"inkfoldmail: the input ended before the questions did; nothing was written\n"
+    );
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+    std::fs::remove_dir(dir).unwrap();
 }
 
 #[test]

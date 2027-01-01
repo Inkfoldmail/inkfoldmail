@@ -56,7 +56,13 @@ fn main() -> ExitCode {
         }
         Ok(Command::InitVault(vault)) => settle(init::vault::run(&vault), &mut errors),
         Ok(Command::Init) => settle(
-            Err("inkfoldmail: init is not built yet".into()),
+            init::records::run(
+                std::path::Path::new("/etc/inkfoldmail"),
+                std::path::Path::new("/var/lib/inkfoldmail"),
+                &mut std::io::stdin().lock(),
+                &mut std::io::stdout().lock(),
+            )
+            .map_err(Into::into),
             &mut errors,
         ),
         Err(wrong) => {

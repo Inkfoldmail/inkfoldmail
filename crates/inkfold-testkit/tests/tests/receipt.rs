@@ -239,7 +239,7 @@ fn fixture_bundle(
 fn fixture_bundle_uses_whole_utc_seconds_from_a_fractional_clock() {
     use inkfold_keybundle::{AikPublic, BUDGET, ReadBundle, Reader};
 
-    let sampled = Duration::new(1_800_000_000, 987_654_321);
+    let sampled = Duration::new(1_800_000_001, 987_654_321);
     let aik = SigningKey::from_seed(&[0xa1; 32]);
     let pair = new_pair().unwrap();
     let bundle = fixture_bundle(
@@ -254,7 +254,7 @@ fn fixture_bundle_uses_whole_utc_seconds_from_a_fractional_clock() {
     let contents = Reader
         .read(&AikPublic(aik.public_half()), &bundle, &mut BUDGET.clone())
         .expect("the reader accepts the signed fixture bundle");
-    assert_eq!(contents.expires, Duration::from_secs(1_800_086_400));
+    assert_eq!(contents.expires, Duration::from_secs(1_800_086_401));
 }
 
 fn edge_file(path: &Path, bytes: &[u8]) -> io::Result<()> {

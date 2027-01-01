@@ -229,11 +229,13 @@ dev-only inkfold-testkit
 # Card T07a1, for its tests.
 dev-allow inkfold-testkit proptest
 # Card T31a1: the owner of a test install signs its configuration.
-allow inkfold-testkit ed25519-dalek sha2
+allow inkfold-testkit ed25519-dalek sha2 zeroize
 # Card T31a1, for its tests: `installed` is asked whether the files are right, and the other two make their databases.
 dev-allow inkfold-testkit inkfold-config inkfold-tenancy inkfold-authsvc
 # Card T31a2, for its tests: they hand a record to `edge-spool` and read the row that `vault-core` stored.
 dev-allow inkfold-testkit inkfold-evp inkfold-store
+# Card T31a4 (SCR-196): the disposable login fixture through the real vault.
+dev-allow inkfold-testkit inkfold-wire opaque-ke rustls
 
 # Layering rule 1: admin code never sees account-database types.
 never inkfold-admin-api inkfold-store

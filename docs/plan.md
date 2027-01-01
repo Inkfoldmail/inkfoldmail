@@ -181,7 +181,7 @@ card's own branch and arrives here when that card merges.
 | [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | `392-t20d1a` | 278 | merged (278); the operator's group is 47205 (T20, OP-33) |
 | [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | `461-t20d1b` | 330 | merged (330, in train 10); released by the CTO on 2026-12-30 ([status](../plan/status/T20d1b.md)) |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | `474-t20d2` | 343 | merged (343, in train 15); T20d1b is merged (330, in train 10); T32b2 (merged, 273) and T32f (merged, 297) are done; SCR-110 is accepted (T20, OP-34) |
-| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | none | none | written, not released; waits for T18a4 (SCR-143), T20d1b (merged, 330, in train 10), T20d2 (merged, 343, in train 15), T32b2 (merged, 273), T20d3a (merged, 336, in train 11), T22d4a to T22d4d (T22d4a, 300, and T22d4b, 318, are merged), T18b2c (merged, 293) and T20c5 (released, being built); T27c4 is merged (342, in train 12); SCR-110 and SCR-112 are accepted |
+| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | none | none | written out against the code on 2026-12-31, not released; waits for the CTO's read, T18a4 (391, open: on `main` first), T22d4c (367, in train 19), T22d4d (386), T28e1 and T28e2 (370; T28e3 is built in this card's pull request) and the amendment of SCR-091 (in train 19); T20d1a, T20d1b, T20d2, T20d3a, T20c5 (348), T18b2c, T32b2, T27c4, T22d4a, T22d4b and T30g (364) are merged; SCR-110 and SCR-112 are accepted |
 | [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | `470-t20d3a` | 336 | merged (336, in train 11); released by the CTO on 2026-12-31 ([status](../plan/status/T20d3a.md)) |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
@@ -236,7 +236,7 @@ card's own branch and arrives here when that card merges.
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | `500-t26c1` | 366 | merged (366, in train 17); the contract lines of `spec/account.sql` (SCR-077, decision 4) came with 369 (train 15) |
 | [T26c2a](../plan/tasks/T26.md) | push: the handles past ingest to a sink | none | none | written, not released; waits for the CTO's read, T26c1 |
-| [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` (outline) | none | none | waits for T26c1, T26c2a, T20d3 |
+| [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` | none | none | written out on 2026-12-31, not released; waits for the CTO's read, T26c2a (375, in train 19), T20d3, T18a4 (391) and its OP-1 (how a handler learns the calling device; T47b's question too); T26c1 is merged (366) |
 | [T26c2c](../plan/tasks/T26.md) | push: the sink, the loop and the registration (outline) | none | none | waits for T26b, T26c2a, T20d2 (merged, 343, in train 15); O-31 for a real install; T27c for the relay's address |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
@@ -296,6 +296,8 @@ card's own branch and arrives here when that card merges.
 | [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | merged (205) |
 | [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | merged (221): the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | not released; T22d7 (245), T16c4 (238), T22d6 (218) and the library part of T37d (221), which it waited for, are merged |
+| [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | none | none | written on 2026-12-31, not released; waits for the CTO's read, T37e part A (387), T22d4c (367, in train 19), T22d4d (386) and its OP-1 (where the signed descriptor lies) |
+| [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | none | none | written on 2026-12-31, not released; waits for the CTO's read, T32c8 (373) and T37e part A (387); can be built and tested in-process, and is reachable only after a join card (outline in the card) that comes after T20d3 |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |
@@ -427,7 +429,7 @@ here, so the heading stands for every split.
   has a second part, T39b, for its `main`.
 - **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4, T32c6 to T32c8 and T32d by its card. **T34** is split into T34a to T34c, **T35** into T35a,
   T35b and T35c, and **T47** into T47a to T47c.
-- **T37** is split into T37a and T37c to T37g by its card. Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
+- **T37** is split into T37a and T37c to T37g by its card, and T37e into T37e, T37e2 and T37e3 (2026-12-31). Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
   (T44e1). T02h, T32c5 and T51n to T51q stand in T37's card and have not moved to the cards of T02, T32 and T51, which are on `main`. There is no T37b.
   SCR-069 to SCR-071 are accepted (2026-12-29), and that releases no card: a row that waits for one of them waits until it is on `main` and the CTO releases the card.
 - **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c1 to T44c5, T44d1 to T44d4 (with T44d1a and T44d1c beside T44d1, and T44d4 as T44d4a to T44d4e),

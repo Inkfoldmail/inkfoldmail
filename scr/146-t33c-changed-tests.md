@@ -1,6 +1,6 @@
 # SCR-146: The three sandbox tests of `edge-smtpd` that card T33c widens
 
-- Status: proposed. No note of the CTO names these tests; his acceptance is owed
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-31, after the Fable 5.2 review of pull request 384 and the CTO's own read of the three tests
 - Date: 2026-12-31
 - Author: written with the text of the merge train
 - Spec sections changed: none

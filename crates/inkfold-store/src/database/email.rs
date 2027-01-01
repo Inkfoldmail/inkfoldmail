@@ -117,8 +117,9 @@ pub struct EmailSet<'a> {
     /// account that is never used again there is no bound, if the process ends before the checkpoint or its close
     /// while idle is blocked too.
     ///
-    /// Copies in backups last up to 35 days, and the UI must say so. Free blocks of the disk and snapshots of the
-    /// file system are never reached.
+    /// A backup made before the destroy holds the whole message until it is removed; the vault does not run that
+    /// removal yet, so the UI must not name 35 days (SCR-006, amendment 2). Free blocks of the disk and snapshots
+    /// of the file system are never reached.
     pub destroy: &'a [i64],
 }
 

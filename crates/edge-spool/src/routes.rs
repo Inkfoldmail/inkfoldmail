@@ -218,7 +218,8 @@ impl Routes {
         match decision.map_err(|refusal| failed(refusal.into()))? {
             Decision::Same => Ok(None),
             Decision::Take(current) => {
-                self.replace(current.directory().received())
+                let container = current.directory().received();
+                replace(&self.folder, NEW, NAME, container, &self.host)
                     .map_err(|_| failed(Why::WriteFailed))?;
                 Ok(Some(version))
             }
@@ -259,37 +260,6 @@ impl Routes {
         Ok(directory::read(&self.key, bytes, &mut budget).ok())
     }
 
-    /// The file order of SCR-088, decision 7. A failure before the rename leaves the old file.
-    fn replace(&self, container: &[u8]) -> io::Result<()> {
-        let new = self.folder.join(NEW);
-        // One that a crash left.
-        match fs::remove_file(&new) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-        let renamed = self
-            .write_new(&new, container)
-            .and_then(|()| (self.host.rename)(&new, &self.folder.join(NAME)));
-        if renamed.is_err() {
-            fs::remove_file(&new).ok();
-            return renamed;
-        }
-        (self.host.sync)(&File::open(&self.folder)?)
-    }
-
-    fn write_new(&self, new: &Path, container: &[u8]) -> io::Result<()> {
-        // No `O_TRUNC`: the sandbox gives no right to it.
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(FILE_MODE)
-            .open(new)?;
-        (self.host.write)(&mut file, container)?;
-        // By path, whatever the `umask` took away: the sandbox has no call for an open file.
-        fs::set_permissions(new, Permissions::from_mode(FILE_MODE))?;
-        (self.host.sync)(&file)
-    }
-
     fn refuse(&self, why: Why, version: Option<u64>) {
         self.refused.add([&why], 1);
         let now = Instant::now();
@@ -315,6 +285,43 @@ impl Routes {
             left_out,
         });
     }
+}
+
+/// The file order of SCR-088, decision 7, and of SCR-004, part b, K5: `bytes` go into `folder` under `new_name`, which
+/// then takes the place of `name`. A failure before the rename leaves the old file.
+pub(crate) fn replace(
+    folder: &Path,
+    new_name: &str,
+    name: &str,
+    bytes: &[u8],
+    host: &Host,
+) -> io::Result<()> {
+    let new = folder.join(new_name);
+    // One that a crash left.
+    match fs::remove_file(&new) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let renamed =
+        write_new(&new, bytes, host).and_then(|()| (host.rename)(&new, &folder.join(name)));
+    if renamed.is_err() {
+        fs::remove_file(&new).ok();
+        return renamed;
+    }
+    (host.sync)(&File::open(folder)?)
+}
+
+fn write_new(new: &Path, bytes: &[u8], host: &Host) -> io::Result<()> {
+    // No `O_TRUNC`: the sandbox gives no right to it.
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(FILE_MODE)
+        .open(new)?;
+    (host.write)(&mut file, bytes)?;
+    // By path, whatever the `umask` took away: the sandbox has no call for an open file.
+    fs::set_permissions(new, Permissions::from_mode(FILE_MODE))?;
+    (host.sync)(&file)
 }
 
 /// The worker: one Directory after the other, each in one blocking step. It ends only if a step panics.

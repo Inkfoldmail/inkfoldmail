@@ -36,7 +36,10 @@ fn put(data: &Data, first: i64, last: i64, hour: &str, field: &str) {
 
 fn deliver(store: &AccountStore, count: u8) {
     for id in 1..=count {
-        assert_eq!(send(store, id, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(store, id, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
     }
 }
 
@@ -302,7 +305,10 @@ fn mail_and_its_state_are_read_together() {
             // Settled now: it could not empty the log beside the reader below.
             drop(other.writer(ALICE).unwrap());
             meanwhile(&mut store, Step::Ask, move || {
-                assert_eq!(send(&other, id, b"body"), Inserted::Committed);
+                assert_eq!(
+                    send(&other, id, b"body"),
+                    Inserted::Committed(PushHandles::default())
+                );
             });
             for there in [id - 1, id] {
                 assert_eq!(read(&store), (there.into(), there.into()));
@@ -1277,8 +1283,14 @@ fn destroy_removes_row_links_keywords_and_blob() {
 fn destroy_gives_back_exactly_size_bytes() {
     on_both(|data, source| {
         let store = data.on(source);
-        assert_eq!(send(&store, 1, b"a longer body"), Inserted::Committed);
-        assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"a longer body"),
+            Inserted::Committed(PushHandles::default())
+        );
+        assert_eq!(
+            send(&store, 2, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         // The smaller one is destroyed: a charge given back twice stays above zero, and is seen.
         let before = used(data);
         let size = text(
@@ -1525,7 +1537,10 @@ fn a_crash_before_the_checkpoint_is_made_good_at_the_next_use() {
         let held = data.connection();
         assert_eq!(text(&held, "SELECT count(*) FROM email"), "0");
         let mut store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         hook(&mut store, |step, _| {
             if step == Step::Checkpoint {
                 std::process::abort();
@@ -1630,7 +1645,10 @@ fn no_delivery_beside_a_set_is_missed() {
         thread::scope(|scope| {
             let deliveries = scope.spawn(|| {
                 for id in 3..=22 {
-                    assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+                    assert_eq!(
+                        send(&store, id, b"body"),
+                        Inserted::Committed(PushHandles::default())
+                    );
                 }
             });
             let mut on = false;
@@ -1695,7 +1713,7 @@ proptest! {
                     Act::Deliver(role) => {
                         messages += 1;
                         let mail = Mail { role: *role, ..mail(messages, b"body") };
-                        assert_eq!(mail.send(&store, &mut &b"body"[..]), Inserted::Committed);
+                        assert_eq!(mail.send(&store, &mut &b"body"[..]), Inserted::Committed(PushHandles::default()));
                     }
                     Act::AddMailbox => {
                         let set = MailboxSet { create: &[named(b"x")], ..NOTHING };

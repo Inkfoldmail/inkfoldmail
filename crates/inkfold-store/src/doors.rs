@@ -2,6 +2,10 @@
 //! user that the CEO allowed: the four calls of SCR-038, decision 6, and *due*, *begin*, *read* and *settle* on
 //! the queue of outgoing mail (SCR-005, SCR-096).
 //!
+//! None of those gives out anything of an account but outcome codes and counts, with the exceptions that are
+//! written down: *insert a delivery* also gives the account's push handles with the ids of their devices, and
+//! only when it has just stored a new message in the Inbox (SCR-077); what the queue gives, SCR-005 says.
+//!
 //! `vault-core` alone may call `made_by_vault_core`, and `cargo xtask check-layers` says who may name the types.
 //! No value of the seven types can be written outside this file. What does not compile below fails for that
 //! reason only, as this shows, which has the same names and compiles:
@@ -34,8 +38,8 @@ use std::time::SystemTime;
 use crate::database::{
     AccountStore, AliasLabel, Begin, Changes, Created, Delivery, Device, EmailRefused, EmailSet,
     Emails, Filter, FirstKeys, Inserted, ItemType, Joined, Keys, KeysNow, KeysPatch, LimitSet,
-    Listed, MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, OutboundRow, Role, SetDone,
-    Settle, Submission, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
+    Listed, MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, OutboundRow, PushHandle,
+    Role, SetDone, Settle, Submission, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
 };
 use crate::{AccountUuid, BlobId, Budget, StoreError};
 
@@ -419,6 +423,41 @@ impl AccountHandle {
     ) -> Result<Option<T>, StoreError> {
         self.store
             .set_alias_labels(self.account, labels, before_commit)
+    }
+
+    /// The push handle of a device, if it has one.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn push_handle(&self, device: [u8; 16]) -> Result<Option<PushHandle>, StoreError> {
+        self.store.push_handle(self.account, device)
+    }
+
+    /// Writes or replaces the push handle of `device`, and in the same transaction takes away those of all
+    /// devices that are not in `standing`. `now` is in whole seconds since 1970.
+    ///
+    /// Left to the caller, which can see them: which devices stand.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchDevice`] if `standing` has not `device`: nothing is written then. After
+    /// [`StoreError::CommitFailed`] it is not known whether anything changed.
+    pub fn set_push_handle(
+        &self,
+        device: [u8; 16],
+        handle: &PushHandle,
+        now: i64,
+        standing: &[[u8; 16]],
+    ) -> Result<(), StoreError> {
+        self.store
+            .set_push_handle(self.account, device, handle, now, standing)
+    }
+
+    /// Takes away the push handle of a device. That there is none is no error.
+    ///
+    /// # Errors
+    /// After [`StoreError::CommitFailed`] it is not known whether it is there.
+    pub fn delete_push_handle(&self, device: [u8; 16]) -> Result<(), StoreError> {
+        self.store.delete_push_handle(self.account, device)
     }
 }
 

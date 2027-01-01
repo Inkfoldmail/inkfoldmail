@@ -24,6 +24,11 @@ mod admission;
 mod authentication;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c4e joins the check to the session")
+)]
+mod check;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c4 calls the classifier in a session")
 )]
 mod classifier;
@@ -68,6 +73,11 @@ mod ports;
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod reply;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T12c5b1 opens the Directory")
+)]
+mod routes;
 mod sandbox;
 // Here and not in `sandbox`, which `one_thread.rs` has too.
 #[cfg(test)]

@@ -11,4 +11,7 @@ mod path;
 mod serve;
 #[cfg(test)]
 mod tests;
+/// Card T20d3 starts what listens through it.
+#[cfg(feature = "test-install")]
+pub(crate) mod tls;
 mod transfer;

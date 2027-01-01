@@ -187,7 +187,8 @@ pub fn serve(
         },
     )?;
     let standing = Arc::new(SystemStanding(Arc::clone(parts.system)));
-    let methods = StoreMethods::new(Arc::clone(parts.store), standing, HANDLERS);
+    let methods = StoreMethods::new(Arc::clone(parts.store), standing, HANDLERS)
+        .with_key_get(Arc::clone(parts.system));
     // Only what has a method or an endpoint here: no WebSocket (T20c4), no administration (T34).
     let served = Served::new(&[Capability::Submission, Capability::Crypto]);
     let api = Api::new(base, served, Arc::clone(parts.system), methods);

@@ -19,6 +19,8 @@ mod fetch;
 mod outcome;
 #[cfg(test)]
 mod report;
+#[cfg(test)]
+mod report_queue;
 mod sandbox;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b serves with it"))]
 mod service;

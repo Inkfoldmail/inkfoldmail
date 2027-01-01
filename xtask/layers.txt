@@ -356,6 +356,8 @@ allow edge-out inkfold-smtp-codec tokio
 allow edge-out inkfold-mta
 # Card T23b4b (SCR-109, section 3): TLS to other servers, with the feature `tls12`.
 allow edge-out rustls tokio-rustls
+# Card T23b4a (SCR-109, decision 1): the fetch of an MTA-STS policy, HTTP/1.1 as a client.
+allow edge-out hyper
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls
 # Card T12c4b (SCR-107): a message is encrypted while it arrives.

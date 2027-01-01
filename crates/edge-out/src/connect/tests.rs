@@ -117,7 +117,7 @@ async fn a_connect_of_mail_and_of_the_policy_fetch_ends_at_30_s() {
         let mut connect = pin!(async {
             match port {
                 25 => mail_by(address, &[], never).await,
-                _ => policy_by(address, &[], never).await,
+                _ => policy_by(address, &[], never).await.map(drop),
             }
         });
         let early = timeout(Duration::from_millis(29_999), &mut connect).await;

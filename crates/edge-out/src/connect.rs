@@ -11,6 +11,8 @@ use inkfold_mta::addresses::{Address, check};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
+use crate::fetch::PolicyStream;
+
 /// SCR-109, section 6: "TCP connect | 30 s".
 pub const CONNECT: Duration = Duration::from_secs(30);
 
@@ -50,7 +52,7 @@ pub async fn mail(
 /// # Errors
 ///
 /// As [`mail`].
-pub async fn policy(address: IpAddr, own: &[IpAddr]) -> Result<TcpStream, NoConnection> {
+pub async fn policy(address: IpAddr, own: &[IpAddr]) -> Result<PolicyStream, NoConnection> {
     policy_by(address, own, TcpStream::connect).await
 }
 
@@ -67,8 +69,10 @@ async fn policy_by<S, F: Future<Output = io::Result<S>>>(
     address: IpAddr,
     own: &[IpAddr],
     open: impl Fn(SocketAddr) -> F,
-) -> Result<S, NoConnection> {
-    checked(address, own, POLICY, open).await
+) -> Result<PolicyStream<S>, NoConnection> {
+    checked(address, own, POLICY, open)
+        .await
+        .map(PolicyStream::new)
 }
 
 /// The walk has checked the address already. SCR-109, section 1: "The same check guards every connection on

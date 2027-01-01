@@ -166,7 +166,7 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 | T51j | it offers ALPN `http/1.1`; and a test dials a loopback address while the base address stays `https://mail-api.example.org`: its file or its test needs the address to connect to |
 | T45c | the mapping of decision 5, if (a) |
 
-**SCR-111** (proposed; on `main`) adds sentences on the certificate file of **port 25** to the same passage of SCR-033. It leaves that certificate outside the signed file and says nothing of the vault's, so the two do not reword each other (*read*).
+**SCR-111** (accepted by the CTO under the CEO's delegation on 2026-12-31; on `main`) adds sentences on the certificate file of **port 25** to the same passage of SCR-033. It leaves that certificate outside the signed file and says nothing of the vault's, so the two do not reword each other (*read*).
 
 ## For the CTO
 

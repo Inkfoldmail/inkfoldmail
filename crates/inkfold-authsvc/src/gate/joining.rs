@@ -195,8 +195,8 @@ impl<K> Joiner<K> {
     }
 }
 
-/// One for the process, because it counts the wrong tries. The nonces and the used `jti`s are those of the [`Gate`]: an
-/// account has one set, whoever signs.
+/// One for the process, because it counts the wrong tries. The nonces and the used `jti`s are those of the [`Gate`]: the
+/// nonces are the account's, and callers without a device have one cache of it, apart from the devices' (SCR-091).
 pub struct JoiningGate<S> {
     keys: S,
     tries: WrongTries,
@@ -245,6 +245,7 @@ impl<S: Keys> JoiningGate<S> {
         };
         let (checked, time) = proofs
             .check_without_token(
+                None,
                 proof,
                 &mut { WITHOUT_TOKEN },
                 Standing::Registered(key),

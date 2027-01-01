@@ -12,14 +12,16 @@ use std::time::Duration;
 
 use inkfold_config::Link;
 use inkfold_evp::{AuditHead, FRAME, HANDSHAKE, PING_EVERY, SILENT};
-use inkfold_ingest::{
-    Ingest, Links, LinksNotice, Listen, Notice, OutSaid, Own, OwnFrame, OwnLink, Port, Terms, Times,
-};
+use inkfold_ingest::{Ingest, Links, LinksNotice, Listen, Notice, Own, Port, Terms, Times};
+#[cfg(test)]
+use inkfold_ingest::{OutSaid, OwnFrame, OwnLink};
 use inkfold_obs::warn;
 use inkfold_store::{AccountUuid, InsertDelivery, PushHandles, PushSink};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::time::sleep;
+
+use crate::directory::No;
 
 /// Where a test holds back what the vault writes, so that a commit has no `Ack` yet.
 #[cfg(test)]
@@ -196,9 +198,11 @@ impl Port for Dropped {
     }
 }
 
-/// The vault has nothing of its own to say yet (cards T17d2 and T17e2).
-struct Quiet;
+/// A vault with nothing of its own to say.
+#[cfg(test)]
+pub struct Quiet;
 
+#[cfg(test)]
 impl Own for Quiet {
     type Link = Self;
 
@@ -207,6 +211,7 @@ impl Own for Quiet {
     }
 }
 
+#[cfg(test)]
 impl OwnLink for Quiet {
     fn ready(&self) -> impl Future<Output = ()> + Send {
         std::future::pending()
@@ -232,6 +237,7 @@ pub enum Kind {
     OwnUnsendable,
     OtherVersion,
     Replaced,
+    Directory(No),
 }
 
 /// One line a minute for a kind, with the number that was left out since the last one.
@@ -250,7 +256,7 @@ impl Lines {
     }
 
     /// `Some` with the number left out, if a line of this kind is due now.
-    fn due(&self, kind: Kind) -> Option<u64> {
+    pub fn due(&self, kind: Kind) -> Option<u64> {
         let now = (self.clock)();
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((at, left_out)) = seen.get_mut(&kind)
@@ -314,7 +320,7 @@ impl PushSink for NoPush {
 
 /// Serves the link until the process ends. **One for the process.** An answer `Ack` is `inkfold-ingest`'s alone, after
 /// the row is committed (INV-1).
-pub async fn serve(socket: Socket, insert: InsertDelivery) {
+pub async fn serve(socket: Socket, insert: InsertDelivery, own: &impl Own) {
     let take = Arc::new(Ingest::new(insert, Arc::new(NoPush)));
     let terms = Terms {
         proto: PROTO,
@@ -335,7 +341,7 @@ pub async fn serve(socket: Socket, insert: InsertDelivery) {
             &socket,
             &take,
             &port,
-            &Quiet,
+            own,
             &|notice| told.tell(notice),
             &migration,
             terms,

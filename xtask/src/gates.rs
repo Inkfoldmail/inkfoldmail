@@ -339,6 +339,57 @@ fn format(root: &Path, mode: Mode) -> Outcome {
     }
 }
 
+/// Resolves one fuzz crate and builds nothing. It fails if the lock would have to change.
+const FUZZ_LOCK: [&str; 4] = ["metadata", "--locked", "--format-version", "1"];
+
+/// The smoke test resolves again when a lock no longer fits, and goes on. This fails instead, on the
+/// pinned toolchain, so `ci-local` can run it without the nightly one.
+fn fuzz_locks(root: &Path) -> Outcome {
+    let packages = fuzz_packages();
+    let folders = match std::fs::read_dir(root.join("crates")) {
+        Ok(folders) => folders,
+        Err(error) => return Outcome::Fail(format!("crates: {error}")),
+    };
+    for entry in folders {
+        let folder = match entry {
+            Ok(entry) => entry.file_name(),
+            Err(error) => return Outcome::Fail(format!("crates: {error}")),
+        };
+        let name = folder.to_string_lossy();
+        let manifest = format!("crates/{name}/fuzz/Cargo.toml");
+        if root.join(&manifest).exists() && !packages.contains(&name.as_ref()) {
+            return Outcome::Fail(format!(
+                "{manifest}: this fuzz crate has no target in `FUZZ_TARGETS`"
+            ));
+        }
+    }
+    for package in &packages {
+        let folder = format!("crates/{package}/fuzz");
+        let refused = |why: String| {
+            Outcome::Fail(format!(
+                "{folder}/Cargo.lock: {why}; write the lock again and commit it"
+            ))
+        };
+        if !root.join(&folder).join("Cargo.lock").is_file() {
+            return refused("missing".into());
+        }
+        let manifest = format!("{folder}/Cargo.toml");
+        // What it prints is the whole dependency graph. Its errors go to the log.
+        let status = Command::new("cargo")
+            .args(FUZZ_LOCK)
+            .args(["--manifest-path", &manifest])
+            .current_dir(root)
+            .stdout(Stdio::null())
+            .status();
+        match status {
+            Ok(status) if status.success() => {}
+            Ok(status) => return refused(format!("cargo {} ({status})", FUZZ_LOCK.join(" "))),
+            Err(error) => return refused(error.to_string()),
+        }
+    }
+    Outcome::Pass(format!("the locks of {} fuzz crates", packages.len()))
+}
+
 /// Ten minutes for all targets together in `ci` (B10.4), and a quick look in `ci-local`.
 fn fuzz_seconds(mode: Mode) -> usize {
     match mode {
@@ -348,6 +399,11 @@ fn fuzz_seconds(mode: Mode) -> usize {
 }
 
 fn fuzz(root: &Path, mode: Mode) -> Outcome {
+    // First: it needs no nightly toolchain, and a stale lock fails before a target is built.
+    match fuzz_locks(root) {
+        Outcome::Pass(_) => {}
+        failed => return failed,
+    }
     // Unlike `cargo +nightly`, `rustup run` never downloads a toolchain.
     let nightly = ["run", FUZZ_TOOLCHAIN, "cargo", "fuzz"];
     if !succeeds_quietly(root, "rustup", &[&nightly[..], &["--version"]].concat()) {
@@ -682,7 +738,12 @@ mod tests {
                     let targets =
                         FUZZ_TARGETS.map(|(package, target)| format!("{package}/{target}"));
                     let seconds = fuzz_seconds(Mode::Ci);
-                    format!("cargo fuzz run, {seconds} s each: {}", targets.join(" "))
+                    let lock = cargo(&FUZZ_LOCK);
+                    let targets = targets.join(" ");
+                    format!(
+                        "{lock} in the fuzz folder of each, then cargo fuzz run, {seconds} s each: \
+                         {targets}"
+                    )
                 }
                 Gate::Mutants => {
                     format!(
@@ -789,6 +850,126 @@ mod tests {
             write(&file, text);
         }
         assert_eq!(missed, [""; 0]);
+    }
+
+    /// A library `a`, a second one `b`, and for each crate of `FUZZ_TARGETS` a fuzz crate that depends on
+    /// `a`, with a lock that fits. All dependencies are paths, so nothing is downloaded.
+    struct Locked(Folder);
+
+    impl Locked {
+        fn new(name: &str) -> Self {
+            let folder = format!("xtask-locks-{name}-{}", std::process::id());
+            let repository = Self(Folder(std::env::temp_dir().join(folder)));
+            for library in ["a", "b"] {
+                repository.library(library, "");
+                repository.write(&format!("{library}/src/lib.rs"), "");
+            }
+            for name in fuzz_packages() {
+                repository.fuzz_crate(name, "");
+            }
+            let first = repository.lock(fuzz_packages()[0]);
+            let manifest = first.with_file_name("Cargo.toml");
+            let status = Command::new("cargo")
+                .args(["generate-lockfile", "--offline", "--manifest-path"])
+                .arg(&manifest)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            // The fuzz crates are alike, so their locks are too.
+            for name in &fuzz_packages()[1..] {
+                std::fs::copy(&first, repository.lock(name)).unwrap();
+            }
+            repository
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            let path = self.0.0.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+
+        fn library(&self, name: &str, dependencies: &str) {
+            let text = format!(
+                "[package]\nname = \"{name}\"\nedition = \"2024\"\n[dependencies]\n{dependencies}"
+            );
+            self.write(&format!("{name}/Cargo.toml"), &text);
+        }
+
+        fn fuzz_crate(&self, name: &str, more: &str) {
+            let text = format!(
+                "[package]\nname = \"f\"\nedition = \"2024\"\n[workspace]\n[dependencies]\n\
+                 a = {{ path = \"../../../a\" }}\n{more}"
+            );
+            self.write(&format!("crates/{name}/fuzz/Cargo.toml"), &text);
+            self.write(&format!("crates/{name}/fuzz/src/main.rs"), "fn main() {}\n");
+        }
+
+        fn lock(&self, name: &str) -> PathBuf {
+            self.0.0.join(format!("crates/{name}/fuzz/Cargo.lock"))
+        }
+
+        /// The check, which must leave every lock as it was.
+        fn check(&self) -> Outcome {
+            let locks = || {
+                fuzz_packages()
+                    .iter()
+                    .map(|name| std::fs::read(self.lock(name)).ok())
+                    .collect::<Vec<_>>()
+            };
+            let before = locks();
+            let outcome = fuzz_locks(&self.0.0);
+            assert!(before == locks(), "the check wrote a lock: {outcome}");
+            outcome
+        }
+
+        fn refused(&self, named: &str) {
+            let outcome = self.check();
+            let named = format!("crates/{named}/fuzz/");
+            assert!(
+                matches!(&outcome, Outcome::Fail(why) if why.contains(&named)),
+                "{outcome}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stale_fuzz_lock_fails_and_the_first_crate_is_named() {
+        let repository = Locked::new("stale");
+        let fresh = repository.check();
+        assert!(matches!(fresh, Outcome::Pass(_)), "{fresh}");
+
+        repository.library("a", "b = { path = \"../b\" }\n");
+        repository.refused(fuzz_packages()[0]);
+        // And through the gate, which must ask before it looks for the nightly toolchain.
+        let gate = judge(&repository.0.0, Mode::Local, Gate::Fuzz);
+        let lock = format!("crates/{}/fuzz/Cargo.lock", fuzz_packages()[0]);
+        assert!(
+            matches!(&gate, Outcome::Fail(why) if why.contains(&lock)),
+            "{gate}"
+        );
+    }
+
+    #[test]
+    fn a_missing_fuzz_lock_fails() {
+        let repository = Locked::new("missing");
+        let name = fuzz_packages()[1];
+        std::fs::remove_file(repository.lock(name)).unwrap();
+        repository.refused(name);
+    }
+
+    #[test]
+    fn a_stale_fuzz_lock_of_the_last_crate_is_found() {
+        let repository = Locked::new("last");
+        let name = *fuzz_packages().last().unwrap();
+        repository.fuzz_crate(name, "b = { path = \"../../../b\" }\n");
+        repository.refused(name);
+    }
+
+    #[test]
+    fn a_fuzz_crate_outside_the_list_fails() {
+        let repository = Locked::new("unknown");
+        repository.fuzz_crate("zz", "");
+        repository.refused("zz");
     }
 
     #[test]

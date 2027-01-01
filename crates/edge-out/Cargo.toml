@@ -5,6 +5,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Card T23b4a (SCR-109, decision 1): the fetch of an MTA-STS policy.
+hyper = { version = "1.13.1", default-features = false, features = ["client", "http1"] }
 inkfold-evp = { path = "../inkfold-evp" }
 inkfold-mta = { path = "../inkfold-mta" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }

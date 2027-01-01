@@ -31,6 +31,7 @@ mod conversation;
 mod databases;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T22d4c calls it"))]
 mod devices;
+mod directory;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T20d starts what calls it")
@@ -105,8 +106,12 @@ fn main() -> ExitCode {
     if let Err(line) = protect() {
         return refuse(NAME, line);
     }
-    let link = match installed(Program::VaultCore, |config| Ok(config.link()?.clone())) {
-        Ok(link) => link,
+    let found = installed(Program::VaultCore, |config| {
+        let directory_key = config.vault()?.directory_key;
+        Ok((config.link()?.clone(), *config.install_id(), directory_key))
+    });
+    let (link, install_id, directory_key) = match found {
+        Ok(found) => found,
         Err(error) => return refuse(NAME, Error::line(error)),
     };
     // Step 4, before the log and before any thread. Step 3 does nothing in this process.
@@ -130,6 +135,8 @@ fn main() -> ExitCode {
         health: HEALTH.into(),
         operator_group: OPERATOR_GROUP,
         link,
+        install_id,
+        directory_key,
         clock: since_boot,
         idle_every: IDLE_EVERY,
         look: LOOK,

@@ -200,6 +200,41 @@ fn a_data_whose_staging_ended_is_answered_at_its_end() {
     }
 }
 
+/// R8: a message above the size bound is `552`, also when its staging ended first.
+#[test]
+fn too_large_wins_over_a_failed_staging() {
+    let mut flights = lines(&OPEN);
+    flights.push(flight(1, "DATA\r\n"));
+    let text = "a".repeat(998) + "\r\n";
+    let text = text.repeat(MESSAGE_BYTES / 1_000 + 2);
+    flights.push(body(format!("{text}.\r\n")));
+    flights.push(flight(1, "NOOP\r\n"));
+    let world = session(1, Outcome::Failed, flights);
+    assert_eq!(world.replies()[5..], ["552 5.3.4", "250 2.0.0"]);
+}
+
+/// R9: a message of no byte has its line, by `DATA` and by an empty last chunk.
+#[test]
+fn an_empty_message_has_its_line() {
+    log::install();
+    for (command, data) in [("DATA", Some(".\r\n")), ("BDAT 0 LAST", None)] {
+        let before = log::output().len();
+        let mut flights = lines(&OPEN);
+        flights.push(flight(1, format!("{command}\r\n")));
+        flights.extend(data.map(body));
+        session(usize::MAX, Outcome::Stored, flights);
+        let written = log::output().split_off(before);
+        assert!(
+            written.lines().any(|line| {
+                line.contains("message not stored")
+                    && line.contains("empty")
+                    && line.contains(" ms=")
+            }),
+            "{command}: {written}"
+        );
+    }
+}
+
 /// R8: of chunks, the one in which staging ended and those after it count, and not the ones before. The first message of
 /// each case is refused at its end and takes all of the bound but 200 bytes.
 #[test]
@@ -398,6 +433,10 @@ struct Plan {
     keyd_takes: Duration,
     /// `edge-keyd` does not answer.
     keyd_silent: bool,
+    /// The first read of the staged message waits this long before each frame.
+    slow_read_back: Duration,
+    /// No thread can be started for the sealing.
+    no_thread: bool,
 }
 
 #[derive(Default)]
@@ -409,6 +448,8 @@ struct Had {
     frames: usize,
     commits: usize,
     signed: usize,
+    /// Of the last `Record` of a hand-over.
+    routing: Vec<u8>,
 }
 
 struct Rig {
@@ -573,8 +614,23 @@ impl Rig {
         points: fn(Reason) -> u32,
         test: impl AsyncFnOnce(Delivery<'_>) -> T,
     ) -> T {
+        self.with_from(PEER, accounts, points, test).await
+    }
+
+    async fn with_from<T>(
+        &self,
+        peer: IpAddr,
+        accounts: &[[u8; 16]],
+        points: fn(Reason) -> u32,
+        test: impl AsyncFnOnce(Delivery<'_>) -> T,
+    ) -> T {
         let (spool, keyd) = (self.spool.path(), self.keyd.path());
         let uid = self.keyd.spool(&keyd).uid;
+        let spawn = if lock(&self.plan).no_thread {
+            |_| Err(std::io::Error::other("no thread"))
+        } else {
+            crate::check::Seams::REAL.spawn
+        };
         let edge = Edge {
             sealing: Sealing {
                 spool: self.spool.spool(&spool),
@@ -584,7 +640,7 @@ impl Rig {
                 seal_keys: &self.seal_keys,
                 install_id: INSTALL,
                 keys: &self.store,
-                spawn: crate::check::Seams::REAL.spawn,
+                spawn,
             },
             budgets: &self.budgets,
             slot: &self.slot,
@@ -600,7 +656,7 @@ impl Rig {
             accounts: accounts.iter().map(|id| Some(Account(*id))).collect(),
             ..Envelope::default()
         };
-        let message = Deliver(&edge).begin(envelope, PEER).await;
+        let message = Deliver(&edge).begin(envelope, peer).await;
         test(message).await
     }
 
@@ -716,14 +772,22 @@ async fn staging_serve(
                 if lock(plan).tamper == Some(number) {
                     bytes[0] ^= 1;
                 }
-                let mut out = Vec::new();
+                let slow = lock(plan).slow_read_back;
                 for bytes in bytes.chunks(CHUNK) {
+                    if number == 1 && !slow.is_zero() {
+                        pause();
+                        advance(slow).await;
+                        resume();
+                        // Real time, for the reader to take the frame before and start its next wait.
+                        sleep(Duration::from_millis(20)).await;
+                    }
+                    let mut out = Vec::new();
                     SpoolToStaging::Staged(Back { bytes })
                         .write(&mut out)
                         .unwrap();
-                }
-                if stream.write_all(&out).await.is_err() {
-                    return;
+                    if stream.write_all(&out).await.is_err() {
+                        return;
+                    }
                 }
             }
         }
@@ -748,6 +812,9 @@ async fn hand_over_serve(
                 break;
             };
             let commit = matches!(frame, SessionToSpool::Commit);
+            if let SessionToSpool::Record(record) = &frame {
+                lock(had).routing = record.routing.to_vec();
+            }
             held.drain(..used);
             frames += 1;
             {
@@ -848,6 +915,7 @@ const MARKED: &[u8] = b"Subject: subject-marked\r\n\r\nbody-marked\r\n";
 
 #[tokio::test]
 async fn a_message_that_is_stored_is_stored() {
+    log::install();
     let rig = Rig::new(Plan::default());
     // Several chunks of staging, and a record of more than one piece.
     let message = [MARKED, &b"a".repeat(3 * CHUNK)].concat();
@@ -856,6 +924,100 @@ async fn a_message_that_is_stored_is_stored() {
     rig.all_closed().await;
     let had = lock(&rig.had);
     assert_eq!((had.hand_overs, had.commits, had.signed), (1, 1, 1));
+    let alone = std::env::var_os("NEXTEST").is_some();
+    assert!(!alone || !log::output().contains("message not stored"));
+}
+
+/// A sealing that fails is never a `250`.
+#[tokio::test]
+async fn a_sealing_that_fails_is_never_a_250() {
+    log::install();
+    let rig = Rig::new(Plan {
+        no_thread: true,
+        ..Plan::default()
+    });
+    assert_eq!(rig.deliver(MARKED).await, Outcome::Failed);
+    assert!(log::output().contains("sealing failed"));
+    assert_eq!(lock(&rig.had).commits, 0);
+}
+
+/// R4: the piece at which staging ends says so, every later one too, and `end` is never a `250` after it.
+#[tokio::test]
+async fn staging_that_ends_says_so_at_that_piece() {
+    let rig = Rig::new(Plan {
+        stage_refused: Some(1),
+        ..Plan::default()
+    });
+    rig.with(&[ALICE], no_points, async |mut delivery| {
+        let piece = b"a\r\n".repeat(CHUNK);
+        let mut said = None;
+        for _ in 0..40 {
+            said = delivery.piece(&piece).await;
+            let ended = matches!(delivery.state, State::Ended(_));
+            assert_eq!(said.is_some(), ended, "a piece late");
+            if ended {
+                break;
+            }
+        }
+        assert_eq!(said, Some(Outcome::NoRoom));
+        assert_eq!(delivery.piece(&piece).await, Some(Outcome::NoRoom));
+        let end = delivery.end(checked_as_failed(), Instant::now()).await;
+        assert_eq!(end, Outcome::NoRoom);
+    })
+    .await;
+}
+
+/// R4: the sender's network is charged, and gets all of it back when the future is dropped, in staging and in the
+/// wait for the slot.
+#[tokio::test]
+async fn the_network_of_the_sender_gets_its_part_back() {
+    const NEAR: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 200));
+    const FAR: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+    // Less than the part of a network, 52,441,616 bytes, by less than the probe.
+    const HELD: usize = 50;
+    let probe_message = [MARKED, &b"a\r\n".repeat(70_000)].concat();
+    for step in ["staging", "slot"] {
+        let rig = Rig::new(Plan::default());
+        let probe = async |peer| {
+            rig.with_from(peer, &[ALICE], no_points, async |mut delivery| {
+                for piece in probe_message.chunks(4096) {
+                    if let Some(outcome) = delivery.piece(piece).await {
+                        return outcome;
+                    }
+                }
+                delivery.end(checked_as_failed(), Instant::now()).await
+            })
+            .await
+        };
+        let permit = if step == "slot" {
+            Some(rig.slot.take().await.unwrap())
+        } else {
+            None
+        };
+        Box::pin(rig.with(&[ALICE], no_points, async |mut delivery| {
+            let piece = b"a\r\n".repeat((1 << 20) / 3);
+            for _ in 0..HELD {
+                assert_eq!(delivery.piece(&piece).await, None);
+            }
+            if step == "staging" {
+                assert_eq!(probe(NEAR).await, Outcome::NoRoom);
+                assert_eq!(probe(FAR).await, Outcome::Stored, "another network");
+                return;
+            }
+            let end = delivery.end(checked_as_failed(), Instant::now());
+            let reached = async {
+                sleep(Duration::from_millis(500)).await;
+                assert_eq!(probe(NEAR).await, Outcome::NoRoom);
+            };
+            tokio::select! {
+                outcome = end => panic!("ended with {outcome:?}"),
+                () = reached => {}
+            }
+        }))
+        .await;
+        drop(permit);
+        assert_eq!(probe(NEAR).await, Outcome::Stored, "{step}");
+    }
 }
 
 /// The reason in the log, the stand-ins, the accounts, the points, the message and the outcome.
@@ -1019,6 +1181,12 @@ async fn inv_6_inv_7_each_row_has_its_outcome_and_a_line_and_no_commit() {
         for secret in ["marked", "example.", "a1a1a1a1"] {
             assert!(!written.contains(secret), "{reason} {secret}: {written}");
         }
+        // The time since the end of the data, and no time before it.
+        assert!(
+            line.iter()
+                .all(|line| line.contains(" ms=") != reason.starts_with("staging")),
+            "{reason}: {written}"
+        );
         // A line of a session names the peer's network, as it may. This one names no address.
         assert!(
             line.iter().all(|line| !line.contains("192.0.2")),
@@ -1137,7 +1305,13 @@ async fn the_slot_time_is_counted_from_the_end_of_the_data() {
 /// R7: no `Commit` after 480 seconds from the end of the data.
 #[tokio::test]
 async fn no_commit_after_480_seconds() {
-    for (takes, outcome, commits) in [(470, Outcome::Stored, 1), (480, Outcome::Failed, 0)] {
+    for (past, takes, outcome, commits) in [
+        (0, 470, Outcome::Stored, 1),
+        (0, 480, Outcome::Failed, 0),
+        // The 480 seconds count from the end of the data, not from the hand-over.
+        (100, 370, Outcome::Stored, 1),
+        (100, 380, Outcome::Failed, 0),
+    ] {
         let rig = Rig::new(Plan {
             keyd_takes: Duration::from_secs(takes),
             ..Plan::default()
@@ -1168,10 +1342,48 @@ async fn no_commit_after_480_seconds() {
         };
         let mut delivery = Deliver(&edge).begin(envelope, PEER).await;
         assert_eq!(delivery.piece(MARKED).await, None);
-        let got = delivery.end(checked_as_failed(), Instant::now()).await;
-        assert_eq!(got, outcome, "{takes}");
+        let end = Instant::now() - Duration::from_secs(past);
+        let got = delivery.end(checked_as_failed(), end).await;
+        assert_eq!(got, outcome, "{past} {takes}");
         rig.all_closed().await;
-        assert_eq!(lock(&rig.had).commits, commits, "{takes}");
+        assert_eq!(lock(&rig.had).commits, commits, "{past} {takes}");
+    }
+}
+
+/// R7: a check that is still reading back at 480 seconds is `451`, and nothing is handed over.
+#[tokio::test]
+async fn a_check_past_480_seconds_is_451() {
+    log::install();
+    let rig = Rig::new(Plan {
+        slow_read_back: Duration::from_secs(50),
+        ..Plan::default()
+    });
+    let message = [MARKED, &b"a\r\n".repeat(4 * CHUNK)].concat();
+    assert_eq!(rig.deliver(&message).await, Outcome::Failed);
+    assert!(log::output().contains("check time"), "{}", log::output());
+    assert_eq!(lock(&rig.had).hand_overs, 0);
+}
+
+/// R7: the hour of the record is that of the end of the data. `NOW` is the first second of its hour.
+#[tokio::test]
+async fn the_record_has_the_hour_of_the_end_of_the_data() {
+    for (back, expected) in [(0, 499_584), (10, 499_583)] {
+        let rig = Rig::new(Plan::default());
+        rig.with(&[ALICE], no_points, async |mut delivery| {
+            assert_eq!(delivery.piece(MARKED).await, None);
+            let end = Instant::now() - Duration::from_secs(back);
+            let got = delivery.end(checked_as_failed(), end).await;
+            assert_eq!(got, Outcome::Stored);
+        })
+        .await;
+        let routing = lock(&rig.had).routing.clone();
+        let mut budget = inkfold_wire::Budget {
+            bytes: routing.len(),
+            items: 0,
+            depth: 0,
+        };
+        let read = inkfold_wire::RoutingRecord::read(&routing, &mut budget).unwrap();
+        assert_eq!(read.received_hour, expected, "{back}");
     }
 }
 
@@ -1234,6 +1446,15 @@ async fn a_message_above_the_cap_does_not_wait_for_the_slot() {
     .await;
     assert_eq!(got.ok(), Some(Outcome::NoRoom));
     assert_eq!(lock(&rig.had).read_backs, 0);
+    // Nine addresses of eight accounts are eight copies.
+    let mut addresses = accounts;
+    addresses[8] = accounts[0];
+    let waits = timeout(
+        Duration::from_secs(2),
+        rig.deliver_to(&addresses, no_points, &message),
+    )
+    .await;
+    assert!(waits.is_err(), "addresses were counted");
     // One account fewer passes the cap and waits.
     let waits = timeout(
         Duration::from_secs(2),

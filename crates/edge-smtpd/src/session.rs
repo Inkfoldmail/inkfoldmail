@@ -401,6 +401,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
         };
         // SCR-107, R8: dropped without `end`. Nothing was handed on, so nothing counts as dropped.
         if self.no_byte {
+            info!("message not stored", reason = "empty", ms = 0_u8);
             return Ok(reply::EMPTY_MESSAGE);
         }
         let Some(refused) = refusal(message.end().await) else {

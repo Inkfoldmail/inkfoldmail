@@ -1,6 +1,6 @@
 # SCR-168: The merged test lines that card T12c4e changes
 
-- Status: recorded with card T12c4e; waits for the CTO.
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01.
 - Spec text: none.
 
 ## Why

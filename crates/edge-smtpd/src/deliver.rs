@@ -13,7 +13,7 @@ use inkfold_envelope::{BUCKET_SIZES, smallest_bucket};
 use inkfold_evp::LARGEST_MESSAGE;
 use inkfold_obs::info;
 use inkfold_pgp::smallest_body;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout_at};
 
 use crate::authentication::{Authentication, Store, Stored};
 use crate::check::{CheckSlot, NotAccepted, check};
@@ -158,15 +158,18 @@ impl Delivery<'_> {
         if !fits(accounts(&self.envelope), staged.length()) {
             return Err((Outcome::NoRoom, "sealed size"));
         }
-        let checked = check(
+        let checking = check(
             edge.slot,
             &mut staged,
             &authentication,
             edge.points,
             end_of_data,
-        )
-        .await
-        .map_err(not_accepted)?;
+        );
+        // Nothing is committed before the check ends, so this one future may be dropped.
+        let checked = timeout_at(end_of_data + COMMIT_WITHIN, checking)
+            .await
+            .map_err(|_| (Outcome::Failed, "check time"))?
+            .map_err(not_accepted)?;
         let received = Received {
             envelope: &self.envelope,
             authentication: &authentication,

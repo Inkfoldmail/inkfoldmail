@@ -417,6 +417,8 @@ fn audit_entry(entry: &tenancy::Entry) -> Result<wire::AuditEntry, MethodErrorTy
         "offboardingStarted" => A::OffboardingStarted,
         "inviteMade" => A::InviteMade,
         "inviteWithdrawn" => A::InviteWithdrawn,
+        "domainAdded" => A::DomainAdded,
+        "domainActivated" => A::DomainActivated,
         _ => return Err(MethodErrorType::ServerFail),
     };
     Ok(wire::AuditEntry {
@@ -424,10 +426,13 @@ fn audit_entry(entry: &tenancy::Entry) -> Result<wire::AuditEntry, MethodErrorTy
         at: number(entry.at)?,
         actor: entry.actor.map(|id| wire::AccountId(id.0)),
         action,
-        account: Some(wire::AccountId(entry.account.0)),
+        account: entry.account.map(|id| wire::AccountId(id.0)),
         role: entry.role.map(role),
         quota_bytes: entry.quota.map(|limit| number(limit.get())).transpose()?,
-        domain: None,
+        domain: entry
+            .domain
+            .map(|id| number(id).map(wire::DomainId))
+            .transpose()?,
     })
 }
 

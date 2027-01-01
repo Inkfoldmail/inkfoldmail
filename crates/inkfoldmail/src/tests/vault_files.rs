@@ -273,7 +273,7 @@ fn a_system_database_that_opens_and_is_wrong() {
             .unwrap();
         vault
     };
-    sql("INSERT INTO migration VALUES('system', 5, 5)").fails(SYSTEM, "newer version");
+    sql("INSERT INTO migration VALUES('system', 6, 5)").fails(SYSTEM, "newer version");
     sql("DELETE FROM migration").fails(SYSTEM, "another database; do not delete it");
     sql("INSERT INTO account VALUES('x', 'anna', 'owner', 'active', 1, 1, NULL, 1), (NULL, 'ben', 'member', 'active', 1, 1, NULL, 1)")
         .fails(SYSTEM, "system.db holds 2 damaged ids");

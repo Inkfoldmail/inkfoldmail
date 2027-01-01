@@ -42,7 +42,7 @@ struct Generation {
 
 impl Generation {
     fn end(&self) {
-        let _ = self
+        let _previous = self
             .state
             .current
             .compare_exchange(self.id, 0, SeqCst, SeqCst);

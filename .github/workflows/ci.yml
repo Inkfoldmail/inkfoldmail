@@ -391,7 +391,7 @@ jobs:
           binary=$(binaries --bin vault-core)
           "$binary" sandbox_tests:: 2>&1 | tee sandbox.txt
           grep --quiet '^test result: ok\. 24 passed; 0 failed; 1 ignored;' sandbox.txt
-          "$binary" start::tests::with_keys::clients:: | tee /dev/stderr | grep --quiet '^test result: ok\. 15 passed; 0 failed; 0 ignored;'
+          "$binary" start::tests::with_keys::clients:: | tee /dev/stderr | grep --quiet '^test result: ok\. 16 passed; 0 failed; 0 ignored;'
           test=start::tests::with_keys::measure_250_accounts
           "$binary" --ignored --exact --nocapture "$test" 2>&1 | tee vault-budget.txt
           grep --quiet '^test result: ok\. 1 passed; 0 failed; 0 ignored;' vault-budget.txt

@@ -60,6 +60,10 @@ Accepted by the CTO on 2027-01-01 after independent Astra review. The witness ma
 
 After both vault daemons stop, the witness may use existing typed fixture reads against the generated databases under the original DATA then LOGINS locks. This is a read of a disposable test install by its fixture. The amendment adds no production access or account grants.
 
+## A2. Exact Linux client startup test count
+
+The CTO and independent Astra approved the one-line change to the exact count in the existing vault-core sandbox CI step. Running the `start::tests::with_keys::clients::` selection now requires 16 passed, 0 failed and 0 ignored. The additional test is `a_live_link_does_not_admit_enrolment_with_two_configured_pins`. The selection and the other exact counts are unchanged.
+
 ## Production prerequisite and present status
 
 A production authority decision still needs an accepted snapshot acknowledgement and freshness contract with defined behavior for revocation, restoration and reconciliation. ADR-016 remains proposed, and SCR-087's proposed audit head covers different evidence. The edge's half of enrolment, recovery release conditions and all real-account and real-mail gates remain in force. This proposal authorizes no real account, release behavior or live operation.

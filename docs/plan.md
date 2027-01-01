@@ -305,6 +305,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (proposed, pull request 236) and for the CEO's answer on its sentence for INV-11 |
 | [T32c8](../plan/tasks/T32.md) | version 5 of `system.db`, domains, and the address of every account (SCR-003, part a) | `499-t32c8` | 373 | merged (373, in train 20), with the column `signer` of SCR-122 (accepted 2026-12-31) and its contract commit in the same train |
 | [T32c9](../plan/tasks/T32.md#t32c9-read-the-committed-install-on-restart) | read the committed install for a restart (SCR-003, part a, decision 3) | `594-t32c9` | 430 | open ([status](../plan/status/T32c9.md)); in train 26, train checks pending |
+| [T32c10](../plan/tasks/T32.md#t32c10-check-whether-ordinary-founding-can-proceed) | check whether ordinary founding can proceed before writing setup files | `604-t32c10` | none | released by the CTO on 2027-01-01, stacked on T32c9 (#430); integrate after the parent ([status](../plan/status/T32c10.md)) |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | `411-t32e` | 290 | merged (290) |
 | [T32f](../plan/tasks/T32.md) | the pool closes a connection that the store would refuse | `425-t32f` | 297 | merged (297); released by the CTO on 2026-12-30 ([status](../plan/status/T32f.md)) |

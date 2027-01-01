@@ -95,6 +95,12 @@ struct Body {
     reader: Option<Box<dyn Read + Send>>,
 }
 
+/// Which of the send pass and the woken accounts had the last look.
+enum Turn {
+    Pass,
+    Woken,
+}
+
 /// The one sender. No `Debug`.
 pub struct Sender<Q, S, K> {
     queue: Q,
@@ -122,8 +128,7 @@ pub struct Sender<Q, S, K> {
     /// The send pass, and whether one more is owed.
     pass: VecDeque<AccountId>,
     pass_due: bool,
-    /// The last look at one of the two was the pass's.
-    pass_went_last: bool,
+    went_last: Turn,
     /// The full round, whether one more is owed, and when the last one began.
     round: VecDeque<AccountId>,
     round_due: bool,
@@ -161,7 +166,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             woken: BTreeSet::new(),
             pass: VecDeque::new(),
             pass_due: false,
-            pass_went_last: false,
+            went_last: Turn::Woken,
             round: VecDeque::new(),
             round_due: true,
             round_began: None,
@@ -532,14 +537,14 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             pass_can = !self.pass.is_empty();
         }
         if pass_can
-            && (self.woken.is_empty() || !self.pass_went_last)
+            && (self.woken.is_empty() || matches!(self.went_last, Turn::Woken))
             && let Some(account) = self.pass.pop_front()
         {
-            self.pass_went_last = true;
+            self.went_last = Turn::Pass;
             return self.account(account);
         }
         if let Some(account) = self.woken.pop_first() {
-            self.pass_went_last = false;
+            self.went_last = Turn::Woken;
             return self.account(account);
         }
         if self.round.is_empty() && std::mem::take(&mut self.round_due) {

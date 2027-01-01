@@ -53,7 +53,9 @@ fn inv_4_a_panic_in_one_call_neither_locks_the_account_nor_forgets_a_proof() {
     let call = thread::spawn(move || {
         let _never = broken
             .lock()
-            .judge::<()>(1005, |_, _| panic!("on purpose, under the lock"));
+            .judge::<()>(Some(PHONE), device(), 1005, |_, _| {
+                panic!("on purpose, under the lock")
+            });
     });
     assert!(call.join().is_err());
     assert!(account.0.is_poisoned());
@@ -108,7 +110,7 @@ fn the_vault_holds_one_state_for_each_account_and_no_more_entries_than_allowed()
             for jti in if turn == 0 { 0..3 } else { 3..4 } {
                 let served = proof(WithToken, &format!("{jti}"), 1000, &nonce);
                 let answer = ask(&account, WithToken, &served, 1000);
-                // The second turn finds each account's cache as the first left it: full.
+                // The second turn finds each device's cache as the first left it: full.
                 let expected = if turn == 0 { Ok(1000) } else { Err(CacheFull) };
                 assert_eq!(answer, expected, "{number} {jti}");
             }

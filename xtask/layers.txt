@@ -253,6 +253,8 @@ allow vault-auth inkfold-authsvc inkfold-evp inkfold-tenancy inkfold-obs tokio
 allow vault-auth inkfold-wire zeroize
 # Card T22d3b: the real start, and no core file and no dump (SCR-058, steps 1 and 2).
 allow vault-auth inkfold-config rustix
+# Card T28d (SCR-075, decision 1): the sandbox.
+allow vault-auth landlock seccompiler libc
 # Card T22d3, for its tests. opaque-ke and sha2 are the client's side of a login (ruled as above).
 dev-allow vault-auth opaque-ke sha2
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.

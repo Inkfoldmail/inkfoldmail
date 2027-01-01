@@ -10,6 +10,10 @@ mod guessing;
 mod measured;
 mod process;
 mod questions;
+// Card T28d: the real work, confined. It lies with the other tests of the sandbox, and needs the items of this module.
+#[cfg(target_os = "linux")]
+#[path = "../sandbox_tests/tests.rs"]
+mod sandboxed;
 mod started;
 mod units;
 

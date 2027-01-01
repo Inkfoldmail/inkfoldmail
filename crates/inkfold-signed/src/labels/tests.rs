@@ -1,7 +1,7 @@
 use super::*;
 
 /// Every constant of the registry beside its string, written out a second time.
-const REGISTRY: [(&str, &str); 29] = [
+const REGISTRY: [(&str, &str); 30] = [
     (ENVELOPE, "inkfoldmail/v1/envelope"),
     (SUBMISSION, "inkfoldmail/v1/submission"),
     (EDGE_SEAL, "inkfoldmail/v1/edge-seal"),
@@ -33,6 +33,7 @@ const REGISTRY: [(&str, &str); 29] = [
     (LINK_CODE.0, "inkfoldmail/v1/link/code"),
     (LINK_HANDOVER_SIG.0, "inkfoldmail/v1/sig/link-handover"),
     (LINK_APPROVAL.0, "inkfoldmail/v1/sig/link-approval"),
+    (SUBMISSION_SIG.0, "inkfoldmail/v1/sig/submission"),
     (SUBMISSION_KEY_SIG.0, "inkfoldmail/v1/sig/submission-key"),
 ];
 
@@ -43,7 +44,7 @@ impl Label {
 }
 
 /// Every pair in which the first label is the start of the second.
-const STARTS_OF_ANOTHER: [(&str, &str); 4] = [
+const STARTS_OF_ANOTHER: [(&str, &str); 5] = [
     ("inkfoldmail/v1/ark-key", "inkfoldmail/v1/ark-key/openpgp"),
     ("inkfoldmail/v1/ark-key", "inkfoldmail/v1/ark-key/mek"),
     (
@@ -51,6 +52,10 @@ const STARTS_OF_ANOTHER: [(&str, &str); 4] = [
         "inkfoldmail/v1/ark-key/thread-hmac",
     ),
     ("inkfoldmail/v1/ark-key", "inkfoldmail/v1/ark-key/aik"),
+    (
+        "inkfoldmail/v1/sig/submission",
+        "inkfoldmail/v1/sig/submission-key",
+    ),
 ];
 
 /// The five labels that SCR-007, Change 6, withdraws, and the one of the device wrap, which is not accepted.

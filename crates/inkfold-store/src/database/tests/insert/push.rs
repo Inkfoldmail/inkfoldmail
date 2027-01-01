@@ -457,7 +457,7 @@ fn push_change_checks_standing_before_the_transaction() {
             assert_eq!(found, Err(StoreError::NoSuchDevice));
             assert_eq!(everything_of(data), file);
             assert_eq!(history(data), history_before);
-            assert!(take(&seen).is_empty());
+            assert_eq!(take(&seen), []);
         }
     });
 }

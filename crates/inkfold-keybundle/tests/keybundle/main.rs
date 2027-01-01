@@ -17,6 +17,8 @@ mod held;
 #[cfg(test)]
 mod layout;
 #[cfg(test)]
+mod pair;
+#[cfg(test)]
 mod properties;
 #[cfg(test)]
 mod signature;

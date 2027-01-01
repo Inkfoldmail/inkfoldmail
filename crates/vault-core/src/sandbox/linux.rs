@@ -335,7 +335,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;
 
 /// [`CALLS`], and [`UNKNOWN`], which the filter before has answered. `None` if the table is wrong.
-fn calls() -> Option<Rules> {
+pub(crate) fn calls() -> Option<Rules> {
     let rules = CALLS.iter().map(|(call, ways)| {
         let ways: Option<Vec<_>> = ways.iter().map(|way| rule(way)).collect();
         Some((*call, ways?))

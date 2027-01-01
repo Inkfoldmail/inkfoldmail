@@ -159,9 +159,11 @@ pub fn step(name: &str) {
     }
     #[cfg(feature = "test-install")]
     if is(SWAP) {
-        let mark = PathBuf::from(env::var_os(CHILD).unwrap()).join("data/closing");
-        fs::remove_file(&mark).unwrap();
-        fs::create_dir_all(mark.join("held")).unwrap();
+        let held = PathBuf::from(env::var_os(CHILD).unwrap()).join("data/closing/held");
+        eprintln!("at swap");
+        while !held.is_dir() {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
     if is(AT) {
         // Only here: from step 4 on the child is confined, and cannot read the folder that lists its threads.
@@ -264,7 +266,8 @@ fn spoiled(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
 const BUSY: &str = "T20D_BUSY";
 
 #[cfg(feature = "test-install")]
-/// Set to a step, to have the mark `closing` be a folder with a file in it from there on.
+/// Set to a step, at which the program waits until the test has made the mark `closing` a folder with a folder in it.
+/// The test makes it: from step 4 on the view lets no folder be made there.
 const SWAP: &str = "T20D_SWAP";
 
 #[cfg(feature = "test-install")]
@@ -436,7 +439,13 @@ impl Home {
         let (_, module) = module_path!().split_once("::").unwrap();
         let test = format!("{module}::the_start_that_a_test_runs");
         let log = self.path("log");
-        let mut child = Command::new("sh")
+        let mut shell = Command::new("sh");
+        // Either one in the environment of the whole run would leave every child free. A test that wants one names it.
+        #[cfg(target_os = "linux")]
+        shell
+            .env_remove(UNCONFINED)
+            .env_remove(crate::sandbox_tests::TRACE);
+        let mut child = shell
             .args(["-c", &format!("ulimit -n {limit} && exec \"$0\" \"$@\"")])
             .arg(env::current_exe().unwrap())
             .args([&test, "--exact", "--nocapture"])
@@ -1299,6 +1308,10 @@ mod with_keys {
             plant_device(&home);
             fs::write(home.path("data/closing"), "").unwrap();
             let mut started = start(&home, &[(SWAP, at)]);
+            until(at, || started.log().contains("at swap\n"));
+            let mark = home.path("data/closing");
+            fs::remove_file(&mark).unwrap();
+            fs::create_dir_all(mark.join("held")).unwrap();
             // The log has no line for serving, so health is asked while the process lives.
             until("the end", || {
                 let health = home.health("GET /healthz").unwrap_or_default();

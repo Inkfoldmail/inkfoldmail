@@ -741,7 +741,9 @@ fn inv_7_no_failure_names_the_account_the_device_or_a_path() {
         let (name, _, _) = METHODS
             .iter()
             .find(|(_, method, _)| !built(*method))
-            .unwrap();
+            .expect(
+                "every method now has a handler: this test needs another way to ask an unbuilt one",
+            );
         let reply = unbuilt.ask(104, "1.m", &[mine(name, 104)]).await;
         answers.push((reply, "unknownMethod"));
         for (reply, kind) in &answers {

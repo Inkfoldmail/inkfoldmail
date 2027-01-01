@@ -37,6 +37,7 @@ Nothing else is allowed by this request. No test is removed, renamed, moved or s
 | the other tests of `start/tests.rs` | The input is the link's key | The input is the link's key and the seed, and the setup has the install id and the public half of the Directory key |
 | `an_input_that_cannot_be_read_to_its_end_gives_no_key` | `unlock` takes the input and the link | It also takes a directory key of zeroes. The expected refusal is unchanged |
 | the tests of `tests/main.rs` | Two configurations with `[link]` alone, signed by a disposable owner key; one item on standard input | The configurations have `[vault]` too, so they are signed anew by another disposable owner key, whose seed is published in the file; two items. No assert changed |
+| `a_program_without_the_feature_refuses_at_step_6` of `tests/main.rs`, joined with pull request 370 | Its two starts, the one that refuses at `/data/auth` and the one after it, have the link's key on standard input | Both have the link's key and the seed, as every start of that file. This build reads neither, and `/data/auth` is refused at step 4, before the input. No assert changed |
 
 ## Open questions
 

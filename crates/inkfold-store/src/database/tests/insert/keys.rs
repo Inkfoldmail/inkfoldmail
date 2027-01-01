@@ -1082,7 +1082,7 @@ fn device_names_roll_back_when_a_later_entry_or_answer_fails() {
         let seen = hook(&mut store, |_, _| Ok(()));
         let result = store.rename_devices(ALICE, &invalid, |_| Some(()));
         assert_eq!(result, Err(StoreError::NameLength));
-        assert!(take(&seen).is_empty());
+        assert_eq!(take(&seen), [] as [Step; 0]);
 
         let patches = [
             (FIRST.device.id, Edit::Set(&b"first"[..])),

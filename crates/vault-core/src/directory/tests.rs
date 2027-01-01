@@ -714,6 +714,87 @@ fn inv_7_no_address_key_or_hmac_is_in_a_line_10() {
     }
 }
 
+/// One link, driven by hand, with a clock of the test for the 24 hours.
+#[test]
+fn the_same_content_goes_out_again_at_24_hours_to_the_nanosecond() {
+    use std::sync::atomic::AtomicU64;
+    runtime().block_on(async {
+        let vault = Vault::new();
+        let nanos = Arc::new(AtomicU64::new(0));
+        let mut issuing = vault.issuing(&vault.folder.join("routes-unconfirmed"));
+        let clock = Arc::clone(&nanos);
+        Arc::get_mut(&mut issuing).unwrap().clock =
+            Box::new(move || Duration::from_nanos(clock.load(SeqCst)));
+        let link = Directories(issuing).start(0);
+        link.ready().await;
+        link.written();
+        let day = u64::try_from(DAY.as_nanos()).unwrap();
+        nanos.store(day - 1, SeqCst);
+        let look = Duration::from_secs(25);
+        assert!(
+            timeout(look, link.ready()).await.is_err(),
+            "before the day is over"
+        );
+        nanos.store(day, SeqCst);
+        assert!(timeout(look, link.ready()).await.is_ok(), "at 24 hours");
+    });
+}
+
+#[test]
+fn a_raise_that_takes_nothing_gives_nothing_and_is_tried_after_a_second() {
+    let vault = Vault::new();
+    // The row is left as it is, without an error: what a second link that raised first looks like.
+    vault.sql("CREATE TRIGGER skipped BEFORE UPDATE ON directory BEGIN SELECT RAISE(IGNORE); END");
+    assert_eq!(vault.not_issued(), (Duration::from_secs(1), None));
+    assert_eq!(vault.last_version(), 0);
+}
+
+#[test]
+fn an_address_that_goes_to_another_account_is_a_change() {
+    let vault = Vault::new();
+    let issuing = vault.issuing(&vault.folder.join("routes-unconfirmed"));
+    let Step::Issued(first) = issuing.step(None) else {
+        panic!("nothing issued");
+    };
+    vault.off.store(100, SeqCst);
+    vault.sql("UPDATE address SET account_uuid = x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', kind = 'alias' WHERE account_uuid = x'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'");
+    let Step::Issued(second) = issuing.step(Some(first.hash)) else {
+        panic!("the move is not issued");
+    };
+    assert_eq!(
+        Checked2::of(&second.signed, vault.wall()).find("bob"),
+        Some(ALICE)
+    );
+}
+
+#[test]
+fn a_directory_is_good_for_16_days_and_no_longer() {
+    let vault = Vault::new();
+    let sent = vault.issued();
+    let find = |after: u64| {
+        let now = Duration::from_secs(sent.version + after);
+        matches!(
+            sent.current.find(b"alice", DOMAIN.as_bytes(), now),
+            Answer::Account(_)
+        )
+    };
+    assert!(find(VALID_SECONDS - 1));
+    assert!(!find(VALID_SECONDS));
+}
+
+/// Test 10's half on `Debug`: does not compile when one of these has it, as both impls would then apply.
+trait NoDebug<A> {
+    fn it() {}
+}
+impl<T: ?Sized> NoDebug<()> for T {}
+impl<T: ?Sized + std::fmt::Debug> NoDebug<u8> for T {}
+const _: fn() = || {
+    let _ = <Made as NoDebug<_>>::it;
+    let _ = <Issuing as NoDebug<_>>::it;
+    let _ = <Issue as NoDebug<_>>::it;
+    let _ = <Directories as NoDebug<_>>::it;
+};
+
 // ---- The key (test 9): step 6 with the second item.
 
 #[cfg(feature = "test-install")]

@@ -390,6 +390,15 @@ pub trait Work: Send + Sync + 'static {
     }
 
     #[cfg(test)]
+    fn transfer_first_access(
+        &self,
+        _: Route,
+        _: Self::Accepted,
+        _: super::api::completion::Ticket<Self::Accepted>,
+    ) {
+    }
+
+    #[cfg(test)]
     fn run_with_completion(
         &self,
         route: Route,
@@ -546,6 +555,24 @@ async fn serve<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>(
 }
 
 impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
+    #[cfg(test)]
+    pub(super) fn transfer_ticket(
+        &self,
+        caller: &C::Accepted,
+    ) -> Option<super::api::completion::Ticket<C::Accepted>> {
+        self.work.completion(caller)
+    }
+
+    #[cfg(test)]
+    pub(super) fn complete_transfer(
+        &self,
+        route: Route,
+        caller: C::Accepted,
+        ticket: super::api::completion::Ticket<C::Accepted>,
+    ) {
+        self.work.transfer_first_access(route, caller, ticket);
+    }
+
     /// The checks in their order, and then the work.
     async fn answer(
         self: &Arc<Self>,

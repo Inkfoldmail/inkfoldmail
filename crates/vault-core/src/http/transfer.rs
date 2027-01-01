@@ -16,7 +16,11 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 
 use super::answer::{Answer, Held, Pieces, Refusal};
+#[cfg(test)]
+use super::api::completion::Ticket;
 use super::body::next;
+#[cfg(test)]
+use super::path::Route;
 use super::serve::{Caller, Checks, Server, Stop, Way, Work};
 use crate::download::download;
 use crate::ports::{self, AccountId, BlobId, Door, Store};
@@ -61,8 +65,13 @@ enum Piece<A> {
     /// The body is whole and the second step has passed. Only [`Checks`] makes an `A`, so nobody can say this before.
     End {
         _accepted: A,
+        #[cfg(test)]
+        ticket: Option<Ticket<A>>,
     },
 }
+
+#[cfg(test)]
+type OnUploadEnd<A> = Box<dyn FnOnce(A, Ticket<A>) + Send>;
 
 /// The body as the store reads it. It gives 0 only after [`Piece::End`]. If the other side goes before that, it fails.
 struct Arriving<A> {
@@ -71,6 +80,8 @@ struct Arriving<A> {
     pieces: mpsc::Receiver<Piece<A>>,
     here: Bytes,
     ended: bool,
+    #[cfg(test)]
+    on_end: Option<OnUploadEnd<A>>,
 }
 
 impl<A> Read for Arriving<A> {
@@ -79,7 +90,18 @@ impl<A> Read for Arriving<A> {
         while self.here.is_empty() && !self.ended {
             match self.pieces.blocking_recv() {
                 Some(Piece::Bytes(bytes)) => self.here = bytes,
+                #[cfg(not(test))]
                 Some(Piece::End { .. }) => self.ended = true,
+                #[cfg(test)]
+                Some(Piece::End {
+                    _accepted: accepted,
+                    ticket,
+                }) => {
+                    self.ended = true;
+                    if let (Some(on_end), Some(ticket)) = (self.on_end.take(), ticket) {
+                        on_end(accepted, ticket);
+                    }
+                }
                 // Not `Interrupted`: the store would read on.
                 None => return Err(ErrorKind::ConnectionAborted.into()),
             }
@@ -133,11 +155,21 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         let declared = declared.and_then(|bytes| u64::try_from(bytes).ok());
         let begun = Arc::new(Notify::new());
         let (sender, pieces) = mpsc::channel(WAITING);
+        #[cfg(test)]
+        let on_end: OnUploadEnd<C::Accepted> = {
+            let server = Arc::clone(self);
+            let account = caller.account.clone();
+            Box::new(move |accepted, ticket| {
+                server.complete_transfer(Route::Upload { account }, accepted, ticket);
+            })
+        };
         let mut arriving = Arriving {
             begun: Arc::clone(&begun),
             pieces,
             here: Bytes::new(),
             ended: false,
+            #[cfg(test)]
+            on_end: Some(on_end),
         };
         let server = Arc::clone(self);
         // Dropped with the client: what has not begun then never does, and what has begun reads a broken body.
@@ -165,6 +197,8 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
             way.closes = false;
             let accepted = self.second_step(caller, hash, way).await?;
             let end = Piece::End {
+                #[cfg(test)]
+                ticket: self.transfer_ticket(&accepted),
                 _accepted: accepted,
             };
             drop(sender.send(end).await);
@@ -223,21 +257,34 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
     /// they bound the bytes that wait and not only the threads.
     pub(super) async fn download(
         self: &Arc<Self>,
-        _accepted: C::Accepted,
+        #[cfg(test)] accepted: C::Accepted,
+        #[cfg(not(test))] _accepted: C::Accepted,
         account: &str,
         blob: &str,
         places: impl Send + Sync + 'static,
     ) -> Result<Answer, Stop> {
         let account = own(account)?;
         let blob = BlobId::from_text(blob, &mut of_text(32)).map_err(|_| Refusal::UnknownPath)?;
+        #[cfg(test)]
+        let first_access = self.transfer_ticket(&accepted).map(|ticket| {
+            let route = Route::Download {
+                account: account.to_text(),
+                blob: blob.to_text(),
+            };
+            (route, accepted, ticket)
+        });
         let (opened, length) = oneshot::channel();
         let (sender, pieces) = mpsc::channel(WAITING);
         let (server, runtime) = (Arc::clone(self), Handle::current());
         let mut reading = JoinSet::new();
         reading.spawn_blocking(move || {
             let mut places = Some(Arc::new(places));
-            let (mut left, mut bytes) = match download(&Own(account), &server.store, account, blob)
-            {
+            let blob = download(&Own(account), &server.store, account, blob);
+            #[cfg(test)]
+            if let Some((route, accepted, ticket)) = first_access {
+                server.complete_transfer(route, accepted, ticket);
+            }
+            let (mut left, mut bytes) = match blob {
                 Ok(blob) => blob,
                 Err(refusal) => {
                     drop(places);

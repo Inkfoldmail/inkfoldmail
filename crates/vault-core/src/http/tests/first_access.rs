@@ -78,15 +78,15 @@ struct FirstAccessReservations {
 }
 
 impl FirstAccessReservations {
-    fn welcome(&self, observer: &Observer<Checked>) {
+    fn welcome<C: Member>(&self, observer: &Observer<C>) {
         self.change_link(observer, true);
     }
 
-    fn broken(&self, observer: &Observer<Checked>) {
+    fn broken<C: Member>(&self, observer: &Observer<C>) {
         self.change_link(observer, false);
     }
 
-    fn change_link(&self, observer: &Observer<Checked>, up: bool) {
+    fn change_link<C: Member>(&self, observer: &Observer<C>, up: bool) {
         let _transition = self.transition.lock().unwrap();
         let entries = {
             let mut link = self.link.lock().unwrap();
@@ -713,4 +713,396 @@ fn k2_an_existing_confirmed_offer_suppresses_the_first_access_read() {
     let (caller, bytes) = observer.observe(MEMBER).unwrap();
     assert_eq!(caller.account(), MEMBER);
     assert_eq!(bytes, bundle(2));
+}
+
+fn first_access_or_commit<C: Member>(
+    owner: &FirstAccessReservations,
+    observer: &Observer<C>,
+    caller: C,
+    ticket: Ticket<C>,
+    committed: Option<Candidate>,
+    fallback: impl FnOnce(&C) -> Result<Option<Vec<u8>>, ()>,
+) -> bool {
+    if let Some(bundle) = committed {
+        let request = ticket.generation();
+        ticket.complete(caller, Some(bundle));
+        observer.with_offered(request, || ()).is_some()
+    } else {
+        matches!(
+            first_access(owner, observer, &Route::Api, caller, Some(ticket), fallback),
+            ReadOutcome::Offered(_)
+        )
+    }
+}
+
+struct TestStore {
+    path: std::path::PathBuf,
+    store: std::sync::Arc<inkfold_store::AccountStore>,
+}
+
+impl TestStore {
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "inkfold-first-access-transfer-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        std::fs::create_dir(&path).unwrap();
+        let store = crate::callers::tests::fixture::plain_store(&path.canonicalize().unwrap());
+        Self { path, store }
+    }
+
+    fn account(&self) -> inkfold_store::AccountHandle {
+        use inkfold_store::{AccountUuid, AuthContext, MessageStore};
+        let account = AccountUuid(MEMBER.0);
+        self.store
+            .account(account, &AuthContext::made_by_vault_core(account))
+            .unwrap()
+    }
+}
+
+impl Drop for TestStore {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.path).unwrap();
+    }
+}
+
+#[test]
+fn k2_confirmed_key_set_uses_the_single_ticket_without_a_fallback_read() {
+    use std::sync::Arc;
+
+    use inkfold_jmap::{Caller, DeviceStanding, Role, serve};
+    use inkfold_store::Role as MailboxRole;
+
+    use crate::account_locks::AccountLocks;
+    use crate::http::api::Methods;
+    use crate::methods::{NotKnown, Standing, StoreMethods};
+
+    struct OwnStanding;
+    impl Standing for OwnStanding {
+        fn stands(&self, _: inkfold_wire::DeviceId, account: AccountId) -> Result<bool, NotKnown> {
+            assert_eq!(account, MEMBER);
+            Ok(true)
+        }
+    }
+
+    let fixture = TestStore::new();
+    let handle = fixture.account();
+    handle.add_mailbox(MailboxRole::Inbox, b"inbox").unwrap();
+    handle.add_mailbox(MailboxRole::Junk, b"junk").unwrap();
+    let observer = observer();
+    let worker_observer = Arc::clone(&observer);
+    super::on_loopback(async {
+        let store = Arc::clone(&fixture.store);
+        tokio::task::spawn_blocking(move || {
+            let owner = FirstAccessReservations::default();
+            owner.welcome(&worker_observer);
+            let caller = checked(MEMBER);
+            let ticket = worker_observer.start(&caller).unwrap();
+            let methods = StoreMethods::new(store, Arc::new(OwnStanding), &[])
+                .with_key_set_for_test(Arc::new(AccountLocks::default()));
+            let mut handlers = methods.of(&caller);
+            let account = MEMBER.to_text();
+            let bytes = inkfold_wire::Bytes(bundle(3)).to_text();
+            let body = format!(
+                r#"{{"using":["urn:ietf:params:jmap:core","urn:x-inkfoldmail:crypto"],"methodCalls":[["Key/set",{{"accountId":"{account}","ifUnchanged":{{"keyBundle":null}},"update":{{"singleton":{{"keyBundle":"{bytes}"}}}}}},"c0"]]}}"#
+            );
+            let answer = serve(
+                Caller { account: &account, role: Role::Member, device: DeviceStanding::Registered },
+                body.as_bytes(),
+                &mut Budget { bytes: 65_536, items: 512, depth: 16 },
+                &["urn:ietf:params:jmap:core", "urn:x-inkfoldmail:crypto"],
+                &mut handlers,
+            )
+            .unwrap()
+            .finish(&inkfold_wire::FixedBytes([0; 32]))
+            .unwrap();
+            assert!(String::from_utf8(answer).unwrap().contains(r#""updated":{"singleton":null}"#));
+            let candidate = StoreMethods::<OwnStanding, Checked>::committed(handlers);
+            assert!(first_access_or_commit(&owner, &worker_observer, caller, ticket, candidate, |_| {
+                panic!("confirmed Key/set attempted a fallback read")
+            }));
+            assert_eq!(worker_observer.pending(), 0);
+            let (original, offered) = worker_observer.observe(MEMBER).unwrap();
+            assert_eq!(original.account(), MEMBER);
+            assert_eq!(offered, bundle(3));
+            assert!(worker_observer.observe(MEMBER).is_none());
+        })
+        .await
+        .unwrap();
+    });
+    assert_eq!(handle.keys().unwrap().key_bundle, Some(bundle(3)));
+}
+
+mod coordinated_transfers {
+    use std::io::{self, Read};
+    use std::net::{Ipv4Addr, SocketAddr};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+    use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+    use super::*;
+    use crate::http::answer::{Answer, Refusal as HttpRefusal};
+    use crate::http::serve::{Ended, Limits, Listener, Settings, Work, listen};
+    use crate::http::tests::fakes::{Accepted, Call, World};
+    use crate::ports::{Opened, Refusal, Store, Stored};
+    use crate::upload_store::UploadStore;
+
+    struct Pipes(UnboundedReceiver<DuplexStream>);
+
+    impl Listener for Pipes {
+        type Stream = DuplexStream;
+
+        async fn accept(&mut self) -> io::Result<(DuplexStream, SocketAddr)> {
+            let stream = self.0.recv().await.ok_or(io::ErrorKind::BrokenPipe)?;
+            Ok((stream, SocketAddr::from((Ipv4Addr::LOCALHOST, 0))))
+        }
+    }
+
+    type Blobs = UploadStore<fn() -> Option<[u8; 16]>>;
+
+    struct StoreWitness {
+        blobs: Arc<Blobs>,
+        finished: UnboundedSender<bool>,
+    }
+
+    impl Store for StoreWitness {
+        fn put(
+            &self,
+            account: AccountId,
+            body: &mut dyn Read,
+            most: u64,
+        ) -> Result<Stored, Refusal> {
+            let result = self.blobs.put(account, body, most);
+            self.finished.send(result.is_ok()).ok();
+            result
+        }
+
+        fn open(&self, account: AccountId, blob: BlobId) -> Result<Opened, Refusal> {
+            self.blobs.open(account, blob)
+        }
+    }
+
+    struct ReadWitness {
+        observer: Arc<Observer<Accepted>>,
+        reservations: FirstAccessReservations,
+        blobs: Arc<Blobs>,
+        read: UnboundedSender<ReadOutcome>,
+    }
+
+    impl Work for ReadWitness {
+        type Accepted = Accepted;
+        type Request = ();
+
+        fn read(&self, _: &Route, _: Vec<u8>) -> Result<(), HttpRefusal> {
+            panic!("the transfer entered ordinary API work")
+        }
+
+        fn run(&self, _: Route, _: Accepted, (): ()) -> Option<Answer> {
+            panic!("the transfer entered ordinary API work")
+        }
+
+        fn completion(&self, caller: &Accepted) -> Option<Ticket<Accepted>> {
+            self.observer.start(caller)
+        }
+
+        fn transfer_first_access(&self, route: Route, caller: Accepted, ticket: Ticket<Accepted>) {
+            let outcome = first_access(
+                &self.reservations,
+                &self.observer,
+                &route,
+                caller,
+                Some(ticket),
+                |caller| self.blobs.read_first_bundle(caller).map_err(|_| ()),
+            );
+            self.read.send(outcome).unwrap();
+        }
+    }
+
+    struct TransferFixture {
+        _store: TestStore,
+        world: Arc<World>,
+        observer: Arc<Observer<Accepted>>,
+        pipes: UnboundedSender<DuplexStream>,
+        reads: UnboundedReceiver<ReadOutcome>,
+        uploads: UnboundedReceiver<bool>,
+    }
+
+    impl TransferFixture {
+        fn new() -> Self {
+            let fixture = TestStore::new();
+            fixture
+                .account()
+                .set_keys(
+                    &inkfold_store::KeysPatch {
+                        key_bundle: Some(&bundle(7)),
+                        ..inkfold_store::KeysPatch::default()
+                    },
+                    |_| Some(()),
+                )
+                .unwrap();
+            let blobs: Arc<Blobs> = Arc::new(UploadStore::new(
+                Arc::clone(&fixture.store),
+                || Some([4; 16]),
+                Duration::from_hours(1),
+            ));
+            let world = Arc::new(World::default());
+            let observer = Arc::new(Observer::new(|| 1, |_| 900));
+            let reservations = FirstAccessReservations::default();
+            reservations.welcome(&observer);
+            let (read, reads) = unbounded_channel();
+            let (finished, uploads) = unbounded_channel();
+            let (pipes, accept) = unbounded_channel();
+            tokio::spawn(listen(
+                Pipes(accept),
+                Settings::new(super::super::base(), Limits::START).unwrap(),
+                Arc::clone(&world),
+                ReadWitness {
+                    observer: Arc::clone(&observer),
+                    reservations,
+                    blobs: Arc::clone(&blobs),
+                    read,
+                },
+                StoreWitness { blobs, finished },
+            ));
+            Self {
+                _store: fixture,
+                world,
+                observer,
+                pipes,
+                reads,
+                uploads,
+            }
+        }
+
+        fn connect(&self) -> DuplexStream {
+            let (client, server) = duplex(8_192);
+            self.pipes.send(server).unwrap();
+            client
+        }
+
+        fn saw_second_proof(&self) -> bool {
+            self.world
+                .calls()
+                .iter()
+                .any(|call| matches!(call, Call::SecondStep(..)))
+        }
+
+        fn assert_offer(&mut self) {
+            assert!(matches!(
+                self.reads.try_recv().unwrap(),
+                ReadOutcome::Offered(_)
+            ));
+            let (caller, bytes) = self.observer.observe(MEMBER).unwrap();
+            assert_eq!(caller.account(), MEMBER);
+            assert_eq!(bytes, bundle(7));
+            assert!(self.reads.try_recv().is_err());
+        }
+
+        fn assert_no_offer(&mut self) {
+            assert!(self.reads.try_recv().is_err());
+            assert!(self.observer.observe(MEMBER).is_none());
+            assert_eq!(self.observer.pending(), 0);
+        }
+    }
+
+    fn upload_head(expect: &str) -> String {
+        format!(
+            "POST /jmap/upload/{} HTTP/1.1\r\nHost: vault.example.org\r\nAuthorization: DPoP token\r\nDPoP: proof\r\nContent-Type: application/octet-stream\r\nContent-Length: 3\r\nConnection: close\r\n{expect}\r\n",
+            MEMBER.to_text()
+        )
+    }
+
+    async fn response(client: &mut DuplexStream) -> String {
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await.unwrap();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn k2_actual_upload_with_second_proof_can_offer() {
+        super::super::on_loopback(async {
+            let mut fixture = TransferFixture::new();
+            let mut client = fixture.connect();
+            client.write_all(upload_head("").as_bytes()).await.unwrap();
+            client.write_all(b"abc").await.unwrap();
+            assert!(response(&mut client).await.starts_with("HTTP/1.1 200"));
+            assert_eq!(fixture.uploads.recv().await, Some(true));
+            assert!(fixture.saw_second_proof());
+            fixture.assert_offer();
+        });
+    }
+
+    #[test]
+    fn k2_actual_upload_with_refused_second_proof_never_offers() {
+        super::super::on_loopback(async {
+            let mut fixture = TransferFixture::new();
+            *fixture.world.ended.lock().unwrap() = Some(Ended::NotValid);
+            let mut client = fixture.connect();
+            client.write_all(upload_head("").as_bytes()).await.unwrap();
+            client.write_all(b"abc").await.unwrap();
+            assert!(response(&mut client).await.starts_with("HTTP/1.1 401"));
+            assert_eq!(fixture.uploads.recv().await, Some(false));
+            assert!(fixture.saw_second_proof());
+            fixture.assert_no_offer();
+        });
+    }
+
+    #[test]
+    fn k2_actual_abandoned_upload_never_reaches_the_second_proof_or_reader() {
+        super::super::on_loopback(async {
+            let mut fixture = TransferFixture::new();
+            let mut client = fixture.connect();
+            client
+                .write_all(upload_head("Expect: 100-continue\r\n").as_bytes())
+                .await
+                .unwrap();
+            let mut hundred = [0; 25];
+            client.read_exact(&mut hundred).await.unwrap();
+            assert_eq!(&hundred, b"HTTP/1.1 100 Continue\r\n\r\n");
+            client.write_all(b"a").await.unwrap();
+            drop(client);
+            assert_eq!(fixture.uploads.recv().await, Some(false));
+            assert!(!fixture.saw_second_proof());
+            fixture.assert_no_offer();
+        });
+    }
+
+    #[test]
+    fn k2_actual_upload_with_malformed_body_never_offers() {
+        super::super::on_loopback(async {
+            let mut fixture = TransferFixture::new();
+            let mut client = fixture.connect();
+            let request =
+                upload_head("").replace("Content-Length: 3", "Transfer-Encoding: chunked");
+            client.write_all(request.as_bytes()).await.unwrap();
+            client.write_all(b"z\r\nabc\r\n").await.unwrap();
+            let reply = response(&mut client).await;
+            assert!(!reply.starts_with("HTTP/1.1 200"));
+            assert_eq!(fixture.uploads.recv().await, Some(false));
+            assert!(!fixture.saw_second_proof());
+            fixture.assert_no_offer();
+        });
+    }
+
+    #[test]
+    fn k2_actual_download_with_missing_own_blob_keeps_404_and_offers() {
+        super::super::on_loopback(async {
+            let mut fixture = TransferFixture::new();
+            let mut client = fixture.connect();
+            let blob = BlobId([0; 16]).to_text();
+            let request = format!(
+                "GET /jmap/download/{}/{blob}/application%2Foctet-stream/blob HTTP/1.1\r\nHost: vault.example.org\r\nAuthorization: DPoP token\r\nDPoP: proof\r\nConnection: close\r\n\r\n",
+                MEMBER.to_text(),
+            );
+            client.write_all(request.as_bytes()).await.unwrap();
+            assert!(response(&mut client).await.starts_with("HTTP/1.1 404"));
+            assert!(fixture.saw_second_proof());
+            fixture.assert_offer();
+        });
+    }
 }

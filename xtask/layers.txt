@@ -122,10 +122,10 @@ names inkfold-tenancy AccountDbPool vault-core
 # SCR-003, part a: the key of the Directory and its rows are for the writer in vault-core alone (card T32c8).
 # edge-spool (card T15k) and edge-smtpd (card T12c3a) each have a type `Routes` of their own; neither may depend on this crate, so they cannot mean this one.
 names inkfold-tenancy Routes vault-core edge-spool edge-smtpd
-# Card T32c8: what `Routes::read` gives, with the key in it. No other crate names these yet. The word `Routing` in
-# inkfold-wire is a variant of its own; that crate may not depend on this one. A list cannot be empty, so the line for
-# `Routed` names the crate that defines it.
-# inkfold-jmap (card T19a2) names the variant `Property::Routing` of inkfold-wire. It cannot make the type of this crate: only `Routes::read` gives one, and the line for `Routes` keeps that to vault-core.
+# Card T32c8: what `Routes::read` gives, with the key in it. The word `Routing` in inkfold-wire is a variant of its
+# own; that crate may not depend on this one. inkfold-jmap names that variant (card T19a2); its product code
+# does not depend on this crate (only its tests do), so it cannot mean this one. A list cannot be empty, so the
+# line for `Routed` names the crate that defines it.
 names inkfold-tenancy Routing inkfold-wire inkfold-jmap
 names inkfold-tenancy Routed inkfold-tenancy
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.

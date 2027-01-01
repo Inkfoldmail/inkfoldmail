@@ -413,6 +413,12 @@ fn read_install(scratch: &Scratch, available: bool) -> Option<Install> {
     db.read_install().unwrap()
 }
 
+fn auth_contents(scratch: &Scratch) -> Zeroizing<Vec<u8>> {
+    let entries = fs::read_dir(scratch.path("vault/auth")).unwrap();
+    assert_eq!(entries.count(), 1, "auth directory gained an entry");
+    Zeroizing::new(fs::read(scratch.path(AUTH)).unwrap())
+}
+
 fn no_display(_: Zeroizing<String>) {
     panic!("a refused foundation handed over an invitation");
 }
@@ -456,7 +462,7 @@ fn one_or_two_domains_found_once_with_a_matching_invitation_under_both_locks() {
         if domains.len() == 2 {
             inputs.login = "owner@second.test";
         }
-        let auth_before = fs::read(scratch.path(AUTH)).unwrap();
+        let auth_before = auth_contents(&scratch);
         let mut deliveries = 0;
         let expires = first_owner(
             &scratch,
@@ -509,7 +515,11 @@ fn one_or_two_domains_found_once_with_a_matching_invitation_under_both_locks() {
         .unwrap();
         assert_eq!(expires, EXPIRES);
         assert_eq!(deliveries, 1);
-        assert_eq!(fs::read(scratch.path(AUTH)).unwrap(), auth_before);
+        assert!(
+            auth_contents(&scratch)
+                .as_slice()
+                .eq(auth_before.as_slice())
+        );
         assert!(plain_file(
             &fs::symlink_metadata(scratch.path(DESCRIPTOR_PATH)).unwrap(),
             scratch.owners().core
@@ -661,7 +671,7 @@ fn interrupted_foundation_resumes_before_and_after_descriptor_publication() {
         Step::Published,
     ] {
         let scratch = fixture();
-        let auth_before = fs::read(scratch.path(AUTH)).unwrap();
+        let auth_before = auth_contents(&scratch);
         let mut inputs = inputs(&identity, &domains);
         assert_eq!(
             first_owner(&scratch, &inputs, stop_at(stop), no_display),
@@ -704,7 +714,11 @@ fn interrupted_foundation_resumes_before_and_after_descriptor_publication() {
             fs::read(scratch.path("vault/data/.install-descriptor-stale")).unwrap(),
             b"mine"
         );
-        assert_eq!(fs::read(scratch.path(AUTH)).unwrap(), auth_before);
+        assert!(
+            auth_contents(&scratch)
+                .as_slice()
+                .eq(auth_before.as_slice())
+        );
     }
 }
 
@@ -803,7 +817,7 @@ fn failed_found_hands_over_no_text_and_keeps_the_install_retryable() {
     let domains = ["example.test".to_owned()];
     let mut inputs = inputs(&identity, &domains);
     let scratch = fixture();
-    let auth_before = fs::read(scratch.path(AUTH)).unwrap();
+    let auth_before = auth_contents(&scratch);
     inputs.login = "owner@other.example";
     assert_eq!(
         first_owner(&scratch, &inputs, |_| Ok(()), no_display),
@@ -820,7 +834,11 @@ fn failed_found_hands_over_no_text_and_keeps_the_install_retryable() {
     );
     assert!(read_install(&scratch, false).unwrap() == install);
     assert_eq!(fs::read(scratch.path(DESCRIPTOR_PATH)).unwrap(), descriptor);
-    assert_eq!(fs::read(scratch.path(AUTH)).unwrap(), auth_before);
+    assert!(
+        auth_contents(&scratch)
+            .as_slice()
+            .eq(auth_before.as_slice())
+    );
 }
 
 #[test]
@@ -829,7 +847,7 @@ fn stop_after_found_never_reissues_text_or_recreates_a_missing_descriptor() {
     let domains = ["example.test".to_owned()];
     let inputs = inputs(&identity, &domains);
     let scratch = fixture();
-    let auth_before = fs::read(scratch.path(AUTH)).unwrap();
+    let auth_before = auth_contents(&scratch);
     assert_eq!(
         first_owner(&scratch, &inputs, stop_at(Step::Founded), no_display),
         Err(Refused::Stopped)
@@ -846,5 +864,9 @@ fn stop_after_found_never_reissues_text_or_recreates_a_missing_descriptor() {
     );
     assert!(!scratch.path(DESCRIPTOR_PATH).exists());
     assert!(read_install(&scratch, false).unwrap() == install);
-    assert_eq!(fs::read(scratch.path(AUTH)).unwrap(), auth_before);
+    assert!(
+        auth_contents(&scratch)
+            .as_slice()
+            .eq(auth_before.as_slice())
+    );
 }

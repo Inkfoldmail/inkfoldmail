@@ -255,6 +255,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms (ruling sheet) | none | none | needed before real mail; needs a request; D4 |
 | [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | `457-t25e` | 324 | merged (324, in train 8) |
 | [T25f](../plan/tasks/T25.md) | the reader of submission keys | `546-t25f` | 397 | merged (397, in train 23); SCR-149 accepted on 2026-12-31; T25c3 (389) is in the same train |
+| [T25g](../plan/tasks/T25.md#t25g-the-kept-submission-keys-only-checked-ones-a-bound-and-the-removal-of-ended-ones) | check, bound and sweep kept submission keys | `583-t25g` | none | released 2027-01-01; built locally; gates T25c4 |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | `500-t26c1` | 366 | merged (366, in train 17); the contract lines of `spec/account.sql` (SCR-077, decision 4) came with 369 (train 15) |

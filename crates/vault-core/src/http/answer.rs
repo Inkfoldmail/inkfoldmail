@@ -8,7 +8,7 @@ use std::time::Duration;
 use hyper::body::{Body, Bytes, Frame, SizeHint};
 use hyper::header::{
     ALLOW, CACHE_CONTROL, CONNECTION, CONTENT_DISPOSITION, CONTENT_TYPE, HeaderName, HeaderValue,
-    WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
+    RETRY_AFTER, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::{Response, StatusCode};
 use tokio::sync::mpsc::Receiver;
@@ -50,6 +50,8 @@ pub enum Refusal {
     /// `maxConcurrentUpload`.
     TooManyUploads,
     OverQuota,
+    /// A password change that must wait so many seconds.
+    Wait(u64),
     Fault,
 }
 
@@ -121,6 +123,10 @@ impl Refusal {
                 StatusCode::FORBIDDEN,
                 r#"{"type":"urn:ietf:params:jmap:error:overQuota","status":403}"#,
             ),
+            Self::Wait(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"type":"urn:ietf:params:jmap:error:rateLimit","status":429}"#,
+            ),
             Self::Fault => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"type":"urn:ietf:params:jmap:error:serverFail","status":500}"#,
@@ -189,7 +195,7 @@ impl Nonce {
 /// `share` is held until the last byte of the answer is sent or given up.
 ///
 /// `closes`: the server will not read the rest of the request, so a refusal ends the connection and says so.
-pub fn respond(
+pub(super) fn respond(
     answer: Answer,
     share: Option<AnswerShare>,
     nonce: Option<Nonce>,
@@ -226,6 +232,9 @@ pub fn respond(
     }
     if let Refusal::WrongMethod(method) = refusal {
         fields.insert(ALLOW, HeaderValue::from_static(method));
+    }
+    if let Refusal::Wait(seconds) = refusal {
+        fields.insert(RETRY_AFTER, HeaderValue::from(seconds));
     }
     if let Some(challenge) = refusal.challenge() {
         fields.insert(WWW_AUTHENTICATE, HeaderValue::from_static(challenge));

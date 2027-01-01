@@ -5,10 +5,14 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use inkfold_authsvc::gate::Purpose;
+use tokio::task::spawn_blocking;
+use zeroize::Zeroizing;
+
 use crate::fakes::{FakeStore, MINE};
 use crate::http::answer::{Answer, Nonce, Refusal};
 use crate::http::path::Route;
-use crate::http::serve::{Caller, Checks, Ended, FirstStep, Work};
+use crate::http::serve::{Caller, Checks, Ended, FirstStep, Looked, Told, Work};
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 
 pub const NONCE: &str = "example-nonce-2";
@@ -162,10 +166,10 @@ impl Checks for Arc<World> {
         self.serving
     }
 
-    async fn token(&self, text: &str) -> Option<String> {
+    async fn token(&self, text: &str) -> Result<Option<String>, Ended> {
         self.record(Call::Token(text.into()));
         self.may_hang(Hangs::Token).await;
-        self.token_lives.then(|| text.into())
+        Ok(self.token_lives.then(|| text.into()))
     }
 
     /// The token `of-` and a name is one of that account.
@@ -175,6 +179,7 @@ impl Checks for Arc<World> {
         proof: &str,
         method: &str,
         url: &str,
+        _: Purpose,
     ) -> FirstStep<String> {
         let account = token.strip_prefix("of-").unwrap_or(ME).to_owned();
         self.record(Call::FirstStep(
@@ -196,32 +201,53 @@ impl Checks for Arc<World> {
                 };
                 FirstStep::Passed(caller, nonce)
             }
-            Step::Revoked => FirstStep::Revoked,
-            Step::WantsNonce => FirstStep::WantsNonce(nonce),
-            Step::NotValid => FirstStep::NotValid,
-            Step::Fault => FirstStep::Fault,
-            Step::Suspended => FirstStep::Suspended(nonce),
-            Step::NotActive => FirstStep::NotActive(nonce),
-            Step::PasswordLoginNeeded => FirstStep::PasswordLoginNeeded(nonce),
+            Step::Revoked => FirstStep::Refused(Ended::Revoked, None),
+            Step::WantsNonce => FirstStep::Refused(Ended::WantsNonce, Some(nonce)),
+            Step::NotValid => FirstStep::Refused(Ended::NotValid, None),
+            Step::Fault => FirstStep::Refused(Ended::Fault, None),
+            Step::Suspended => FirstStep::Refused(Ended::Suspended, Some(nonce)),
+            Step::NotActive => FirstStep::Refused(Ended::NotActive, Some(nonce)),
+            Step::PasswordLoginNeeded => {
+                FirstStep::Refused(Ended::PasswordLoginNeeded, Some(nonce))
+            }
         }
     }
 
-    async fn second_step(
-        &self,
-        caller: Caller<String>,
-        sha256: [u8; 32],
-    ) -> Result<Accepted, Ended> {
+    async fn second_step(&self, caller: Caller<String>, sha256: [u8; 32]) -> Looked<Accepted> {
         let Caller { account, step, .. } = caller;
         self.record(Call::SecondStep(account.clone(), step, sha256));
         self.may_hang(Hangs::SecondStep).await;
-        self.found().map(|()| Accepted(account, false))
+        (self.found().map(|()| Accepted(account, false)), None)
     }
 
-    async fn still_allowed(&self, caller: Accepted) -> Result<Accepted, Ended> {
+    async fn still_allowed(&self, caller: Accepted) -> Looked<Accepted> {
         self.record(Call::StillAllowed(caller.0.clone()));
         self.may_hang(Hangs::StillAllowed).await;
-        self.found().map(|()| Accepted(caller.0, true))
+        (self.found().map(|()| Accepted(caller.0, true)), None)
     }
+
+    // The fake has no work of its own for the three: it reads and runs as the work does, so that a test sees the same.
+    async fn log_out(&self, caller: Accepted) -> Told {
+        read_and_run(self, Route::Logout, caller, Vec::new()).await
+    }
+
+    async fn password_start(&self, caller: Accepted, body: Vec<u8>) -> Told {
+        read_and_run(self, Route::PasswordStart, caller, body).await
+    }
+
+    async fn password_finish(&self, caller: Accepted, body: Zeroizing<Vec<u8>>) -> Told {
+        read_and_run(self, Route::PasswordFinish, caller, body.to_vec()).await
+    }
+}
+
+async fn read_and_run(world: &Arc<World>, route: Route, caller: Accepted, body: Vec<u8>) -> Told {
+    let world = Arc::clone(world);
+    let done = spawn_blocking(move || match world.read(&route, body) {
+        Ok(bytes) => world.run(route, caller, bytes),
+        Err(refusal) => Some(Answer::Refused(refusal)),
+    });
+    let answer = done.await.ok().flatten();
+    (answer.unwrap_or(Answer::Refused(Refusal::Fault)), None)
 }
 
 impl Work for Arc<World> {

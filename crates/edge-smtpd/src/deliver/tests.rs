@@ -1359,8 +1359,10 @@ async fn a_check_past_480_seconds_is_451() {
         ..Plan::default()
     });
     let message = [MARKED, &b"a\r\n".repeat(4 * CHUNK)].concat();
+    let before = log::output().len();
     assert_eq!(rig.deliver(&message).await, Outcome::Failed);
-    assert!(log::output().contains("check time"), "{}", log::output());
+    let written = log::output().split_off(before);
+    assert!(written.contains("check time"), "{written}");
     assert_eq!(lock(&rig.had).hand_overs, 0);
     // What the dropped check leaves behind: no connection and not the slot.
     rig.all_closed().await;
@@ -1378,6 +1380,7 @@ async fn the_check_ends_480_seconds_after_the_end_of_the_data() {
             ..Plan::default()
         });
         let message = [MARKED, &b"a\r\n".repeat(5 * CHUNK / 2)].concat();
+        let before = log::output().len();
         let got = rig
             .with(&[ALICE], no_points, async |mut delivery| {
                 assert_eq!(delivery.piece(&message).await, None);
@@ -1386,8 +1389,12 @@ async fn the_check_ends_480_seconds_after_the_end_of_the_data() {
             })
             .await;
         assert_eq!(got, outcome, "{past}");
-        let timed_out = log::output().contains("check time");
-        assert_eq!(timed_out, outcome == Outcome::Failed, "{past}");
+        let written = log::output().split_off(before);
+        assert_eq!(
+            written.contains("check time"),
+            outcome == Outcome::Failed,
+            "{past}: {written}"
+        );
     }
 }
 

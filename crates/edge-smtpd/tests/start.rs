@@ -695,7 +695,14 @@ mod tests {
         let line = "locked memory: the limit on locked memory (RLIMIT_MEMLOCK) is below what the configured accounts \
                 need; raise it in the unit (LimitMEMLOCK=) or in the container's settings (memlock)";
         refuses(25, "-l 824681", true, line);
-        let without = signed_file(TEST_INSTALL, 25, "", signature_without_accounts(TEST_INSTALL));
+        // The first start took the file and raised the mark: the same version with other content would not be taken.
+        host.set_mark(6);
+        let without = signed_file(
+            TEST_INSTALL,
+            25,
+            "",
+            signature_without_accounts(TEST_INSTALL),
+        );
         host.write("config", &without);
         let line = "the configuration has a wrong value or lacks a table";
         refuses(25, ENOUGH, true, line);
@@ -716,6 +723,48 @@ mod tests {
         }
     }
 
+    /// A release sees the Directory and refuses before listen because it has no production weights.
+    #[test]
+    #[ignore = "needs root, Linux and a release build"]
+    fn a_release_with_a_good_directory_does_not_listen() {
+        use inkfold_signed::directory::{Contents, VALID_SECONDS, write};
+        use inkfold_signed::ed25519::SigningKey;
+
+        assert!(!TEST_INSTALL);
+        let _host = Host::new(HIGH);
+        let routes = VIEW[0];
+        chown(routes, Some(EDGE_SPOOL), Some(EDGE_SMTPD)).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let contents = Contents {
+            version: now,
+            expires_at: now + VALID_SECONDS,
+            domains: &["example.org"],
+            rows: &[],
+            dir_key: &[0x0d; 32],
+            install_id: &install_id(false),
+        };
+        let directory = write(&contents, &SigningKey::from_seed(&[7; 32])).unwrap();
+        let path = format!("{routes}/directory");
+        fs::write(&path, &directory[..]).unwrap();
+        set_mode(&path, 0o644);
+        chown(&path, Some(EDGE_SPOOL), Some(EDGE_SMTPD)).unwrap();
+
+        let seen = start(HIGH, ENOUGH, false);
+        let line = " message=\"no table of weights for a release, not listening\"";
+        assert_eq!(
+            seen.said
+                .lines()
+                .filter(|entry| entry.ends_with(line))
+                .count(),
+            1,
+            "{}",
+            seen.said
+        );
+    }
+
     // ---- Card T12c5b1: the program that listens, in a test install with the real `edge-keyd` and `edge-spool`. Only a
     // build with the marker of a test install listens, so these run in the step that builds that form. Each asserts it.
     mod install_tests {
@@ -734,7 +783,9 @@ mod tests {
         use inkfold_signed::labels::KEYBUNDLE;
         use inkfold_testkit::certificate;
         use inkfold_testkit::install::{Install, in_an_install, pkcs8, signed};
-        use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+        use rustls::client::danger::{
+            HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
+        };
         use rustls::crypto::aws_lc_rs::default_provider;
         use rustls::crypto::verify_tls13_signature;
         use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -813,7 +864,12 @@ mod tests {
             certificate(&spki, ["200101000000Z", "20990101000000Z"])
         }
 
-        fn configuration(install: &Install, version: u64, listen: &str, postmaster: &str) -> Vec<u8> {
+        fn configuration(
+            install: &Install,
+            version: u64,
+            listen: &str,
+            postmaster: &str,
+        ) -> Vec<u8> {
             let keys = &install.keys;
             let public = |key: &[u8; 32]| hex(key);
             let toml = format!(
@@ -827,7 +883,9 @@ mod tests {
                 id = hex(&install.id),
                 seal = public(&SigningKey::from_seed(&SEAL_SEED).public_half()),
                 directory = public(keys.directory.verifying_key().as_bytes()),
-                vault = hex(&link_certificate(keys.vault_link.verifying_key().as_bytes())),
+                vault = hex(&link_certificate(
+                    keys.vault_link.verifying_key().as_bytes()
+                )),
                 edge = hex(&link_certificate(keys.edge_link.verifying_key().as_bytes())),
                 account = hex(&ALICE),
                 aik = hex(&SigningKey::from_seed(&[0xa1; 32]).public_half()),
@@ -841,7 +899,8 @@ mod tests {
             let rows: Vec<_> = locals
                 .iter()
                 .map(|local| Row {
-                    hmac_addr: row_key(&DIR_KEY, &domains, local.as_bytes(), b"example.org").unwrap(),
+                    hmac_addr: row_key(&DIR_KEY, &domains, local.as_bytes(), b"example.org")
+                        .unwrap(),
                     account: ALICE,
                 })
                 .collect();
@@ -903,7 +962,10 @@ mod tests {
         /// The X-Wing public key of appendix C, which the bundle names.
         fn xwing() -> Vec<u8> {
             let text = include_str!("../../../vectors/third-party/hpke/xwing-11-appendix-C.txt");
-            let line = text.lines().find_map(|line| line.strip_prefix("pk: ")).unwrap();
+            let line = text
+                .lines()
+                .find_map(|line| line.strip_prefix("pk: "))
+                .unwrap();
             bytes(line)
         }
 
@@ -937,7 +999,9 @@ mod tests {
 
         /// The install with its files in place, the Directory, Alice's bundle, and a P-256 certificate.
         fn prepare(install: &mut Install, listen: &str, postmaster: &str) -> Port25 {
-            install.place(&configuration(install, 3, listen, postmaster)).unwrap();
+            install
+                .place(&configuration(install, 3, listen, postmaster))
+                .unwrap();
             put_directory(install, install.id, now(), &["anna", "postmaster"]);
             put_bundle(install);
             let port_25 = Port25::new();
@@ -963,7 +1027,11 @@ mod tests {
             let folder = programs();
             install.start(&folder, "edge-keyd", &keys).unwrap();
             install
-                .ready("edge-keyd", || UnixStream::connect(KEYD_SOCKET).is_ok(), LIMIT)
+                .ready(
+                    "edge-keyd",
+                    || UnixStream::connect(KEYD_SOCKET).is_ok(),
+                    LIMIT,
+                )
                 .unwrap();
             start_spool(install);
         }
@@ -971,7 +1039,11 @@ mod tests {
         fn start_spool(install: &mut Install) {
             install.start(&programs(), "edge-spool", &[]).unwrap();
             install
-                .ready("edge-spool", || UnixStream::connect(SPOOL_SOCKET).is_ok(), LIMIT)
+                .ready(
+                    "edge-spool",
+                    || UnixStream::connect(SPOOL_SOCKET).is_ok(),
+                    LIMIT,
+                )
                 .unwrap();
         }
 
@@ -988,7 +1060,10 @@ mod tests {
             let status = install.ended("edge-smtpd", LIMIT).unwrap();
             let log = install.log("edge-smtpd").unwrap().split_off(before);
             assert_eq!(status.code(), Some(1), "{log}");
-            assert!(log.contains(&format!(" message=\"{line}\"")), "{line}: {log}");
+            assert!(
+                log.contains(&format!(" message=\"{line}\"")),
+                "{line}: {log}"
+            );
             drop(std::net::TcpListener::bind(("127.0.0.1", PORT)).unwrap());
         }
 
@@ -1031,7 +1106,13 @@ mod tests {
                  Message-ID: <{MARK}@example.net>\r\n\r\n{MARK}\r\n"
             )
             .into_bytes();
-            text.extend(b"a".repeat(70).into_iter().chain(*b"\r\n").cycle().take(lines * 72));
+            text.extend(
+                b"a".repeat(70)
+                    .into_iter()
+                    .chain(*b"\r\n")
+                    .cycle()
+                    .take(lines * 72),
+            );
             text.extend(b".\r\n");
             text
         }
@@ -1062,7 +1143,9 @@ mod tests {
             let header = usize::from(u16::from_be_bytes([file[4], file[5]]));
             // Magic and length, then version, delivery, account, routing, epoch and four lengths.
             let lens = &file[6 + header - 16..6 + header];
-            let len = |at: usize| u32::from_be_bytes(lens[at * 4..at * 4 + 4].try_into().unwrap()) as usize;
+            let len = |at: usize| {
+                u32::from_be_bytes(lens[at * 4..at * 4 + 4].try_into().unwrap()) as usize
+            };
             let (pkesk, envelope, seipd) = (len(0), len(1), len(2));
             let start = 6 + header;
             let mut text = Vec::new();
@@ -1078,7 +1161,8 @@ mod tests {
         }
 
         fn has(text: &[u8], part: &str) -> bool {
-            text.windows(part.len()).any(|window| window == part.as_bytes())
+            text.windows(part.len())
+                .any(|window| window == part.as_bytes())
         }
 
         /// Test 1.
@@ -1087,7 +1171,12 @@ mod tests {
         fn inv_1_no_directory_another_installs_or_an_expired_one_is_no_listener() {
             programs();
             in_an_install(|install| {
-                install.place(&configuration(install, 3, "127.0.0.1:2525", "anna@example.org"))?;
+                install.place(&configuration(
+                    install,
+                    3,
+                    "127.0.0.1:2525",
+                    "anna@example.org",
+                ))?;
                 let line = "no Directory, not listening";
                 does_not_start(install, line);
                 let mut other = install.id;
@@ -1111,19 +1200,37 @@ mod tests {
             programs();
             in_an_install(|install| {
                 install.plant("a postmaster", b"nobody-t12c5b1")?;
-                install.place(&configuration(install, 3, "127.0.0.1:2525", "anna@example.net"))?;
+                install.place(&configuration(
+                    install,
+                    3,
+                    "127.0.0.1:2525",
+                    "anna@example.net",
+                ))?;
                 put_directory(install, install.id, now(), &["anna"]);
-                does_not_start(install, "edge.postmaster is in no domain of the Directory, not listening");
+                does_not_start(
+                    install,
+                    "edge.postmaster is in no domain of the Directory, not listening",
+                );
 
                 let warned = " message=\"no row for edge.postmaster in the Directory\"";
-                install.place(&configuration(install, 4, "127.0.0.1:2525", "nobody-t12c5b1@example.org"))?;
+                install.place(&configuration(
+                    install,
+                    4,
+                    "127.0.0.1:2525",
+                    "nobody-t12c5b1@example.org",
+                ))?;
                 start_smtpd(install);
                 let log = install.log("edge-smtpd")?;
                 assert!(log.contains(warned), "{log}");
                 install.kill("edge-smtpd")?;
 
                 // With a row, no warning.
-                install.place(&configuration(install, 5, "127.0.0.1:2525", "anna@example.org"))?;
+                install.place(&configuration(
+                    install,
+                    5,
+                    "127.0.0.1:2525",
+                    "anna@example.org",
+                ))?;
                 let before = install.log("edge-smtpd")?.len();
                 start_smtpd(install);
                 let log = install.log("edge-smtpd")?.split_off(before);
@@ -1142,10 +1249,18 @@ mod tests {
             in_an_install(|install| {
                 let port_25 = prepare(install, "127.0.0.1:2525", "anna@example.org");
                 start_daemons(install, &port_25);
+                fs::remove_file(format!("{KEYS}/{}", hex(&ALICE)))?;
                 start_smtpd(install);
+                let reply = deliver("anna@example.org", &message(1))?;
+                assert_eq!(reply, "451 4.7.0\r\n");
+                put_bundle(install);
                 assert!(files(SPOOL_FOLDERS[2]).is_empty());
                 let reply = deliver("anna@example.org", &message(10)).unwrap();
-                assert!(reply.starts_with("250 "), "{reply}\n{}", install.log("edge-smtpd")?);
+                assert!(
+                    reply.starts_with("250 "),
+                    "{reply}\n{}",
+                    install.log("edge-smtpd")?
+                );
                 // The `250` is behind the commit, so the record is there now.
                 let records = files(SPOOL_FOLDERS[2]);
                 let [record] = &*records.into_iter().collect::<Vec<_>>() else {
@@ -1155,14 +1270,22 @@ mod tests {
 
                 let reply = deliver("bob@example.org", &message(1)).unwrap();
                 assert!(reply.starts_with("550 "), "{reply}");
-                put_directory(install, install.id, now() + 1, &["anna", "postmaster", "bob"]);
+                put_directory(
+                    install,
+                    install.id,
+                    now() + 1,
+                    &["anna", "postmaster", "bob"],
+                );
                 let end = Instant::now() + Duration::from_secs(30);
                 loop {
                     let reply = deliver("bob@example.org", &message(1)).unwrap();
                     if reply.starts_with("250 ") {
                         break;
                     }
-                    assert!(Instant::now() < end, "the new Directory is not taken: {reply}");
+                    assert!(
+                        Instant::now() < end,
+                        "the new Directory is not taken: {reply}"
+                    );
                     thread::sleep(Duration::from_millis(500));
                 }
                 Ok(())
@@ -1197,9 +1320,16 @@ mod tests {
                     let reply = reply.recv_timeout(Duration::from_mins(3)).unwrap();
                     let stored = reply.is_ok_and(|reply| reply.starts_with("250 "));
                     for file in files(SPOOL_FOLDERS[0]) {
-                        assert_eq!(fs::metadata(&file)?.len(), 0, "a staged message with a name");
+                        assert_eq!(
+                            fs::metadata(&file)?.len(),
+                            0,
+                            "a staged message with a name"
+                        );
                     }
-                    let new: Vec<_> = files(SPOOL_FOLDERS[2]).difference(&before).cloned().collect();
+                    let new: Vec<_> = files(SPOOL_FOLDERS[2])
+                        .difference(&before)
+                        .cloned()
+                        .collect();
                     assert!(new.len() <= 1);
                     if stored {
                         answered += 1;
@@ -1217,7 +1347,10 @@ mod tests {
                     start_smtpd(install);
                 }
                 println!("{answered} answered 250, {cut} did not, of 15 kills");
-                assert!(answered > 0 && cut > 0, "every kill on one side of the reply");
+                assert!(
+                    answered > 0 && cut > 0,
+                    "every kill on one side of the reply"
+                );
                 Ok(())
             })
             .unwrap();
@@ -1285,7 +1418,9 @@ mod tests {
                 tls,
                 stream.try_clone().unwrap(),
             )));
-            let reply = secure.say(b"EHLO client.example.net\r\n").map_err(|error| error.to_string())?;
+            let reply = secure
+                .say(b"EHLO client.example.net\r\n")
+                .map_err(|error| error.to_string())?;
             assert!(reply.starts_with("250"), "{reply}");
             Ok(())
         }
@@ -1330,7 +1465,10 @@ mod tests {
                     smtp.0.read_to_end(&mut rest)?;
                 }
                 let log = install.log("edge-smtpd")?;
-                let lines: Vec<_> = log.lines().filter(|line| line.contains("handshake")).collect();
+                let lines: Vec<_> = log
+                    .lines()
+                    .filter(|line| line.contains("handshake"))
+                    .collect();
                 let [line] = &*lines else {
                     panic!("not one line: {lines:?}");
                 };

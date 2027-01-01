@@ -6,8 +6,8 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -125,8 +125,9 @@ fn main() -> ExitCode {
         info!(MARKER);
     }
     abi.log();
-    // It returns only when the program has to end, and has written why.
-    serve(started);
+    // It returns only when the program has to end, and has written why. What it gives back is held while the
+    // last lines are written, the port with it.
+    let _held = serve(started);
     // Nobody is left who could be told that the time was over.
     let _in_time = log_written_within(LAST_LINES);
     ExitCode::FAILURE
@@ -205,8 +206,8 @@ fn start() -> Result<Started, &'static str> {
 }
 
 /// The Directory, then the port: nothing listens before there is a good one (B3.2). It returns only when the program
-/// has to end, and has written why.
-fn serve(started: Started) {
+/// has to end, and has written why; a start that never got to the sessions is given back.
+fn serve(started: Started) -> Option<Started> {
     let folder = Folder {
         path: Path::new(ROUTES),
         owner: EDGE_SPOOL,
@@ -221,24 +222,22 @@ fn serve(started: Started) {
     );
     let Ok(routes) = opened else {
         error!("no Directory, not listening");
-        return;
+        return Some(started);
     };
     let Some(points) = points(TEST_MARKER) else {
         error!("no table of weights for a release, not listening");
-        return;
+        return Some(started);
     };
     let mut builder = tokio::runtime::Builder::new_multi_thread();
-    let built = builder
-        .worker_threads(started.threads)
-        .enable_all()
-        .build();
+    let built = builder.worker_threads(started.threads).enable_all().build();
     let Ok(runtime) = built else {
         error!("the system gives no runtime, not listening");
-        return;
+        return Some(started);
     };
     // Never dropped: a handshake thread that outlives it would panic on its timer (card T12c5b1, deliverable 8).
     let runtime: &'static _ = Box::leak(Box::new(runtime));
     runtime.block_on(accept(started, Arc::new(routes), points));
+    None
 }
 
 /// The sessions of the port. It returns only when the program has to end, and has written why.
@@ -266,7 +265,7 @@ async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32
     // Once for the process, so that a session can keep them for as long as it likes.
     let keys: &'static _ = Box::leak(Box::new(Arc::new(keys)));
     // A session gets the keys behind the lookup, never the lookup alone (card T33c).
-    let recipients = match Keyed::new(Arc::clone(&routes), Arc::clone(keys)) {
+    let (recipients, key_thread_ended) = match Keyed::new(Arc::clone(&routes), Arc::clone(keys)) {
         Ok(recipients) => recipients,
         Err(_) => {
             error!("no thread to check the key bundles, not listening");
@@ -312,20 +311,21 @@ async fn accept(started: Started, routes: Arc<Routes>, points: fn(Reason) -> u32
         name: host_name.as_str().to_owned(),
         admission: Admission::new(accounts.into()),
     });
+    let watched = tokio::spawn(routes.watch());
     // As many may wait to be accepted as may be open.
     let Ok(listener) = port.listen(memory::sessions_max(accounts).into()) else {
         error!("the port of edge.smtp_listen cannot listen");
         return;
     };
-    let watched = tokio::spawn(routes.watch());
     let name = host_name.as_str().to_owned();
     let ports = move || {
         let messages = Authenticating::new(Deliver(edge), checker, name.clone(), LIMITS, now);
         (recipients.clone(), messages, Tls::new(Arc::clone(&tls)))
     };
     tokio::select! {
-        // Its line says why it cannot look; it returns only for that.
+        biased;
         _ = watched => error!("the watcher of the directory has ended, not listening"),
+        _ = key_thread_ended => error!("the thread that checks key bundles has ended, not listening"),
         () = async { listen(listener, settings, ports).await } => {}
     }
 }

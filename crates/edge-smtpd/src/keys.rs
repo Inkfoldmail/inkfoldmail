@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -44,7 +44,7 @@ claim_carries_no_mail_data! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum NoKey {
         NoPin, NoBundle, NotSigned, Malformed, OverBudget, WrongAccount, WrongInstall, LowerVersion, Expired,
-        Unreadable, NoClock, TooFarAhead, BadCertificate,
+        Unreadable, NoClock, TooFarAhead, BadCertificate, QueueFull,
     }
 }
 
@@ -137,7 +137,7 @@ impl KeyStore {
         let refused = registry
             .counter(metric!(
                 "inkfoldmail_edge_no_key_total",
-                "Times a pin began to refuse for want of a key, by cause.",
+                "Times a pin began to refuse for want of a key, or the key check queue was full.",
                 ["cause"]
             ))
             .map_err(|_| Refused::Metric)?;
@@ -279,20 +279,29 @@ fn read_file(path: &Path) -> Result<Vec<u8>, NoKey> {
 pub struct Keyed<R> {
     lookup: R,
     asks: SyncSender<([u8; 16], oneshot::Sender<bool>)>,
+    store: Arc<KeyStore>,
 }
 
 impl<R: Recipients> Keyed<R> {
-    /// Starts the thread. After the sandbox, so that the thread is inside it.
+    /// Starts the thread inside the sandbox. The receiver closes when that thread ends.
     ///
     /// # Errors
     /// The line to end with.
-    pub fn new(lookup: R, store: Arc<KeyStore>) -> Result<Self, &'static str> {
+    pub fn new(
+        lookup: R,
+        store: Arc<KeyStore>,
+    ) -> Result<(Self, oneshot::Receiver<()>), &'static str> {
         let (asks, waiting) = sync_channel::<([u8; 16], oneshot::Sender<bool>)>(WAITING);
+        let (alive, ended) = oneshot::channel::<()>();
+        let worker_store = Arc::clone(&store);
         let checks = move || {
+            let _alive = alive;
             for (account, answer) in waiting {
                 // Nobody waits for one that its session has given up.
                 if !answer.is_closed() {
-                    answer.send(store.with_valid(&account, |_| ()).is_ok()).ok();
+                    answer
+                        .send(worker_store.with_valid(&account, |_| ()).is_ok())
+                        .ok();
                 }
             }
         };
@@ -300,7 +309,14 @@ impl<R: Recipients> Keyed<R> {
         thread::Builder::new()
             .spawn(checks)
             .map_err(|_| "no thread to check the key bundles")?;
-        Ok(Self { lookup, asks })
+        Ok((
+            Self {
+                lookup,
+                asks,
+                store,
+            },
+            ended,
+        ))
     }
 }
 
@@ -311,11 +327,13 @@ impl<R: Recipients> Recipients for Keyed<R> {
             return found;
         };
         let (answer, valid) = oneshot::channel();
-        // A full queue and a thread that has ended are "no key" too.
-        if self.asks.try_send((account, answer)).is_ok() && valid.await == Ok(true) {
-            found
-        } else {
-            Recipient::NoKey
+        match self.asks.try_send((account, answer)) {
+            Ok(()) if valid.await == Ok(true) => found,
+            Err(TrySendError::Full(_)) => {
+                self.store.refused.add([&NoKey::QueueFull], 1);
+                Recipient::NoKey
+            }
+            _ => Recipient::NoKey,
         }
     }
 

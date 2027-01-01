@@ -84,7 +84,10 @@ fn inv_1_the_limit_must_hold_what_the_configured_accounts_need() {
     ] {
         assert_eq!(sessions_max(accounts), sessions);
         assert_eq!(judge_figure(accounts, Some(needed)), Ok(()), "{accounts}");
-        assert_eq!(judge_figure(accounts, Some(needed - 1)), Err(Refused::Figure));
+        assert_eq!(
+            judge_figure(accounts, Some(needed - 1)),
+            Err(Refused::Figure)
+        );
         assert_eq!(judge_figure(accounts, NO_LIMIT), Ok(()));
     }
 }

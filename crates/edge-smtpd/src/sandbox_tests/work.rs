@@ -925,7 +925,10 @@ fn a_confined_edge_outlives_a_late_signature() {
         ),
         "{error}"
     );
-    assert!(!runtime().block_on(keyd.ended(1))[0].is_empty(), "not asked");
+    assert!(
+        !runtime().block_on(keyd.ended(1))[0].is_empty(),
+        "not asked"
+    );
     edge.still_runs();
     let mut secure = secured(&mut edge);
     secure.say(QUIT.0, QUIT.1);

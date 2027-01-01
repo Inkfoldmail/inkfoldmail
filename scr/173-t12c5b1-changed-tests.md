@@ -35,3 +35,13 @@ skipped, and each asserts what it asserted.
 - `src/sandbox_tests/work.rs`: the helper `daemon` reads one environment variable that gives small limits to two new
   tests. The merged tests do not set it and run as before.
 - The passed count of the sandbox step in `ci.yml` rises by the two new tests.
+
+## The earlier checks with stronger assertions
+
+| Test | What changes |
+|---|---|
+| `deliver::tests::a_check_past_480_seconds_is_451`, `deliver::tests::the_check_ends_480_seconds_after_the_end_of_the_data` | Check only the process log written during each delivery. This excludes stale output from an earlier serial test and keeps the assertions on the presence and absence of the timeout line. |
+| `keys::tests::inv_6_a_full_queue_is_no_key` | Also checks the `QueueFull` series in the existing counter. |
+| `keys::tests::inv_6_a_thread_that_has_ended_is_no_key` | Also checks that the worker's exit is signalled to the caller. |
+
+The other callers of `Keyed::new` receive the added worker-exit signal and keep their existing assertions.

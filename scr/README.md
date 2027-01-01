@@ -214,6 +214,7 @@ The requests that came with the combined card text of 2026-12-30:
 | [185](185-invite-set-test-install-join.md) | B5.6 staging through SCR-073 | Serve only `Invite/set` under the admin capability on the native private test listener, and record the changed startup tests | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [187](187-device-get-test-install.md) | B5.6 through SCR-061 | Read-only Device/get on the private test install, complete answer size refusal, and a separately staged doctor count | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [188](188-t24d-pin-dsn-texts.md) | none | Pin the original RFC 3464 and RFC 6522 texts and their provenance README for T24d. Three new `contracts.lock` entries | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
+| [194](194-t24d-report-format.md) | B5.4 | T24d B3: delay and bounce format, with a plain-text exception for any terminal report containing an uncertain outcome | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent review |
 | [197](197-t24d-pin-more-dsn-texts.md) | none | Pin the original RFC 2045, 2046, 3461, 6532 and 6533 texts for T24d and refresh the provenance README pin | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

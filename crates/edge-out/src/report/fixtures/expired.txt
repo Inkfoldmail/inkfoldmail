@@ -1,0 +1,35 @@
+Date: Fri, 01 Jan 2027 12:00:00 +0000
+From: <postmaster@edge.example>
+To: <Sender@example.test>
+Message-ID: <dsn.000102030405060708090a0b0c0d0e0f@edge.example>
+Subject: Delivery attempts stopped
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status;
+ boundary="inkfold-dsn-v1"
+
+--inkfold-dsn-v1
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+This server will make no more attempts for the recipients listed below.
+
+  First@example.test
+  The time allowed for delivery expired.
+  Second@example.test
+  The time allowed for delivery expired.
+
+--inkfold-dsn-v1
+Content-Type: message/delivery-status
+Content-Transfer-Encoding: 7bit
+
+Reporting-MTA: dns; edge.example
+
+Final-Recipient: rfc822; First@example.test
+Action: failed
+Status: 4.4.7
+
+Final-Recipient: rfc822; Second@example.test
+Action: failed
+Status: 4.4.7
+
+--inkfold-dsn-v1--

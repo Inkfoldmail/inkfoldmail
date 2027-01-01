@@ -1,0 +1,36 @@
+Date: Fri, 01 Jan 2027 12:00:00 +0000
+From: <postmaster@edge.example>
+To: <Sender@example.test>
+Message-ID: <dsn.000102030405060708090a0b0c0d0e0f@edge.example>
+Subject: Delivery delayed after three days
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status;
+ boundary="inkfold-dsn-v1"
+
+--inkfold-dsn-v1
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+Delivery is still pending for the recipients listed below.
+
+  First@example.test
+  The recipient may have received the message. This server will continue trying.
+  Second@example.test
+  This server will continue trying.
+
+--inkfold-dsn-v1
+Content-Type: message/delivery-status
+Content-Transfer-Encoding: 7bit
+
+Reporting-MTA: dns; edge.example
+
+Final-Recipient: rfc822; First@example.test
+Action: delayed
+Status: 4.0.0
+X-Inkfold-Delivery-Outcome: unknown
+
+Final-Recipient: rfc822; Second@example.test
+Action: delayed
+Status: 4.0.0
+
+--inkfold-dsn-v1--

@@ -893,6 +893,31 @@ fn inv_4_a_revocation_that_failed_forgets_nothing() {
     });
 }
 
+/// Card T22d4e: a good refresh, a login and a refresh refused for another reason leave the used proof used.
+#[test]
+fn inv_4_only_a_reuse_forgets_the_cache_of_a_device() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce().await;
+        let body = refresh_body(REFRESH);
+        let used = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&used).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Unknown;
+        let refused = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&refused).await.said(), "401 invalid_token");
+        let start = vault.signed(SEED, START, &start_body(PHONE), Some(&nonce));
+        assert_eq!(vault.send(&start).await.said(), "200 - nonce");
+        let finish = vault.signed(SEED, FINISH, &finish_body(PHONE), Some(&nonce));
+        assert_eq!(vault.send(&finish).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Live;
+        assert_eq!(vault.send(&used).await.said(), USED);
+        let fresh = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&fresh).await.said(), "200 - nonce");
+    });
+}
+
 /// Test 16.
 #[test]
 fn one_file_calls_revoke_reused() {

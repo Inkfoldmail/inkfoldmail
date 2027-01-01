@@ -82,7 +82,7 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Strangers for Callers<C> {
             // The account's state does not matter here: the gate has looked at the reuse before it.
             Err(refused) if refused.why == gate::Refusal::Reused => {
                 let stored = self.devices.revoke_reused(device, (self.clock)()).await;
-                // No `.await` may stand between the `Ok` and this call.
+                // No `.await` may stand between: the deadline can end the call there, with the revocation stored.
                 if stored.is_ok() {
                     self.gate.forget_device(device);
                 }

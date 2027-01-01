@@ -324,7 +324,8 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | `564-t37e2` | 412 | merged (412, in train 24); built on `560-train-22` (409); nothing on this branch starts a listener (pull request 413, T20d3, starts one) |
 | [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process, reachable only after a join card that comes after T20d3 |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
-| [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
+| [T37g1](../plan/tasks/T37.md#t37g1-durable-recovery-completion-in-systemdb) | durable recovery completion in the existing system transaction | none | none | released for the SCR-192 flag, version 6 migration and own-account completion predicate only |
+| [T37g](../plan/tasks/T37.md#t37g-the-recovery-calls) | the recovery calls | none | none | waits for T37g1 and remaining SCR-192 review. T37e2 and T22b6 are recorded as merged. No real account before T37g merges |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |
 | [T39b](../plan/tasks/T39.md) | `edge-gate` starts | `310-t39b` | 223 | merged (223) ([status](../plan/status/T39b.md)) |

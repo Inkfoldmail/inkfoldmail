@@ -556,7 +556,7 @@ impl<'a> Joining<'a> {
             if self.standing(transaction, device)?.is_some() {
                 return Ok(Err(JoinRefusal::DeviceExists));
             }
-            self.add(transaction, device)?;
+            self.add(transaction, device, false)?;
             step();
             // An unused invite belongs to an invited account without a key. Anything else is damage.
             let account = transaction.execute(
@@ -644,11 +644,27 @@ impl<'a> Joining<'a> {
                 return Ok(Err(JoinRefusal::Forbidden));
             }
             match self.standing(transaction, device)? {
-                None => self.add_if_room(transaction, device, step),
+                None => self.add_if_room(transaction, device, false, step),
                 Some((true, false)) => Ok(Ok(())),
                 Some(_) => Ok(Err(JoinRefusal::DeviceExists)),
             }
         })
+    }
+
+    /// Whether this account's device was inserted by a committed recovery (SCR-192).
+    ///
+    /// The caller pairs this with the latest matching auth record. Revoking the device preserves the marker.
+    ///
+    /// # Errors
+    ///
+    /// A failure of `SQLite`.
+    pub fn recovery_completed(&self, DeviceId(device): DeviceId) -> Result<bool, SystemError> {
+        Ok(lock(&self.db.reader).query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.device_index \
+             WHERE device_id=?1 AND account_uuid=?2 AND recovery_completed=1)",
+            (device, self.account.0),
+            |row| row.get(0),
+        )?)
     }
 
     /// The third write of a recovery (SCR-071, decision 6): the new device, and every id in `revoke`, at most 16,
@@ -696,7 +712,7 @@ impl<'a> Joining<'a> {
                 step();
             }
             match known {
-                None => self.add_if_room(transaction, device, step),
+                None => self.add_if_room(transaction, device, true, step),
                 // The same call again finds every id revoked: both were one transaction.
                 Some((true, false)) if revoked == 0 => Ok(Ok(())),
                 Some(_) => Ok(Err(JoinRefusal::DeviceExists)),
@@ -745,6 +761,7 @@ impl<'a> Joining<'a> {
         &self,
         transaction: &Transaction<'_>,
         device: DeviceId,
+        recovery_completed: bool,
         step: &mut dyn FnMut(),
     ) -> Result<Result<(), JoinRefusal>, SystemError> {
         let there: u32 = transaction.query_row(
@@ -755,7 +772,7 @@ impl<'a> Joining<'a> {
         if there >= DEVICES {
             return Ok(Err(JoinRefusal::TooManyDevices));
         }
-        self.add(transaction, device)?;
+        self.add(transaction, device, recovery_completed)?;
         step();
         Ok(Ok(()))
     }
@@ -764,10 +781,11 @@ impl<'a> Joining<'a> {
         &self,
         transaction: &Transaction<'_>,
         DeviceId(device): DeviceId,
+        recovery_completed: bool,
     ) -> Result<(), SystemError> {
         transaction.execute(
-            "INSERT INTO main.device_index(device_id, account_uuid) VALUES(?1, ?2)",
-            [device, self.account.0],
+            "INSERT INTO main.device_index(device_id, account_uuid, recovery_completed) VALUES(?1, ?2, ?3)",
+            (device, self.account.0, recovery_completed),
         )?;
         Ok(())
     }

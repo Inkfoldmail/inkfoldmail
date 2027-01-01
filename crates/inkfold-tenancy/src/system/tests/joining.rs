@@ -194,7 +194,7 @@ fn a_version_2_file_with_rows_migrates_and_keeps_them() {
         "audit",
         "submission_key",
     ];
-    let dump = |conn: &Connection| -> Vec<Vec<Value>> {
+    let dump = |conn: &Connection, legacy: bool| -> Vec<Vec<Value>> {
         let mut found = Vec::new();
         for table in tables {
             let mut statement = conn
@@ -204,11 +204,17 @@ fn a_version_2_file_with_rows_migrates_and_keeps_them() {
             let rows = statement
                 .query_map([], |row| (0..columns).map(|i| row.get(i)).collect())
                 .unwrap();
-            found.extend(rows.map(Result::unwrap));
+            for row in rows {
+                let mut row: Vec<Value> = row.unwrap();
+                if legacy && table == "device_index" {
+                    row.push(Value::Integer(0));
+                }
+                found.push(row);
+            }
         }
         found
     };
-    let before = dump(&lock(&db.writer));
+    let before = dump(&lock(&db.writer), true);
     assert_eq!(before.len(), 9);
     drop(db);
     assert_eq!(
@@ -219,7 +225,7 @@ fn a_version_2_file_with_rows_migrates_and_keeps_them() {
     let conn = crate::open_database(&dir.file()).unwrap();
     for _ in 0..2 {
         migrate_system(&conn, 6).unwrap();
-        assert_eq!(dump(&conn), before);
+        assert_eq!(dump(&conn, false), before);
     }
     drop(conn);
     let db = SystemDb::open(&dir.file()).unwrap();
@@ -522,7 +528,7 @@ fn an_invite_that_ran_out_makes_room_for_the_next() {
     run(
         &db,
         "UPDATE invite SET used_at=1, used_sha256=zeroblob(32) WHERE hex(pubkey) LIKE '20%'; \
-         INSERT INTO device_index SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '21%'",
+         INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '21%'",
     );
     invited(&db, 0x90, Role::Member);
     let cara = InviteScope::new(&db, CARA, CARAS);
@@ -564,7 +570,7 @@ fn only_an_unused_invite_is_withdrawn() {
     assert_eq!(joined, Ok(Ok(())));
     run(
         &db,
-        "INSERT INTO device_index SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '11%'; \
+        "INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '11%'; \
          UPDATE account SET state='active' WHERE login='login-18@example.org'",
     );
     for (target, why) in [
@@ -844,6 +850,35 @@ fn a_recovery_adds_one_device_and_revokes_the_others() {
     refused(&db, &Ok(Err(exists)), || {
         Joining::new(&db, BEN).further_device(BENS, UNKNOWN)
     });
+}
+
+#[test]
+fn completion_is_account_scoped_and_survives_revocation() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    let bens = Joining::new(&db, BEN);
+    assert_eq!(annas.recovery_completed(NEW), Ok(false));
+    assert_eq!(annas.recovered_device(ANNAS, &[]), Ok(Ok(())));
+    assert_eq!(annas.recovery_completed(ANNAS), Ok(false));
+
+    assert_eq!(annas.recovered_device(NEW, &[UNKNOWN]), Ok(Ok(())));
+    assert_eq!(annas.recovery_completed(NEW), Ok(true));
+    assert_eq!(bens.recovery_completed(NEW), Ok(false));
+    assert_eq!(annas.recovery_completed(UNKNOWN), Ok(false));
+    assert_eq!(revoke(&db, NEW), Revoked::Now);
+    assert!(revoked(&db, NEW) && revoked(&db, UNKNOWN));
+    drop(db);
+
+    let db = SystemDb::open(&dir.file()).unwrap();
+    let annas = Joining::new(&db, ANNA);
+    assert_eq!(annas.recovery_completed(NEW), Ok(true));
+    assert_eq!(annas.recovery_completed(UNKNOWN), Ok(false));
+    assert_eq!(
+        annas.recovered_device(UNKNOWN, &[]),
+        Ok(Err(JoinRefusal::DeviceExists))
+    );
+    assert!(revoked(&db, UNKNOWN));
 }
 
 /// SCR-101, point 4: 0 to 16 ids.
@@ -1355,7 +1390,7 @@ fn the_cost_of_joining() {
         &db,
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<247) \
          INSERT INTO account SELECT randomblob(16),'m'||i,'member','active',1,1,NULL,1 FROM n; \
-         INSERT INTO device_index SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'",
+         INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'",
     );
     time("64 invites, one call each", &mut || {
         for n in 0x10..0x10 + 64 {

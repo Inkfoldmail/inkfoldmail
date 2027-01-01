@@ -5,9 +5,9 @@
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - **This is part d of SCR-004, kept in a file of its own**, because parts a and b were being changed in other pull requests when it was written. It answers rows 19 and 20 of the appendix of SCR-004, O-23, and "What this needs from other requests", points 1 and 2, of SCR-005
-- Spec sections changed, if accepted: B2.3 (two rows), B2.4, B3.4 and SCR-051 Part 3 (two pairs of frames), B3.1 (`edge-out`, `edge-spool`), B5.3 (one EVP frame), B5.4 (the submission), B6.12 (two labels), B10.1 (locked memory). The text is under "Text the spec gains"
+- Spec sections changed, if accepted: B2.3 (two rows), B2.4, B3.4 and SCR-051 Part 3 (two pairs of frames), B3.1 (`edge-out`, `edge-spool`), B5.3 (one EVP frame), B5.4 (the submission), B6.2 (one statement label), B10.1 (locked memory). The text is under "Text the spec gains"
 - Protected parts touched: **INV-2** and **INV-11** (the readings with scoped answers recorded under [For the CEO](#for-the-ceo)), and in B0.9 the outbound path of B5.4. The outbound TLS table is not touched
-- Accepted requests touched: SCR-005, 051, 057, 058, 059, 074, 075, 084 and 098, and SCR-004 part b ("Effects elsewhere"). SCR-005 carries a cross-reference to the proposal. Its accepted wording stands
+- Accepted requests touched: SCR-005, 007 (Change 2, proposed scoped lookup exception), 051, 057, 058, 059, 074, 075, 084 and 098, and SCR-004 part b ("Effects elsewhere"). SCR-005 carries a cross-reference to the proposal. Its accepted wording stands
 - Human review needed: the sealed form is a new use of two named ciphers, so it joins the review of B6.9, owed before real mail
 - Sources, accepted: SCR-004 parts a and b, SCR-005, 007, 036, 049, 051, 057, 058, 059, 061, 069, 071, 074, 075, 082, 084, 089, 097, 098; `spec/SPEC.md`
 - Sources: SCR-107 (accepted for test installs only), its R1. Sources not accepted: card T06b (on `main`, not built); RFC 9580 as pinned in pull request 257 (merged); ADR-006 and ADR-018 (proposed); `spec/crypto.md` (a draft)
@@ -135,7 +135,7 @@ In the form of SCR-051 (a 4-byte length that counts the type byte, then postcard
 
 - *Life, from ADR-006 (proposed):* a new key every 7 days; each is destroyed 1,814,400 seconds (21 days) after `not_before`, which is `key_ends`; at most four are kept. The key is made by `inkfold-crypto` in `edge-keyd`.
 - *The client* seals only to the newest record, and only if the signature holds under the pinned seal key, `install_id` is its own, and its clock lies between `not_before` − 300 s and `not_after` (300 is *judgment*). **How a client learns the seal key is O-24, which is open. It blocks a real client, not the edge.**
-- *The vault* can check the record's form and compute the key id with `inkfold-signed`. It does not need to trust it: a client that is shown a false record refuses it.
+- *The vault* uses the T25f reader and SCR-149 verification order, including the configured seal key, epoch and install checks. It acts on the record only after verification.
 - *Test installs:* one key comes on standard input with the others (SCR-074, part 2): the 32-byte private key and `not_before` as 8 bytes. Ed25519 gives the same signature again, so the record has the same bytes after a restart. Whoever starts the daemon gives a new key before the 8 days end. Keys that turn over by themselves need the key file (T13d).
 
 ### 6. What the device signs
@@ -148,14 +148,20 @@ Label `inkfoldmail/v1/sig/submission`, the form of SCR-007, then 64 bytes of Ed2
 | 2 | `device_id` | 16 |
 | 3 | `submission_id` | 16, made by the client (SCR-061) |
 | 4 | `key_id` | 32 |
-| 5 | `hold_until` | u64, Unix seconds, 0 = none |
+| 5 | `hold_until` | u64, big-endian, absolute Unix seconds. Zero means no hold |
 | 6 | `envelope_from` | text, 1 to 254 bytes for a valid statement. Decision 7 specifies the diagnostic for a structurally readable empty field |
-| 7 | `recipients` | list of 1 to 100, each 1 to 254 bytes, no two equal, blind copies included |
+| 7 | `recipients` | list of 1 to 100 UTF-8 SMTP envelope address strings, each 1 to 254 bytes and encoded as `LP(text)`. Blind copies are included |
 | 8 | `message_hash` | SHA-256 of the message |
 | 9 | `needs_smtputf8` | boolean |
 | 10 | `install_id` | 16 |
 
-Fields 1 to 8 and 10 are ADR-018's, point 1. The largest statement has 26,764 bytes (*computed*), so it lies whole in the first chunk.
+Fields 1 to 8 and 10 are ADR-018's, point 1. Preserve each recipient's original position, starting at zero, for the SCR-097 journal slots. Reject a zero or 255-byte item, an empty or over-limit list, and any duplicate. For this statement, duplicate means exact equality of the UTF-8 bytes. Do not normalize, reorder or deduplicate the signed list. Row 21 still checks that each address is a valid submission path.
+
+The reader's maximum is **26,700 signed bytes**, plus the **64-byte signature** for **26,764 bytes total**. The sum is 29 label bytes, ten 8-byte outer prefixes, 391 bytes of other field payloads and 100 × (8 + 254) bytes for recipients. The field budget is **110** at most: 10 outer fields (including the list) and 100 inner items. The label and trailing signature count only towards the applicable byte limits. The whole statement fits in the first chunk.
+
+SCR-061 limits a submission's API hold to 604,800 seconds after the vault's clock when created. The edge uses the verified signed absolute time for SCR-005 section 4, row 8. Zero or a time at or before the edge's current time adds no wait. A future time yields `NotYet` for the remaining seconds, subject to SCR-005's existing vault retry bounds. The edge does not apply a second seven-day admission limit. The unknown-device wait is a separate one-hour retry before verification. It derives no delay from the unverified hold field.
+
+**Verification boundary.** SCR-007 Change 2 requires verification of the original received signed bytes before reading semantic fields. This proposal requires an explicit, submission-statement-only exception to SCR-007 Change 2 for routing verification through a bounded untrusted structural scan: split off the fixed signature, require the statement label and reject the known longer record label before lookup, check length framing within the byte and field budgets, and locate the fixed-width device ID. Use that ID only as a lookup hint in the already validated pair for the account of the outer frame. The scan must not use the statement's account to select another pair, decode addresses, decide a hold, expose fields to callers or produce an acceptance. Compare every length as u64 against its available slice and budget before conversion or allocation. An unknown hint can trigger the fixed retry in decision 7. For a known device, verify strictly under its key and only then read and release typed fields from the same bytes. No semantic decision from the statement or positive acceptance may use unverified fields.
 
 **Field 9 is new.** SCR-098 (O-2b) wants `edge-out`'s reader to say whether a message needs `SMTPUTF8`, and that takes the headers at every level of its MIME structure.
 
@@ -168,12 +174,12 @@ The signed client flag and outer header bytes cannot establish the inner-header 
 > 2a. The edge holds no pin for the account, or no valid pair of KeyBundle and device list for it (decision 8): `Later` 600.
 > 2b. `size` is none of the eight buckets: `Refused` 16.
 
-**With the whole body on the disk,** still sealed, in `tmp`, one pass over it. **First of all, `edge-out` compares the `key_id` in the head with that of the frame. If they differ, the answer is 23 and nothing else is judged,** since the daemon is not even asked. **Otherwise the first row of this table that fails gives the answer,** in whatever order the program finds the faults:
+**With the whole body on the disk,** still sealed, in `tmp`, one pass over it. **First of all, `edge-out` compares the `key_id` in the head with that of the frame. If they differ, the answer is 23 and nothing else is judged,** since the daemon is not even asked. **Otherwise use this refusal order within the checks that can run.** Row 16 covers the bounded scan and independently checkable form before device lookup. Semantic checks of signed fields, including any remaining row 16 encoding checks, can run only after verification.
 
 | Code | Check | ADR-018, point 3 |
 |---|---|---|
 | 16 | The head opens; every tag and the last one hold; *P* has the form of decision 1; the statement has the form of decision 6; the message has 1 to 52,428,800 bytes. **And it can be sent at all:** it ends in CRLF, has no bare CR or LF, and gives no `Unfit` in `dkim.rs` or `client.rs`, except for the sender, header and recipient checks assigned to rows 19 to 21 | |
-| 17 | `device_id` is in the current device list, and the signature holds under its key by the strict check of SCR-049. Kinds 1, 2 and 3 may sign (SCR-082) | 1 |
+| 17 | The device lookup hint selects a current entry in the validated pair for the frame account, and the original bytes verify under its key by the strict check of SCR-049. Kinds 1, 2 and 3 may sign (SCR-082) | 1 |
 | 18 | `account_uuid` is the account of the frame | 2 |
 | 19 | The normalized `envelope_from` names an active Directory row for this account. Empty sender, `mailer-daemon`, quoted local parts and malformed paths are refused (SCR-003 part b, B2 and B6) | 3 |
 | 20 | Exactly one `From` field with one address equal to the normalized envelope sender. Any `Sender` or `Resent-*` field is refused. A display name that cannot be decoded or contains a decoded `@` is refused. `Reply-To` is unrestricted (SCR-003 part b, B3) | 4 |
@@ -183,11 +189,11 @@ The signed client flag and outer header bytes cannot establish the inner-header 
 
 - This table supplies the proposed cross-reference for SCR-005. Keep the early head/frame key-id mismatch and the statement submission/key/install mismatches at 23, the device check at 17 and the account mismatch at 18. The journal check stays first and the signed hold stays `NotYet`.
 - *Not checked here:* that the account is not suspended (ADR-018, check 1). The vault holds back a suspended account's queue (SCR-005); the edge's own check needs the frames for a suspension, which SCR-005 leaves to SCR-004 and part b does not have.
-- **Sender structure and validation stay distinct.** Row 16 covers malformed statement encoding, including a truncated, non-text or over-limit sender field. If the sender field is correctly framed text of zero bytes, the reader can locate the other fields and the signature but must mark the sender invalid. Continue through rows 17 and 18, then refuse at 19. Use the original signed bytes in row 17. A readable nonempty string with invalid address syntax also reaches row 19. Generic `Unfit` must not preempt rows 19 to 21 for faults assigned to them. This is a proposed refusal classification. Valid signed statements retain the 1–254-byte sender rule.
+- **Sender structure and validation stay distinct.** Row 16 covers malformed statement encoding, including a truncated, non-text or over-limit sender field. A framed zero-length sender does not stop the untrusted scan. After successful verification and the account check in row 18, refuse at 19 for the empty sender. A readable nonempty string with invalid address syntax also reaches row 19. Generic `Unfit` must not preempt rows 19 to 21 for faults assigned to them. This is a proposed refusal classification. Valid signed statements retain the 1–254-byte sender rule.
 - **The second half of row 16 is why no accepted message can fail for its form later.** Without it the edge says `Accepted` to mail that it can never send.
-- **An unknown device is not refused at once.** If `device_id` is in neither `devices` nor `revoked`, the edge may be the one that is behind: a new device was approved while the link was down. The answer is then `NotYet` 3,600 (*judgment*), which holds this message alone. **It stands where row 17 stands: row 16 comes before it, and rows 18 to 23 are not judged,** because without the device's key the statement is unsigned bytes. *What the member sees:* the message stays `sending`, with no word why, until the pair arrives or the key ends, which can be 21 days. Opening an app brings the pair. *Cost:* the body crosses the home line again each hour. SCR-005's meaning of `NotYet` gains "or the edge does not know the device yet". A device in `revoked`, or a wrong signature: 17.
+- **An unknown device is not refused at once.** If `device_id` is in neither `devices` nor `revoked`, the edge may be the one that is behind: a new device was approved while the link was down. The answer is then `NotYet` 3,600 (*judgment*), which holds this message alone. **It stands where row 17 stands: the structural scan and other independent form checks come before it. No signed-field semantics are judged without verification.** *What the member sees:* the message stays `sending`, with no word why, until the pair arrives or the key ends, which can be 21 days. Opening an app brings the pair. *Cost:* the body crosses the home line again each hour. SCR-005's meaning of `NotYet` gains "or the edge does not know the device yet". A device in `revoked`, or a wrong signature: 17.
 - **Checks 19 and 20 follow SCR-003 part b for disposable installs.** B6 checks Directory availability before `Send`, after SCR-005 line 3, and again with the opened message. A primary invite gives permission but cannot activate a pending domain. Without a usable Directory, a new submission waits. Missing DKIM configuration for an authorized sender is `Later` for 3,600 seconds with one fixed operator alert.
-- Submission paths refuse unquoted whitespace without changing the lower SMTP transport. Before implementation, specify the recipient grammar and address limits and the display-name decoder's charset support, byte budget and refusal mapping.
+- Submission paths refuse unquoted whitespace without changing the lower SMTP transport. Before implementation, specify the remaining submission path grammar and the display-name decoder's charset support, byte budget and refusal mapping.
 - The recipients come from the statement alone. `To` and `Cc` are not compared, so a list and a blind copy work.
 
 **What the member is told.** For 16 to 31 the same: `refused`, which says that nobody got the message and that it is safe to send again (SCR-061, SCR-005). The audit log of the edge has the account and the code, and no address. Entries are limited for each account and hour, and more are counted in one (ADR-018). *Option:* tell the member's app the code. It helps only a member whose app has a fault, and it opens SCR-061's closed list. Not recommended.
@@ -363,7 +369,7 @@ The length of *P* that fills each bucket: 2,827; 15,115; 64,267; 260,827; 1,047,
 
 **B5.4,** instead of "The client seals `{mail_from, rcpt[], mime}` to the current submission key": "The client signs the statement of SCR-108, decision 6, with its device key, and seals statement and message as decision 1 of that request says. `edge-keyd` opens the head and gives `edge-out` the key of that message. `edge-out` reads the body in chunks, checks it whole before it says `Accepted` and again before each attempt, and writes nothing that it opened to the disk."
 
-**B6.12:** the statement label `inkfoldmail/v1/sig/submission`. SCR-149 owns the submission-key record label.
+**B6.2 Labels:** add the statement label `inkfoldmail/v1/sig/submission` to the SCR-007 registry. SCR-149 already registers `inkfoldmail/v1/sig/submission-key`. Record this exact prefix pair in the registry check. The encoding remains SCR-007 Change 2. Add only the scoped verification-lookup exception in decision 6 to Change 2. It takes effect only upon protected acceptance of this request.
 
 **B10.1,** the line of SCR-058: "`edge-keyd` and `edge-smtpd` lock their whole memory" becomes "`edge-keyd`, `edge-smtpd` and `edge-out` lock their whole memory".
 
@@ -385,11 +391,11 @@ The others are not touched (*judgment*).
 1. The example, byte for byte, both ways. The head opened by our `open` with `skRm`. Until then the example has been opened by nobody but its author.
 2. Each byte of the first 69 changed, one at a time: refused by the daemon with 3 or 4. A head of one message before the body of another: 16.
 3. The body: a chunk missing, twice, two changed places, cut at each border and one byte beside it, a byte too many, the last tag gone. *P* of 1 byte; a length prefix past the end and of 2⁶⁴−1; one byte of the padding not zero.
-4. Each limit of the statement at its edge and one above: 0, 1, 100 and 101 recipients; 254 and 255 bytes; a doubled recipient; a byte left over. The largest statement.
-5. Each row of decision 7 alone gives its code, and each pair of neighbours gives the earlier row. A head with another `key_id` than the frame gives 23, whatever else is wrong, and the daemon is not asked. A size that is no bucket: 16, and no piece is asked for. After each refusal there is no parcel and no journal.
+4. Check 0, 1, 100 and 101 recipients and 0, 1, 254 and 255-byte items. Reject non-UTF-8, exact duplicate bytes and any trailing byte. Verify the original position of a deliberately unsorted list, including blind copies. Check the 26,700-byte signed part, 26,764-byte total, 110 fields and budgets one below each applicable maximum.
+5. Each row of decision 7 alone gives its code. A structural row 16 fault stops before row 17 and takes precedence over a bad signature. With valid structural framing and a semantic row 16 fault, an invalid signature fails at row 17 and the semantic fault is never judged. With a valid signature, evaluate the semantic row 16 fault before rows 18 to 23. For the other eligible neighbouring checks, the earlier row wins. A head with another `key_id` than the frame gives 23, whatever else is wrong, and the daemon is not asked. A size that is no bucket: 16, and no piece is asked for. After each refusal there is no parcel and no journal.
 6. A device that is unknown, then a pair that has it: `NotYet`, then `Accepted`; the same with a wrong account inside: still `NotYet`. A blocked device: 17. A device blocked between `Accepted` and the next attempt: no byte reaches the server and all pending recipients stop. Expect `Undelivered` after the account-only bounce is stored, or `Lost` at key end if it cannot be stored. The same holds when a usable Directory withdraws sending authority.
 7. The message signed under another account's device; with another `From`; with two `From` fields; with a `Bcc` field; with a `Sender` even if it matches. With an otherwise valid signature and account, a framed empty sender and a readable malformed path each give 19. A truncated sender field gives 16.
-8. A signature made for one object of the registry never holds for another: device list, KeyBundle, statement, key record.
+8. Test both directions between the statement and the SCR-149 record, including a correctly signed other-label input adjusted to a valid total length so the wrong length alone cannot cause the refusal. The structural scan refuses the longer record label on the statement path before key lookup despite the shared prefix. Preserve the existing SCR-149 registry tests and add the exact pair to the prefix test. Cover device list and KeyBundle labels too. A bad signature releases no fields. An unknown device with any hold bytes returns only the fixed one-hour retry. A verified zero or elapsed hold adds no wait. A verified future hold uses the remaining time.
 9. A daemon that dies in the middle of `0x14`: `Later`, never `Refused`. A key destroyed between `Send` and the last piece: `KeyExpired`.
 10. *Clear text on the disk:* a message with a known mark is accepted, tried and put off; no file under the spool, no log and no audit entry has the mark, the sender or a recipient. By hand: write *P* to `tmp`, and the test fails.
 11. *A parcel changed on the disk* after `Accepted`, in the first and in the last chunk: no byte reaches the server. Cut at a chunk's border between the two passes: no final dot.
@@ -423,6 +429,7 @@ The second pass is T24f2's. The port's real answer comes with SCR-003 part b. T2
 
 | Text | Change |
 |---|---|
+| SCR-007 Change 2 | Proposed exception limited to the submission-statement structural scan for verification-key lookup. Semantic fields remain unavailable until verification |
 | SCR-005 | Lines 2a and 2b; `NotYet` also for an unknown device; "What this needs", points 1 and 2, are answered but for the right to an address |
 | SCR-051, 057 | Two pairs of frames; code 4 on `0x14` |
 | SCR-058 | `edge-out` locks its memory too |

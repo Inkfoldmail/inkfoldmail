@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use super::{Failure, Receipt, Step, dispatch};
+use super::{Failure, Receipt, Step, dispatch, dispatch_for};
 use crate::report::{self, Date, Header, Terminal};
 use inkfold_mta::queue::{End, Fact, Outcome, Queue, QueueStep, Report};
 use inkfold_mta::store::{self, Error, Id, Limits, Line, Store, Submit};
@@ -350,5 +350,120 @@ fn obsolete_delay_is_passed_back_as_the_existing_queue_end_step() {
             |_, _| panic!("sent an obsolete delay")
         ),
         Ok(Step::Other(QueueStep::Record(Fact::Ended(End::Delivered))))
+    );
+}
+
+#[test]
+fn store_caller_reserves_and_settles_only_the_named_accounts_journal() {
+    let (fixture, store, mut first) = Fixture::new("caller-accounts", LIMITS);
+    let second_id = Id {
+        account: [9; 16],
+        ..SUBMISSION
+    };
+    store
+        .begin(&Submit {
+            id: second_id,
+            key_id: [5; 32],
+            size: 1,
+        })
+        .unwrap()
+        .write(b"y")
+        .unwrap()
+        .finish()
+        .unwrap()
+        .commit(1, KEY_ENDS, START)
+        .unwrap();
+    let mut second = Queue::new(1, Duration::from_secs(KEY_ENDS - START)).unwrap();
+    let failed = Line::Fact(Fact::Attempted {
+        ended: AGE,
+        results: vec![(0, Outcome::Failed(Some(550)))],
+    });
+    for (submission, queue) in [(&SUBMISSION, &mut first), (&second_id, &mut second)] {
+        let Line::Fact(fact) = store.append(submission, &failed).unwrap() else {
+            panic!("not a fact")
+        };
+        queue.apply(&fact).unwrap();
+    }
+    assert_eq!(
+        dispatch_for(
+            &store,
+            &SUBMISSION,
+            &mut first,
+            AGE,
+            || Some(DELIVERY),
+            |_, _, _| { panic!("handoff during reservation") }
+        ),
+        Ok(Step::Reserved)
+    );
+    for receipt in [Receipt::NameInUse, Receipt::Ambiguous, Receipt::Stored] {
+        assert_eq!(
+            dispatch_for(
+                &store,
+                &SUBMISSION,
+                &mut first,
+                AGE,
+                || panic!("a new delivery id was allocated"),
+                |submission, id, report| {
+                    assert_eq!(*submission, SUBMISSION);
+                    assert_eq!(id, DELIVERY);
+                    assert_eq!(report, &Report::Bounce(vec![0]));
+                    receipt
+                }
+            ),
+            Ok(Step::Handoff(receipt))
+        );
+    }
+    assert_eq!(
+        dispatch_for(
+            &store,
+            &second_id,
+            &mut second,
+            AGE,
+            || None,
+            |_, _, _| panic!("handoff after id refusal")
+        ),
+        Err(Failure::NoDeliveryId)
+    );
+    assert!(matches!(second.step(AGE), QueueStep::Reserve(_)));
+
+    drop(store);
+    assert_reopened_account_journals(&fixture, second_id);
+}
+
+fn assert_reopened_account_journals(fixture: &Fixture, second_id: Id) {
+    let (opened, found) = Store::open(&fixture.0, LIMITS, START).unwrap();
+    assert_eq!(found.waiting.len(), 2);
+    let first = found
+        .waiting
+        .iter()
+        .find(|item| item.head.name.id == SUBMISSION)
+        .unwrap();
+    let second = found
+        .waiting
+        .iter()
+        .find(|item| item.head.name.id == second_id)
+        .unwrap();
+    assert!(matches!(
+        first.facts.as_slice(),
+        [Fact::Attempted { .. }, Fact::Reserved { id, .. }, Fact::Stored(stored)]
+        if *id == DELIVERY && *stored == DELIVERY
+    ));
+    assert!(matches!(second.facts.as_slice(), [Fact::Attempted { .. }]));
+    let mut rebuilt = Queue::new(1, Duration::from_secs(KEY_ENDS - START)).unwrap();
+    for fact in &first.facts {
+        rebuilt.apply(fact).unwrap();
+    }
+    assert_eq!(
+        dispatch_for(
+            &opened,
+            &SUBMISSION,
+            &mut rebuilt,
+            AGE,
+            || panic!("allocated a delivery id after settlement"),
+            |_, _, _| panic!("resent an already settled report")
+        ),
+        Ok(Step::Other(QueueStep::Record(Fact::Ended(
+            End::Undelivered
+        ))))
     );
 }

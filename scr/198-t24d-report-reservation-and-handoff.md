@@ -1,6 +1,6 @@
 # SCR-198 — Reserve and hand off outgoing delivery reports
 
-- Status: §1 accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review. T24d2 is released for fixtures only. §2 remains proposed and grants no transport authority. §3 proposes the separately releasable T24d3 queue caller.
+- Status: §1 accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review. T24d2 is released for fixtures only. §2 remains proposed and grants no transport authority. §3 was accepted by the CTO under the CEO's delegation after full read and independent Astra review. T24d3 is released for the queue caller only.
 - Date: 2027-01-01
 - Spec sections affected: B2.4 and B3.1 for the proposed callers, B5.4 and SCR-005 E6 for the report handoff.
 - Protected parts touched: the caller and socket authorization in SCR-051, SCR-057, SCR-059 and SCR-089. No frame number, frame body, record format, key material, signature construction or journal format changes.
@@ -37,7 +37,7 @@ Apply the following deltas if B1(a) is accepted:
 
 **Verification before transport release.** Exercise old and new role refusals, disabled mode, two-way peer checks before request bytes, one-record enforcement, shared seal rate accounting, retained ordering and existing inbound behavior. Verify `Stored` follows the real durable commit, spoofed/early responses cannot settle a journal, and a replay on the same id yields one vault delivery. For E6 use disposable fixtures and faults before reserve sync, before commit, after durable commit with no reply, and after `Stored` before journal sync. Restore tests and source changes to existing witnesses need the applicable named SCR and mandatory review before implementation.
 
-## 3. Proposed T24d3: bind report steps to the outgoing store
+## 3. Accepted T24d3: bind report steps to the outgoing store
 
 T24d2 proves the journal transitions through injected append and handoff functions. T24d3 takes the journal half of
 T24f2b's report caller. It supplies one production-compiled, internal entry point that holds the current

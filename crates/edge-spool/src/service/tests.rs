@@ -9,6 +9,8 @@ use std::net::{Ipv4Addr, Shutdown, TcpListener};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
+#[cfg(target_os = "linux")]
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU16, AtomicUsize};
@@ -16,8 +18,8 @@ use std::thread;
 
 use inkfold_evp::{
     Ack, Budget, Deliver, DeliverPiece, Directory, EdgeSig, EdgeToVault, KeyBundle, LARGEST_FRAME,
-    LARGEST_PIECE, PROTO, Piece, Record, SessionToSpool, Stage, StagingToSpool, Uuid, VaultToEdge,
-    Welcome,
+    LARGEST_PIECE, OutCode, OutDone, OutStatus, OutStore, PROTO, Piece, Record, SessionToSpool,
+    Stage, StagingToSpool, Submit, Uuid, VaultToEdge, Welcome,
 };
 use inkfold_obs::Registry;
 use inkfold_spool::Name;
@@ -27,6 +29,7 @@ use tokio::task::spawn_blocking;
 use super::*;
 use crate::keys::tests::{ANN, Says as BundleSays, bundle, says as bundle_says};
 use crate::routes::tests::{INSTALL, container, says, signer};
+use crate::socket;
 use crate::staging::{Real, START, Start, Unnamed};
 
 const MS: Duration = Duration::from_millis(1);
@@ -78,8 +81,11 @@ fn the_program() {
             sleep(MS).await;
         }
     };
-    finish(match &*std::env::var(PROGRAM).unwrap() {
+    finish(match std::env::var(PROGRAM).unwrap().as_str() {
         "run" => run_new(settings, socket, vault, quit),
+        mode @ ("two sockets" | "wrong outgoing uid" | "real outgoing uid") => {
+            run_paired(settings, &root, mode, vault, quit)
+        }
         "held" => {
             let held = |spool| Held {
                 files: Files(spool),
@@ -161,6 +167,45 @@ fn the_program() {
     })
 }
 
+fn run_paired(
+    settings: Settings,
+    root: &Path,
+    program: &str,
+    vault: Vault,
+    quit: impl Future<Output = ()>,
+) -> End {
+    let sockets = || {
+        let own = fs::metadata(root)?;
+        let uid = own.uid();
+        let first = root.join("smtpd");
+        let second = root.join("out");
+        let out_uid = match program {
+            "real outgoing uid" => socket::EDGE_OUT,
+            "wrong outgoing uid" => uid + 1,
+            _ => uid,
+        };
+        let group = if program == "real outgoing uid" {
+            socket::EDGE_OUT
+        } else {
+            own.gid()
+        };
+        bind_sockets(
+            socket::Directory {
+                path: &first,
+                owner: uid,
+                group: own.gid(),
+            },
+            socket::Directory {
+                path: &second,
+                owner: uid,
+                group,
+            },
+            out_uid,
+        )
+    };
+    run(settings, &Registry::default(), sockets, vault, quit)
+}
+
 /// [`run`] with a registry of its own.
 fn run_new(
     settings: Settings,
@@ -168,7 +213,13 @@ fn run_new(
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
-    run(settings, &Registry::default(), socket, connect, quit)
+    run(
+        settings,
+        &Registry::default(),
+        || socket().map(|socket| (socket, None)),
+        connect,
+        quit,
+    )
 }
 
 /// [`run_with`] with a registry of its own.
@@ -185,7 +236,7 @@ fn run_with_new<S: Store>(
         &Registry::default(),
         store,
         pace,
-        socket,
+        || socket().map(|socket| (socket, None)),
         connect,
         quit,
     )
@@ -463,17 +514,30 @@ impl Place {
     }
 
     fn start_into(&self, program: &str, log: PathBuf, stderr: File) -> Program<'_> {
+        let command = self.command(program);
+        self.start_command(command, log, stderr)
+    }
+
+    fn command(&self, program: &str) -> Command {
         let (_, module) = module_path!().split_once("::").unwrap();
-        let child = Command::new(std::env::current_exe().unwrap())
-            .args([&*format!("{module}::the_program"), "--exact", "--nocapture"])
+        let name = if program == "outgoing caller" {
+            "outgoing_caller"
+        } else {
+            "the_program"
+        };
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([&*format!("{module}::{name}"), "--exact", "--nocapture"])
             .env(PROGRAM, program)
             .env(ROOT, &self.root)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            // No pipe: another child could inherit it.
-            .stderr(stderr)
-            .spawn()
-            .unwrap();
+            .stdout(Stdio::null());
+        command
+    }
+
+    fn start_command(&self, mut command: Command, log: PathBuf, stderr: File) -> Program<'_> {
+        // No pipe: another child could inherit it.
+        let child = command.stderr(stderr).spawn().unwrap();
         Program {
             place: self,
             child,
@@ -799,6 +863,216 @@ impl Edge {
             account: Uuid(ACCOUNT),
         }));
     }
+}
+
+fn socket_folders(place: &Place) {
+    for name in ["smtpd", "out"] {
+        let path = place.root.join(name);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o710)).unwrap();
+    }
+}
+
+fn outgoing_message() -> Vec<u8> {
+    let mut store = Vec::new();
+    EdgeToVault::OutStore(OutStore {
+        store: [9; 16],
+        accepted: 1,
+    })
+    .write(&mut store)
+    .unwrap();
+    store
+}
+
+const OUT_DONE: VaultToEdge<'static> = VaultToEdge::OutDone(OutDone {
+    submission_id: [7; 16],
+    account: Uuid(ACCOUNT),
+});
+
+/// Waits until the service has taken the Welcome and sees the outgoing pipe as up.
+fn live_outgoing_link(vault: &Listening) -> Edge {
+    let mut edge = vault.link();
+    edge.say(VaultToEdge::Submit(Submit {
+        submission_id: [5; 16],
+        account: Uuid(ACCOUNT),
+        key_id: [3; 32],
+        size: 1,
+        ask: 1,
+    }));
+    let later = edge.frame();
+    assert!(matches!(
+        EdgeToVault::read(&later, &mut Budget::new(48)).unwrap(),
+        Some((
+            EdgeToVault::OutStatus(OutStatus {
+                code: OutCode::Later(60),
+                ..
+            }),
+            _
+        ))
+    ));
+    edge
+}
+
+fn outgoing_socket(root: &Path) -> UnixStream {
+    let stream = UnixStream::connect(root.join("out/socket")).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    stream
+}
+
+fn receives_out_done(stream: &mut UnixStream) {
+    let mut expected = Vec::new();
+    OUT_DONE.write(&mut expected).unwrap();
+    let mut got = vec![0; expected.len()];
+    stream.read_exact(&mut got).unwrap();
+    assert_eq!(got, expected);
+}
+
+fn receives_no_byte(mut stream: UnixStream) {
+    assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+}
+
+#[test]
+fn both_sockets_are_served_on_a_live_link() {
+    let place = Place::new();
+    socket_folders(&place);
+    let vault = Listening::new(&place);
+    let mut program = place.start("two sockets");
+    let mut edge = live_outgoing_link(&vault);
+    for name in ["smtpd", "out"] {
+        let directory = File::open(place.root.join(name)).unwrap();
+        assert!(matches!(
+            directory.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+    }
+    let smtpd = UnixStream::connect(place.root.join("smtpd/socket")).unwrap();
+    smtpd.set_read_timeout(Some(GUARD)).unwrap();
+    smtpd.set_write_timeout(Some(GUARD)).unwrap();
+    assert_eq!(hand_over(smtpd, &message(0x1234)), STORED);
+    assert!(matches!(
+        EdgeToVault::read(&edge.frame(), &mut Budget::new(LARGEST_FRAME)).unwrap(),
+        Some((EdgeToVault::Deliver(_), _))
+    ));
+    let mut out = outgoing_socket(&place.root);
+    let store = outgoing_message();
+    out.write_all(&store).unwrap();
+    loop {
+        let frame = edge.frame();
+        if frame == store {
+            break;
+        }
+        assert!(matches!(
+            EdgeToVault::read(&frame, &mut Budget::new(LARGEST_FRAME)).unwrap(),
+            Some((EdgeToVault::DeliverPiece(_), _))
+        ));
+    }
+    edge.say(OUT_DONE);
+    receives_out_done(&mut out);
+    drop(out);
+    assert_eq!(program.quit(), Some(0));
+}
+
+#[test]
+fn the_service_refuses_the_wrong_outgoing_uid_before_a_byte() {
+    let place = Place::new();
+    socket_folders(&place);
+    let vault = Listening::new(&place);
+    let mut program = place.start("wrong outgoing uid");
+    let _edge = live_outgoing_link(&vault);
+    receives_no_byte(outgoing_socket(&place.root));
+    assert_eq!(program.quit(), Some(0));
+}
+
+#[test]
+fn a_failed_second_bind_refuses_start() {
+    let place = Place::new();
+    socket_folders(&place);
+    place.put("out/socket", b"leave this file");
+    place.put("quit", b"");
+    let vault = Listening::new(&place);
+    let mut program = place.start("two sockets");
+    assert_eq!(program.end(), Some(1));
+    assert_eq!(
+        fs::read(place.root.join("out/socket")).unwrap(),
+        b"leave this file"
+    );
+    vault.nobody_asks();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outgoing_caller() {
+    let Ok(finds) = std::env::var("T15I_FINDS") else {
+        return;
+    };
+    let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+    match finds.as_str() {
+        "served" => {
+            let mut stream = outgoing_socket(&root);
+            stream.write_all(&outgoing_message()).unwrap();
+            receives_out_done(&mut stream);
+        }
+        "nothing" => receives_no_byte(outgoing_socket(&root)),
+        "wall" => assert_eq!(
+            UnixStream::connect(root.join("out/socket"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        ),
+        other => panic!("{other}"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn real_outgoing_uids() {
+    use std::os::unix::fs::chown;
+
+    const OTHER: u32 = 47_103;
+    let place = Place::new();
+    socket_folders(&place);
+    let vault = Listening::new(&place);
+    for dir in [
+        "", "tmp", "ready", "staging", "routes", "keys", "smtpd", "out",
+    ] {
+        let group = if dir == "out" {
+            socket::EDGE_OUT
+        } else {
+            socket::EDGE_SPOOL
+        };
+        chown(place.root.join(dir), Some(socket::EDGE_SPOOL), Some(group)).unwrap();
+    }
+    fs::set_permissions(&place.root, Permissions::from_mode(0o755)).unwrap();
+    let log = place.root.join("log");
+    let mut command = place.command("real outgoing uid");
+    command.uid(socket::EDGE_SPOOL).gid(socket::EDGE_SPOOL);
+    let mut daemon = place.start_command(command, log.clone(), File::create(log).unwrap());
+    let mut edge = live_outgoing_link(&vault);
+    let caller = |uid, gid, finds| {
+        let mut command = place.command("outgoing caller");
+        command.uid(uid).gid(gid).env("T15I_FINDS", finds);
+        command
+    };
+    for (gid, finds) in [(socket::EDGE_OUT, "nothing"), (OTHER, "wall")] {
+        let output = caller(OTHER, gid, finds).output().unwrap();
+        assert!(output.status.success(), "{finds}: {output:?}");
+    }
+    let accepted = caller(socket::EDGE_OUT, socket::EDGE_OUT, "served")
+        .spawn()
+        .unwrap();
+    let mut accepted = Program {
+        child: accepted,
+        place: &place,
+        log: daemon.log.clone(),
+    };
+    assert_eq!(edge.frame(), outgoing_message());
+    edge.say(OUT_DONE);
+    assert_eq!(accepted.end(), Some(0));
+    assert_eq!(daemon.quit(), Some(0));
 }
 
 const OPENING: &str = r#""INFO" "opening the spool""#;

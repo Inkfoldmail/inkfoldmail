@@ -54,6 +54,7 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
         keys: &place.join("keys"),
         socket: &place.join("d"),
         keyd: None,
+        out: None,
         vault_port: 1,
     };
     let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;

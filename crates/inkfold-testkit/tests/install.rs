@@ -221,6 +221,7 @@ mod tests {
                 ("/run/inkfoldmail/keyd-smtpd", 47_104, 47_101, 0o710),
                 ("/run/inkfoldmail/keyd-out", 47_104, 47_102, 0o710),
                 ("/run/inkfoldmail/keyd-spool", 47_104, 47_105, 0o710),
+                ("/run/inkfoldmail/spool-out", 47_105, 47_102, 0o710),
                 ("/run/inkfoldmail/auth-core", 47_202, 47_201, 0o710),
                 ("/run/inkfoldmail/vault-health", 47_201, 47_205, 0o710),
                 ("/var/spool/inkfoldmail", 47_105, 47_105, 0o700),

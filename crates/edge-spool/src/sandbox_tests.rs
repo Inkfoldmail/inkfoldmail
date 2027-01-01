@@ -64,6 +64,7 @@ fn the_program() {
         "the real link" => work::real_link(&place),
         "the directory" => work::directory(&place),
         "the keys" => work::keys(&place),
+        "the pipe" => work::pipe(&place),
         "a start behind a wall" => starts::behind_a_wall(&place),
         attempt => attempts::try_it(attempt, &place),
     }
@@ -83,6 +84,7 @@ fn confine(place: &Place) -> Option<Abi> {
         keys: &place.keys(),
         socket: &place.socket(),
         keyd: env::var_os(KEYD).is_some().then_some(&*keyd),
+        out: None,
         vault_port: port(),
     };
     let mut spool = SPOOL;

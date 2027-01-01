@@ -65,6 +65,7 @@ fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Re
     let (spool, routes, socket) = (open(view.spool)?, open(view.routes)?, open(view.socket)?);
     let bundles = open(view.keys)?;
     let keyd = view.keyd.map(open).transpose()?;
+    let out = view.out.map(open).transpose()?;
 
     let hard = CompatLevel::HardRequirement;
     let status = ruleset.create().and_then(|rules| {
@@ -76,6 +77,10 @@ fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Re
             .add_rule(NetPort::new(view.vault_port, AccessNet::ConnectTcp))?;
         let rules = match keyd {
             Some(keyd) => rules.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix))?,
+            None => rules,
+        };
+        let rules = match out {
+            Some(out) => rules.add_rule(PathBeneath::new(out, SOCKET).set_compatibility(hard))?,
             None => rules,
         };
         // A second wall for a second thread, where the kernel has it (ABI 8).

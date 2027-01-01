@@ -165,33 +165,38 @@ fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
     }
 }
 
-/// Until card T15i passes them on. Unlike an unknown number they are refused when they are whole.
+/// In an order that the pipe takes. Nobody is connected, so the `Submit` is answered by the pipe and what comes
+/// behind it is dropped there; each still reaches the port as it came.
 #[test]
-fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
-    let (submission_id, account) = ([1; 16], Uuid([2; 16]));
-    let piece = vec![4; 65_536];
-    for frame in [
-        VaultToEdge::Submit(Submit {
-            ask: 1,
-            submission_id,
-            account,
-            key_id: [3; 32],
-            size: 1,
-        }),
-        VaultToEdge::SubmitPiece(SubmitPiece { bytes: &piece }),
-        VaultToEdge::SubmitStop,
-        VaultToEdge::OutDone(OutDone {
-            submission_id,
-            account,
-        }),
-    ] {
-        paused(async {
-            let mut vault = start([], 1 << 17);
-            vault.say(&bytes(frame)).await;
-            let refused = End::Refused(FrameError::UnknownType);
-            assert_eq!(vault.ended().await.1, quietly(refused));
-        });
-    }
+fn a_frame_of_outgoing_mail_reaches_the_port_and_the_link_stays() {
+    paused(async {
+        let (submission_id, account) = ([1; 16], Uuid([2; 16]));
+        let piece = vec![4; 65_536];
+        let frames = [
+            VaultToEdge::Submit(Submit {
+                ask: 1,
+                submission_id,
+                account,
+                key_id: [3; 32],
+                size: 65_537,
+            }),
+            VaultToEdge::SubmitPiece(SubmitPiece { bytes: &piece }),
+            VaultToEdge::SubmitStop,
+            VaultToEdge::OutDone(OutDone {
+                submission_id,
+                account,
+            }),
+        ]
+        .map(bytes);
+        let mut vault = start([], 1 << 17);
+        for frame in &frames {
+            vault.say(frame).await;
+        }
+        vault.say(&pong()).await;
+        sleep(TICK).await;
+        assert_eq!(vault.port.outgoing(), frames);
+        assert_eq!(vault.close().await.1, quietly(End::Closed));
+    });
 }
 
 /// The link hands the container on as it came and reads on; the check and the store are the port's (card T15k).

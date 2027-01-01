@@ -1,5 +1,6 @@
 //! T47b1 through the JMAP door and real disposable databases.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -265,7 +266,6 @@ fn values_are_read_byte_for_byte_and_only_for_selected_properties() {
     for (name, bytes) in values {
         let value = format!(r#""{}""#, encoded(bytes));
         assert_eq!(get(&methods, &select(name)), only(name, &value));
-        use std::fmt::Write as _;
         write!(all, r#","{name}":{value}"#).unwrap();
     }
     all.push('}');
@@ -290,10 +290,10 @@ fn values_are_read_byte_for_byte_and_only_for_selected_properties() {
 
 #[test]
 fn ids_and_invalid_arguments_use_the_existing_wire_contract() {
+    const ID: &str = r#"{"id":"singleton"}"#;
     let f = Fixture::new();
     f.enrol(ANNA, &[1]);
     let methods = f.enabled();
-    const ID: &str = r#"{"id":"singleton"}"#;
     for (more, list, not_found) in [
         (r#","ids":[],"properties":[]"#, "", ""),
         (r#","ids":["other"],"properties":[]"#, "", r#""other""#),

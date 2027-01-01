@@ -11,7 +11,7 @@ use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, CreateAccount, Created, Databases, Lease, LeaseError,
     MessageStore, database_path,
 };
-use inkfold_tenancy::{AccountDbPool, Error as PoolError};
+use inkfold_tenancy::{AccountDbPool, Error as PoolError, open_database};
 use inkfold_wire::{AccountId, Budget, FixedBytes, PushCreate, Response, write};
 
 use super::*;
@@ -36,10 +36,14 @@ const _: fn() = || {
     <PushHandle as AmbiguousIfDebug<_>>::f();
 };
 
-struct Pool(AccountDbPool<AccountUuid>);
+/// With the flag set it lends no writer.
+struct Pool(AccountDbPool<AccountUuid>, Arc<AtomicBool>);
 
 impl Databases for Pool {
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        if self.1.load(Ordering::SeqCst) {
+            return Err(LeaseError::Failed);
+        }
         let lease = self.0.writer(&a, Duration::from_secs(30));
         lease.map(Lease::new).map_err(lease_error)
     }
@@ -61,6 +65,7 @@ fn lease_error(error: PoolError) -> LeaseError {
 struct Vault {
     data: PathBuf,
     store: Arc<AccountStore>,
+    broken: Arc<AtomicBool>,
 }
 
 impl Drop for Vault {
@@ -80,14 +85,19 @@ impl Vault {
         let (root, started) = (data.clone(), Instant::now());
         let path = move |a: &AccountUuid| database_path(Path::new(&root), *a);
         let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
-        let store = AccountStore::new(&data, Pool(pool)).unwrap();
+        let broken = Arc::new(AtomicBool::new(false));
+        let store = AccountStore::new(&data, Pool(pool, Arc::clone(&broken))).unwrap();
         for &account in accounts {
             let a = AccountUuid(account);
             fs::create_dir_all(database_path(&data, a).parent().unwrap()).unwrap();
             let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
             assert_eq!(create.create(a, 1_000_000), Created::Made);
         }
-        Self { data, store }
+        Self {
+            data,
+            store,
+            broken,
+        }
     }
 
     fn handle(&self, account: [u8; 16]) -> AccountHandle {
@@ -318,7 +328,9 @@ fn set_writes_the_row_and_binds_the_handle_of_the_call() {
 fn get_names_the_own_device_and_no_handle() {
     let vault = Vault::new(&[ME]);
     let port = Port::new(&vault);
-    assert_eq!(ask(&vault, &port, ME, None), Ok(empty(ME)));
+    for asked in [None, Some(ids(&[PHONE]))] {
+        assert_eq!(ask(&vault, &port, ME, asked), Ok(empty(ME)));
+    }
     change(&vault, &port, Some(HANDLE), &[]).unwrap();
     for asked in [None, Some(ids(&[PHONE])), Some(ids(&[PHONE, PHONE]))] {
         let written = ask(&vault, &port, ME, asked).unwrap();
@@ -446,6 +458,50 @@ fn inv_4_a_revoked_caller_writes_nothing() {
     assert_eq!(answer.err(), Some(MethodErrorType::Forbidden));
     assert_eq!(vault.files(ME), before);
     assert_eq!(port.saw(), []);
+}
+
+#[test]
+fn inv_4_a_destroy_by_a_revoked_caller_deletes_nothing() {
+    let vault = Vault::new(&[ME]);
+    let port = Port::new(&vault);
+    vault.put(ME, PHONE, HANDLE, &[PHONE]);
+    let call = arguments(ME, "k1", None, &[PHONE]);
+    let answer = set(call, &vault.handle(ME), PHONE, &port, NOW, &[LAPTOP]);
+    assert_eq!(answer.err(), Some(MethodErrorType::Forbidden));
+    assert_eq!(vault.row(ME, PHONE), Some(HANDLE));
+    assert_eq!(port.saw(), []);
+}
+
+#[test]
+fn a_store_that_cannot_write_is_server_fail_and_binds_nothing() {
+    let vault = Vault::new(&[ME]);
+    let port = Port::new(&vault);
+    vault.broken.store(true, Ordering::SeqCst);
+    let answer = change(&vault, &port, Some(HANDLE), &[]);
+    assert_eq!(answer, Err(MethodErrorType::ServerFail));
+    assert_eq!(port.saw(), []);
+}
+
+#[test]
+fn destroy_takes_a_row_of_another_form_too() {
+    let vault = Vault::new(&[ME]);
+    let port = Port::new(&vault);
+    vault.put(ME, PHONE, HANDLE, &[PHONE]);
+    let file = database_path(&vault.data, AccountUuid(ME));
+    let database = open_database(&file).unwrap();
+    database
+        .execute_batch("UPDATE push_handle SET form=1")
+        .unwrap();
+    let written = change(&vault, &port, None, &[PHONE]).unwrap();
+    let not_found = format!(
+        r#""notDestroyed":{{"{}":{{"type":"notFound"}}}}"#,
+        id(PHONE)
+    );
+    assert!(written.contains(&not_found));
+    let rows = "SELECT count(*) FROM push_handle";
+    let left: i64 = database.query_row(rows, [], |row| row.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(port.saw(), [Saw::Forget(PHONE)]);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use inkfold_jmap::{Caller, DeviceStanding, HANDLERS, Role, serve};
 use inkfold_store::{
@@ -24,6 +24,8 @@ use crate::http::api::{Member, Methods};
 use crate::methods::{NotKnown, Standing, StoreMethods};
 
 const NOW: i64 = 1_798_000_000;
+/// What the wall clock of the start says.
+const WALL: u64 = 1_798_000_123;
 const OWNER: [u8; 16] = [0x0a; 16];
 const ANNA: [u8; 16] = [0xa1; 16];
 const OWNERS: [u8; 16] = [0x0d; 16];
@@ -40,6 +42,10 @@ impl Standing for Look {
     fn stands(&self, _: DeviceId, _: AccountId) -> Result<bool, NotKnown> {
         Ok(self.0)
     }
+}
+
+fn wall() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(WALL)
 }
 
 struct Laptop;
@@ -181,7 +187,7 @@ impl Vault {
     }
 
     fn methods(&self) -> StoreMethods<Look, Laptop> {
-        self.without_push(true).with_push(self.system())
+        self.without_push(true).with_push(self.system(), wall)
     }
 
     fn without_push(&self, stands: bool) -> StoreMethods<Look, Laptop> {
@@ -271,6 +277,17 @@ fn the_two_methods_reach_their_functions_with_the_device_of_the_token() {
 }
 
 #[test]
+fn created_is_read_from_the_wall_clock_of_the_start() {
+    let vault = Vault::new();
+    ask(&vault.methods(), SET, &create("k1", HANDLE));
+    let file = database_path(&vault.data, AccountUuid(ANNA));
+    let database = open_database(&file).unwrap();
+    let row = "SELECT created FROM push_handle";
+    let created: i64 = database.query_row(row, [], |row| row.get(0)).unwrap();
+    assert_eq!(created.try_into(), Ok(WALL));
+}
+
+#[test]
 fn a_set_takes_away_the_row_of_a_revoked_device() {
     let vault = Vault::new();
     vault.put(PHONE, OLD);
@@ -286,7 +303,7 @@ fn inv_4_a_revoked_caller_writes_nothing() {
     vault.put(LAPTOP, OLD);
     // Revoked before the call: the look before it.
     let refused = ask(
-        &vault.without_push(false).with_push(vault.system()),
+        &vault.without_push(false).with_push(vault.system(), wall),
         SET,
         &create("k1", HANDLE),
     );

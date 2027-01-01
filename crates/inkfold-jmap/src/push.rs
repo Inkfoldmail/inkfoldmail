@@ -62,8 +62,9 @@ pub fn get(
 /// revoked. The create runs first, then the destroys (SCR-061, 1.5).
 ///
 /// # Errors
-/// `forbidden` if `standing` has not `device` and there is a create; else a failure of the store. A failure
-/// in a destroy leaves the create of the same call done: the store's calls are transactions of their own.
+/// `forbidden` if `standing` has not `device`: nothing is done then (INV-4). Else a failure of the store. A
+/// failure in a destroy leaves the create of the same call done: the store's calls are transactions of their
+/// own (SCR-159).
 pub fn set(
     call: PushSet,
     handle: &AccountHandle,
@@ -72,6 +73,9 @@ pub fn set(
     now: i64,
     standing: &[[u8; 16]],
 ) -> Result<Answer, MethodErrorType> {
+    if !standing.contains(&device) {
+        return Err(MethodErrorType::Forbidden);
+    }
     let own = DeviceId(device);
     let mut answer = PushSetAnswer {
         account_id: call.account_id,

@@ -33,7 +33,8 @@ pub struct StoreMethods<S, C> {
     standing: Arc<S>,
     /// [`HANDLERS`](inkfold_jmap::HANDLERS) in the program.
     table: &'static [(Method, Handler)],
-    system: Option<Arc<SystemDb>>,
+    /// With the wall clock of the start, for `created`.
+    system: Option<(Arc<SystemDb>, fn() -> SystemTime)>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -53,10 +54,11 @@ impl<S, C> StoreMethods<S, C> {
     }
 
     /// With this the vault has `PushSubscription/get` and `/set`, which are in no table. `set` reads in
-    /// `system.db` which devices of its caller's account stand. Without it the two are `unknownMethod`.
+    /// `system.db` which devices of its caller's account stand, and takes its time from `wall`. Without it the two
+    /// are `unknownMethod`.
     #[must_use]
-    pub fn with_push(mut self, system: Arc<SystemDb>) -> Self {
-        self.system = Some(system);
+    pub fn with_push(mut self, system: Arc<SystemDb>, wall: fn() -> SystemTime) -> Self {
+        self.system = Some((system, wall));
         self
     }
 }
@@ -87,7 +89,7 @@ pub struct OfOne<S> {
     store: Arc<AccountStore>,
     standing: Arc<S>,
     table: &'static [(Method, Handler)],
-    system: Option<Arc<SystemDb>>,
+    system: Option<(Arc<SystemDb>, fn() -> SystemTime)>,
     account: AccountId,
     device: DeviceId,
     auth: AuthContext,
@@ -120,10 +122,11 @@ impl<S: Standing> OfOne<S> {
             }));
         }
         let call = arguments.into_type().map_err(invalid)?;
-        let system = self.system.clone().ok_or(MethodErrorType::UnknownMethod)?;
+        let system = self.system.clone();
+        let (system, wall) = system.ok_or(MethodErrorType::UnknownMethod)?;
         Ok(Box::new(move |handle| {
             let standing = standing_devices(&system, account, device)?;
-            let since = SystemTime::now().duration_since(UNIX_EPOCH);
+            let since = wall().duration_since(UNIX_EPOCH);
             let now = since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
             push_set(call, handle, device.0, &NoQueue, now, &standing)
         }))

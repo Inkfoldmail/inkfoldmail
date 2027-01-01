@@ -450,6 +450,79 @@ fn private_bytes_absent(path: &Path, samples: &[&[u8]]) {
 }
 
 #[test]
+fn restarting_with_the_example_install_publishes_the_shared_descriptor() {
+    let expected: &[u8; 249] = include_bytes!(
+        "../../../../../inkfold-testkit/tests/fixtures/scr-070-install-descriptor.bin"
+    );
+    let scratch = fixture();
+    // The publicly documented SCR-070 example uses this fixture signing input.
+    let identity = SigningKey::from_seed(&[0xc2; 32]);
+    let domains = ["example.org".to_owned()];
+    let mut inputs = inputs(&identity, &domains);
+    inputs.name = "Example home";
+    inputs.host = "vault.example.org".to_owned().try_into().unwrap();
+    inputs.port = NonZeroU16::new(443).unwrap();
+    inputs.roster = [0xa2; 32];
+    inputs.login = "owner@example.org";
+    let install = Install {
+        id: [
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d,
+            0x1e, 0x1f,
+        ],
+        name: inputs.name.to_owned(),
+        identity_pub: identity.public_half(),
+        access_mode: AccessMode::Tailnet,
+        created: 1_798_502_400,
+    };
+    {
+        let _locks = lock_layout(&scratch).unwrap();
+        let db = Founding::open(&scratch.path(SYSTEM)).unwrap();
+        assert_eq!(db.write_install(&install), Ok(Ok(())));
+        assert_eq!(db.can_found(), Ok(true));
+        assert!(!scratch.path(DESCRIPTOR_PATH).exists());
+    }
+
+    let mut deliveries = 0;
+    let expires = first_owner(
+        &scratch,
+        &inputs,
+        |_| Ok(()),
+        |text| {
+            deliveries += 1;
+            let mut secret = Zeroizing::new([0; 16]);
+            let invite = read_invite(&text, &mut secret).unwrap();
+            let stored = fs::read(scratch.path(DESCRIPTOR_PATH)).unwrap();
+            let descriptor = read_descriptor(
+                &stored,
+                &invite.identity_key.0,
+                &mut DescriptorBudget {
+                    bytes: MAX_DESCRIPTOR_LEN,
+                    fields: 6,
+                },
+            )
+            .unwrap();
+            let base = base_address(invite.host.get(), invite.port.get()).unwrap();
+            assert_eq!(descriptor.base, base);
+            assert_eq!(descriptor.mode, Mode::Tailnet);
+            assert_eq!(descriptor.install_id, invite.install_id.0);
+            assert_eq!(descriptor.roster_fingerprint, invite.roster_fingerprint.0);
+            assert_eq!(invite.identity_key.0, install.identity_pub);
+            assert_eq!(invite.spki.0, inputs.spki);
+        },
+    );
+    assert_eq!(expires, Ok(EXPIRES));
+    assert_eq!(deliveries, 1);
+    let published = fs::read(scratch.path(DESCRIPTOR_PATH)).unwrap();
+    assert_eq!(published.as_slice(), expected);
+    let reopened = read_install(&scratch, false).unwrap();
+    assert_eq!(reopened.created, install.created);
+    assert_eq!(
+        first_owner(&scratch, &inputs, |_| Ok(()), no_display),
+        Err(Refused::Complete)
+    );
+}
+
+#[test]
 fn one_or_two_domains_found_once_with_a_matching_invitation_under_both_locks() {
     for domains in [
         vec!["example.test".to_owned()],

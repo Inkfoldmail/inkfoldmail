@@ -1217,21 +1217,9 @@ fn a_late_enrolment_gets_no_answer_and_goes_on() {
 
 /// SCR-070, "Example": the descriptor as it is stored.
 fn descriptor() -> Vec<u8> {
-    let hex = concat!(
-        "696e6b666f6c646d61696c2f76312f7369672f696e7374616c6c2d64657363726970746f72",
-        "0000000000000010101112131415161718191a1b1c1d1e1f",
-        "000000000000000c4578616d706c6520686f6d65",
-        "000000000000001968747470733a2f2f7661756c742e6578616d706c652e6f7267",
-        "00000000000000077461696c6e6574",
-        "0000000000000020a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
-        "0000000000000008000000006b32f800",
-        "38552e5fe023cd74fb95383255d6e2c11cb0ab378a3c9644ea4fd771005726f0",
-        "9dbe690040dfffdee0ad051369506810cb070348a7a05fcf0fb16be8f86f460b",
-    );
-    let bytes: Vec<u8> = (0..hex.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
-        .collect();
+    let stored: &[u8; 249] =
+        include_bytes!("../../../../inkfold-testkit/tests/fixtures/scr-070-install-descriptor.bin");
+    let bytes = stored.to_vec();
     assert_eq!(bytes.len(), 249);
     bytes
 }

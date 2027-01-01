@@ -470,23 +470,26 @@ enum AdoptionError {
 
 struct AdoptionParent {
     path: PathBuf,
-    file: File,
+    fd: rustix::fd::OwnedFd,
 }
 
 impl AdoptionParent {
     fn open(path: PathBuf) -> std::result::Result<Self, AdoptionError> {
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let file = rustix::fs::open(&path, flags, rustix::fs::Mode::empty())
-            .map_err(|_| AdoptionError::Refused)?;
-        Ok(Self {
-            path,
-            file: File::from(file),
-        })
+        let fd = rustix::fs::open(
+            path.as_os_str().as_bytes(),
+            flags,
+            rustix::fs::Mode::empty(),
+        )
+        .map_err(|_| AdoptionError::Refused)?;
+        Ok(Self { path, fd })
     }
 
     fn unchanged(&self) -> bool {
-        self.file.metadata().is_ok_and(|opened| {
-            fs::symlink_metadata(&self.path).is_ok_and(|named| same(&opened, &named))
+        rustix::fs::fstat(&self.fd).is_ok_and(|opened| {
+            fs::symlink_metadata(&self.path).is_ok_and(|named| {
+                i128::from(opened.st_dev) == i128::from(named.dev()) && opened.st_ino == named.ino()
+            })
         })
     }
 
@@ -499,7 +502,7 @@ impl AdoptionParent {
     }
 
     fn move_to(&self, target: &Self, name: &str) -> bool {
-        renameat_with(&self.file, name, &target.file, name, RenameFlags::NOREPLACE).is_ok()
+        renameat_with(&self.fd, name, &target.fd, name, RenameFlags::NOREPLACE).is_ok()
     }
 }
 

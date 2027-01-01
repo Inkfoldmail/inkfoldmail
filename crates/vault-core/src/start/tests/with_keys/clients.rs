@@ -716,6 +716,72 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[test]
+fn a_live_link_does_not_admit_enrolment_with_two_configured_pins() {
+    use inkfold_tenancy::system::{
+        AccountId, DeviceId, InviteScope, Lifetime, NewInvite, QuotaLimit, Role, SystemDb,
+    };
+    use inkfold_wire::{FixedBytes, RegistrationStart, write};
+
+    const INVITE: u8 = 0x41;
+    const PATH: &str = "/enrol/password/start";
+
+    let home = members();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let system = SystemDb::open(&home.path("data/system.db")).unwrap();
+    let invite = NewInvite {
+        account: AccountId([INVITE; 16]),
+        has_folder: false,
+        key: public(INVITE),
+        login: "b@example.org".to_owned(),
+        role: Role::Member,
+        quota: QuotaLimit::new(1 << 30).unwrap(),
+        outbound_per_day: QuotaLimit::new(1).unwrap(),
+        lifetime: Lifetime::new(3_600).unwrap(),
+    };
+    let owner = InviteScope::new(&system, AccountId(OWNER), DeviceId(OWNERS.device));
+    owner
+        .set_invites(
+            &[invite],
+            &[],
+            i64::try_from(now.as_secs()).unwrap(),
+            |made, _| {
+                assert!(made[0].is_ok());
+                true
+            },
+        )
+        .unwrap();
+    drop(system);
+
+    let mut vault = launch(home, &[(TWO_EDGES, "1")]);
+    serves(&vault.home, &mut vault.started);
+    let mut edge = Edge::up(vault.link);
+    // A delivery on the authenticated link proves the vault is already past Welcome.
+    assert_eq!(edge.deliver(&Record::new(1, ANNA[0])), Said::Ack(1));
+
+    let body = write(&RegistrationStart {
+        registration_request: FixedBytes([8; 32]),
+    })
+    .unwrap();
+    let send = |nonce| {
+        let proof =
+            crate::http::enrolment_proof(INVITE, INVITE, "POST", PATH, &body, nonce, now.as_secs());
+        let mut request = format!(
+            "POST {PATH} HTTP/1.1\r\nHost: vault.example.org\r\nDPoP: {proof}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        request.extend_from_slice(&body);
+        vault.send(&request).0
+    };
+    let challenge = send("");
+    assert_eq!(challenge.said(), "401 use_dpop_nonce nonce");
+    let reply = send(challenge.nonce().unwrap());
+    assert!(reply.status.starts_with("503"), "{}", reply.said());
+    assert!(reply.body.contains("x-inkfoldmail:error:edgeUnreachable"));
+    assert_eq!(vault.fake.seen.questions.load(SeqCst), 0);
+}
+
+#[test]
 fn no_path_is_served_by_both_checks() {
     let vault = served(&[]);
     let theirs = paths_of_vault_auth();

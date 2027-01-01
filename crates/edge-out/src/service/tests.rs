@@ -703,6 +703,12 @@ async fn the_parcels_of_ended_submissions_are_removed_every_600_s() {
             assert_eq!(vault.hear().await, Heard::Store(0));
             vault.take(1, 1).await;
             world.end(1, End::Delivered);
+        })
+        .await;
+    // A new service: nothing is removed before its first 600 s are over.
+    world
+        .run(async {
+            settle().await;
             assert_eq!(world.root.files("ready"), 2);
             advance(Duration::from_millis(599_999)).await;
             settle().await;

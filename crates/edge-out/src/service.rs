@@ -254,9 +254,8 @@ fn decide(
         then,
     };
     while let Some(job) = jobs.blocking_recv() {
-        let live = live.load(Ordering::SeqCst);
         let result = match job {
-            Job::Connected(connection) if present(connection, live) => {
+            Job::Connected(connection) => {
                 serving = connection;
                 taker.connected().and_then(|hello| {
                     let mut bytes = Vec::new();
@@ -268,19 +267,17 @@ fn decide(
             }
             Job::Frame(connection, bytes, slot) => {
                 drop(slot);
-                if connection != serving || !present(connection, live) {
+                if connection != serving || !present(connection, live.load(Ordering::SeqCst)) {
                     continue;
                 }
                 frame(&mut taker, &bytes, now())
             }
-            Job::Finals if serving != 0 && present(serving, live) => {
-                taker.finals(now()).map(|codes| (codes, None))
-            }
+            // For a connection that has closed, `pass` throws the codes away, and `connected` forgets them.
+            Job::Finals => taker.finals(now()).map(|codes| (codes, None)),
             Job::RemoveOld => match store.remove_old(now()) {
                 Ok(()) => continue,
                 Err(_) => Err(Fault::Stopped(Vec::new())),
             },
-            Job::Connected(_) | Job::Finals => continue,
         };
         match result {
             Ok((codes, accepted)) => {

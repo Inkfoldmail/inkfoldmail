@@ -87,8 +87,8 @@ impl Store {
         }
     }
 
-    /// Takes over what the file holds. *Spent* tokens are only added, because the model counts them: a login, a
-    /// logout and [`Self::prune`] take them away.
+    /// Takes over what the file holds. *Spent* tokens are only added, because the model counts them: a login and
+    /// [`Self::prune`] take them away.
     fn load(&mut self) {
         let read = self.on_file(|db, now| {
             let (_, mut tokens) = state(&db.conn, PHONE, now)?.unwrap();
@@ -198,9 +198,6 @@ impl Store {
         let Some(ended) = ended else {
             return self.memory.logout(token);
         };
-        if ended.is_ok() {
-            self.memory.spent.clear();
-        }
         self.load();
         ended.is_ok()
     }

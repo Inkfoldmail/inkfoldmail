@@ -1,6 +1,6 @@
-//! Step 6 of the start: the link's private key (SCR-074, part 2). Only a test install has a way to get it, from standard
-//! input, and only a build with the feature `test-install` contains it. **This is no format for keys at rest.** The key
-//! is checked and handed to the link (card T20d2).
+//! Step 6 of the start: the link's private key and the seed of the Directory key (SCR-074, part 2; SCR-122). Only a test
+//! install has a way to get them, from standard input, and only a build with the feature `test-install` contains it.
+//! **This is no format for keys at rest.** The keys are checked and handed to the link (card T20d2) and to the Directory (card T17d2).
 //!
 //! Not reviewed by a cryptographer. For disposable test keys only.
 
@@ -12,6 +12,7 @@ use std::io::{ErrorKind, Read};
 use inkfold_config::{Error, Verified};
 use inkfold_config::{Link, TEST_MARKER};
 use inkfold_obs::{error, warn};
+use inkfold_signed::ed25519::SigningKey;
 
 use crate::edge_link::Key;
 #[cfg(feature = "test-install")]
@@ -47,6 +48,10 @@ pub enum Locked {
     #[cfg(feature = "test-install")]
     #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls unlock_both"))]
     OtherClientKey,
+    #[cfg(feature = "test-install")]
+    OtherDirectoryKey,
+    #[cfg(feature = "test-install")]
+    DirectoryKeyIsLinkKey,
 }
 
 impl Locked {
@@ -89,6 +94,16 @@ impl Locked {
                     "refusing to start: the key for clients is not that of the configured certificate"
                 );
             }
+            #[cfg(feature = "test-install")]
+            Self::OtherDirectoryKey => {
+                error!(
+                    "refusing to start: the key of the Directory is not vault.directory_key of the configuration"
+                );
+            }
+            #[cfg(feature = "test-install")]
+            Self::DirectoryKeyIsLinkKey => {
+                error!("refusing to start: the key of the Directory is the key of the link");
+            }
         }
     }
 }
@@ -108,28 +123,49 @@ pub fn log_marker() {
 
 /// Refuses, and does not read `input`.
 #[cfg(not(feature = "test-install"))]
-pub fn unlock(_input: File, _link: &Link) -> Result<Key, Locked> {
+pub fn unlock(
+    _input: File,
+    _link: &Link,
+    _directory_key: &[u8; 32],
+) -> Result<(Key, SigningKey), Locked> {
     Err(Locked::NoWay)
 }
 
-/// Reads the one item from `input` to its end: the link's key, PKCS#8.
+/// Reads the two items from `input` to its end: the link's key, PKCS#8, and the 32-byte seed of the Directory key,
+/// whose public half is `directory_key` (SCR-122).
 ///
 /// `input` is a copy of the descriptor of standard input, and never `std::io::stdin()`, which reads into a buffer of
 /// its own that nobody wipes.
 #[cfg(feature = "test-install")]
-pub fn unlock(input: File, link: &Link) -> Result<Key, Locked> {
+pub fn unlock(
+    input: File,
+    link: &Link,
+    directory_key: &[u8; 32],
+) -> Result<(Key, SigningKey), Locked> {
     let bytes = read(input, BUDGET)?;
     let items = items(&bytes, BUDGET)?;
-    let [key] = &*items else {
+    let [key, seed] = &*items else {
         return Err(Locked::WrongCount);
     };
     // Borrowed from the wiped buffer: no copy is made here. It takes Ed25519 only (SCR-084, decision 2).
     let key = any_eddsa_type(&PrivatePkcs8KeyDer::from(*key)).map_err(|_| Locked::KeyRefused)?;
+    // Borrowed too. All items are of their kind before one is matched (SCR-112, decision 3).
+    let seed: &[u8; 32] = (*seed).try_into().map_err(|_| Locked::KeyRefused)?;
+    let directory = SigningKey::from_seed(seed);
     let certificate = vec![link.vault_certificate.clone().into()];
     // An answer that says "unknown" is a refusal too.
     let key = CertifiedKey::new(certificate, key);
     key.keys_match().map_err(|_| Locked::OtherLinkKey)?;
-    Ok(std::sync::Arc::new(key))
+    // Public halves, so `==` is enough. That of the link ends its SubjectPublicKeyInfo.
+    let public = directory.public_half();
+    if public != *directory_key {
+        return Err(Locked::OtherDirectoryKey);
+    }
+    let link_public = key.key.public_key().ok_or(Locked::KeyRefused)?;
+    if link_public.as_ref().ends_with(&public) {
+        return Err(Locked::DirectoryKeyIsLinkKey);
+    }
+    Ok((std::sync::Arc::new(key), directory))
 }
 
 /// The certificate of the listener for clients, for step 2 of the start in a test install: without the table `client`

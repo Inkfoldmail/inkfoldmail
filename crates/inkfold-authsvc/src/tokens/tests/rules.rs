@@ -99,9 +99,17 @@ fn after_a_login_or_a_logout_a_thief_has_nothing() {
         } else {
             Some(store.login())
         };
-        for old in [&first, &second, &third, &fourth] {
-            assert_eq!(store.judge(&old.refresh_token), Judgment::Unknown);
-            assert_eq!(store.unchanged(&old.refresh_token), Kind::Invalid);
+        // After a logout the *spent* ones stay: the third was spent by the logout itself.
+        let reused = (Judgment::Reused, Kind::Reused);
+        let gone = (Judgment::Unknown, Kind::Invalid);
+        let after_logout = [reused, reused, (Judgment::LateCopy, Kind::Invalid), gone];
+        for (old, after) in [&first, &second, &third, &fourth]
+            .into_iter()
+            .zip(after_logout)
+        {
+            let (judgment, kind) = if logout { after } else { gone };
+            assert_eq!(store.judge(&old.refresh_token), judgment);
+            assert_eq!(store.unchanged(&old.refresh_token), kind);
             assert!(!store.uses(&old.access_token));
             // A late copy of a logout does not end the new login.
             assert!(!store.logout(&old.access_token));
@@ -403,8 +411,231 @@ fn a_step_that_was_not_stored_gives_no_answer() {
     assert_eq!(step().store(|_, _| Err("disk")), Err("disk"));
     let stored = step().store(|tokens, spent| {
         assert!(tokens.newest.is_none() && tokens.access.is_empty());
-        assert!(matches!(spent, SpentChange::ForgetAll));
+        // One pair, nothing replaced.
+        assert!(matches!(spent, SpentChange::Keep));
         Ok::<_, &str>(())
     });
     assert_eq!(stored, Ok(Ok(())));
+}
+
+/// What a thief with the device's key and its pair does (SCR-091, "What the model shows"). At the end the device sends its
+/// own token, 120 s and 121 s later.
+#[test]
+#[allow(clippy::too_many_lines, reason = "the table of SCR-091, row by row")]
+fn inv_4_a_theft_before_a_logout_is_still_reused() {
+    type Theft = fn(&mut Store, &Pair);
+    // Whether the device is revoked after 120 s and after 121 s.
+    const ASKED: [bool; 2] = [false, false];
+    const AFTER: [bool; 2] = [false, true];
+    const ALWAYS: [bool; 2] = [true, true];
+    let rows: [(&str, Theft, [bool; 2]); 13] = [
+        (
+            "no logout: refresh, use",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+            },
+            AFTER,
+        ),
+        (
+            "logout at once, with the stolen access token",
+            |store, pair| assert!(store.logout(&pair.access_token)),
+            ASKED,
+        ),
+        (
+            "refresh, logout with the stolen access token",
+            |store, pair| {
+                store.refresh(&pair.refresh_token);
+                assert!(store.logout(&pair.access_token));
+            },
+            ASKED,
+        ),
+        (
+            "refresh, logout with the new access token",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.logout(&own.access_token));
+            },
+            AFTER,
+        ),
+        (
+            "refresh, use, logout",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+                assert!(store.logout(&own.access_token));
+            },
+            AFTER,
+        ),
+        (
+            "refresh, use, 121 s, logout",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+                store.now += 121;
+                assert!(store.logout(&own.access_token));
+            },
+            ALWAYS,
+        ),
+        (
+            "refresh, use, refresh, logout",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+                let next = store.refresh(&own.refresh_token);
+                assert!(store.logout(&next.access_token));
+            },
+            AFTER,
+        ),
+        (
+            "refresh, use, 121 s, refresh, use, logout",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+                store.now += 121;
+                let next = store.refresh(&own.refresh_token);
+                assert!(store.uses(&next.access_token));
+                assert!(store.logout(&next.access_token));
+            },
+            ALWAYS,
+        ),
+        (
+            "refresh, use, 121 s, refresh, logout with the access token before it",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+                store.now += 121;
+                store.refresh(&own.refresh_token);
+                assert!(store.logout(&own.access_token));
+            },
+            ALWAYS,
+        ),
+        (
+            "refresh, use, 121 s, logout, refresh again",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+                store.now += 121;
+                assert!(store.logout(&own.access_token));
+                assert_eq!(store.kind(&own.refresh_token), Kind::Invalid);
+            },
+            ALWAYS,
+        ),
+        (
+            "refresh twice with one token, use, 121 s, logout",
+            |store, pair| {
+                store.refresh(&pair.refresh_token);
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.uses(&own.access_token));
+                store.now += 121;
+                assert!(store.logout(&own.access_token));
+            },
+            ALWAYS,
+        ),
+        (
+            "refresh, logout with the new access token, then the stolen one",
+            |store, pair| {
+                let own = store.refresh(&pair.refresh_token);
+                assert!(store.logout(&own.access_token));
+                assert!(!store.logout(&pair.access_token));
+            },
+            AFTER,
+        ),
+        (
+            "use the stolen access token, logout with it",
+            |store, pair| {
+                assert!(store.uses(&pair.access_token));
+                assert!(store.logout(&pair.access_token));
+            },
+            ASKED,
+        ),
+    ];
+    for (name, theft, revoked) in rows {
+        for (late, revoked) in [120, 121].into_iter().zip(revoked) {
+            let (mut store, first) = Store::logged_in();
+            theft(&mut store, &first);
+            store.now += late;
+            let expected = if revoked { Kind::Reused } else { Kind::Invalid };
+            assert_eq!(
+                store.kind(&first.refresh_token),
+                expected,
+                "{name}, {late} s"
+            );
+        }
+    }
+}
+
+#[test]
+fn inv_4_after_a_logout_the_live_tokens_are_invalid_and_the_spent_ones_stay() {
+    let (mut store, first) = Store::logged_in();
+    // The end of the first is the earlier of its own and that of the pair that replaced it.
+    let end = store.now + 30 * DAY;
+    store.now += 100;
+    let second = store.refresh(&first.refresh_token);
+    assert!(store.uses(&second.access_token));
+    // *Replaced* and *newest*, and the logout is with the access token of the older pair.
+    let third = store.refresh(&second.refresh_token);
+    assert!(store.logout(&second.access_token));
+    for late in [0, 121] {
+        store.now += late;
+        for old in [&second, &third] {
+            assert_eq!(store.judge(&old.refresh_token), Judgment::Unknown);
+            assert_eq!(store.unchanged(&old.refresh_token), Kind::Invalid);
+        }
+        for old in [&first, &second, &third] {
+            assert!(!store.uses(&old.access_token));
+        }
+        let spent = [Judgment::LateCopy, Judgment::Reused][usize::from(late > 0)];
+        assert_eq!(store.judge(&first.refresh_token), spent);
+    }
+    store.now = end - 1;
+    assert_eq!(store.unchanged(&first.refresh_token), Kind::Reused);
+    store.now = end;
+    assert_eq!(store.unchanged(&first.refresh_token), Kind::Invalid);
+}
+
+/// The event alone, with no use before it.
+#[test]
+fn inv_4_a_logout_alone_spends_the_replaced_token() {
+    for with_the_newest_pair in [true, false] {
+        let (mut store, first) = Store::logged_in();
+        // The end of the first, which is the earlier of the two.
+        let end = store.now + 30 * DAY;
+        store.now += 100;
+        let second = store.refresh(&first.refresh_token);
+        let pair = if with_the_newest_pair {
+            &second
+        } else {
+            &first
+        };
+        assert!(store.logout(&pair.access_token));
+        store.now += 121;
+        let expected = if with_the_newest_pair {
+            Kind::Reused
+        } else {
+            Kind::Invalid
+        };
+        assert_eq!(store.kind(&first.refresh_token), expected);
+        assert_eq!(store.kind(&second.refresh_token), Kind::Invalid);
+        // What the logout has spent stays until its own end, and no longer.
+        store.now = end - 1;
+        assert_eq!(store.kind(&first.refresh_token), expected);
+        store.now = end;
+        assert_eq!(store.kind(&first.refresh_token), Kind::Invalid);
+    }
+}
+
+#[test]
+fn after_a_logout_a_login_forgets_all() {
+    let (mut store, first) = Store::logged_in();
+    let second = store.refresh(&first.refresh_token);
+    assert!(store.logout(&second.access_token));
+    store.now += 121;
+    let new = store.login();
+    for old in [&first, &second] {
+        assert_eq!(store.unchanged(&old.refresh_token), Kind::Invalid);
+        // A late copy of the logout does not end the new login.
+        assert!(!store.logout(&old.access_token));
+    }
+    assert!(store.uses(&new.access_token));
 }

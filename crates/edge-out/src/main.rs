@@ -3,12 +3,18 @@
 
 use std::process::ExitCode;
 
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24c2 serves with it"))]
+mod accept;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b sends with it"))]
+mod attempt;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f sends with it"))]
 mod client;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
 mod connect;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f signs with it"))]
 mod dkim;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
+mod fetch;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
 mod outcome;
 mod sandbox;

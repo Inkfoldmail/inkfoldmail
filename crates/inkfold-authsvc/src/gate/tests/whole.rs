@@ -4,6 +4,11 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
+use opaque_ke::ksf::Identity;
+use opaque_ke::{CipherSuite, ClientLogin, Ristretto255, TripleDh};
+use rand_core::OsRng;
+use sha2::Sha512;
+
 use super::fixture::Asked::{
     FindAccess, FindRefresh, LogOut, LoginFinish, LoginStart, PasswordFinish, PasswordStart,
     UseAccess,
@@ -206,8 +211,14 @@ fn a_proof_without_a_token_may_have_12_items() {
     for (ath, answer) in [(None, None), (Some("token"), Some(too_large))] {
         let proof = vault.proof(ath, "/auth/refresh", NOW).text();
         let mut budget = WITHOUT_TOKEN;
-        let checked =
-            account.check_without_token(proof.as_bytes(), &mut budget, standing, &request, NOW);
+        let checked = account.check_without_token(
+            Some(PHONE),
+            proof.as_bytes(),
+            &mut budget,
+            standing,
+            &request,
+            NOW,
+        );
         assert_eq!(checked.err(), answer);
     }
 }
@@ -265,4 +276,100 @@ fn inv_7_nothing_that_holds_a_hash_an_id_or_a_nonce_can_be_printed() {
         !Probe::<Refusal>::HAS_DEBUG,
     ];
     assert_eq!(printable, [false; 10]);
+}
+
+/// The client's side of the suite, as in `login`.
+struct Client;
+
+impl CipherSuite for Client {
+    type OprfCs = Ristretto255;
+    type KeyExchange = TripleDh<Ristretto255, Sha512>;
+    type Ksf = Identity;
+}
+
+#[test]
+fn one_device_fills_only_its_own_cache() {
+    let (mut vault, pair) = Vault::logged_in();
+    let settings = Settings {
+        max_entries: 8,
+        limits: dpop::Limits::new(60, 60, 64).unwrap(),
+        nonce_seconds: 300,
+    };
+    vault.gate = Gate::new(vault.store.clone(), vault.store.clone(), settings);
+    let laptops = vault.state().log_in(LAPTOP, NOW).access_token;
+    let started = ClientLogin::<Client>::start(&mut OsRng, b"throwaway-1").unwrap();
+    let ke1: [u8; KE1_LEN] = started.message.serialize()[..].try_into().unwrap();
+    let start = |device| {
+        let proof = vault.proof_of(device, None, "/auth/login/start", NOW);
+        let (text, url) = (proof.text(), url("/auth/login/start"));
+        let answer = run(vault
+            .gate
+            .login_start(device, &ke1, &signed(&text, &url), NOW));
+        refusal(answer).map(|no| no.0)
+    };
+    let mut refused = Vec::new();
+    while refused.last() != Some(&Some(Refusal::FreshNonce)) {
+        refused.push(start(PHONE));
+        assert!(refused.len() < 100);
+    }
+    assert!(
+        refused
+            .iter()
+            .any(|why| matches!(why, Some(Refusal::Wait(_))))
+    );
+    assert_eq!(refused.len(), 9);
+
+    let proof = vault.proof_of(LAPTOP, Some(&laptops), "/jmap", NOW);
+    let step = good(vault.step_1(&laptops, &proof, Purpose::Any, NOW));
+    let _caller = good(vault.step_2(step, NOW));
+    assert_eq!(start(LAPTOP), None);
+    assert_eq!(
+        vault.uses(&pair.access_token, NOW),
+        Some((Refusal::FreshNonce, true))
+    );
+}
+
+#[test]
+fn inv_4_a_proof_moved_to_a_device_with_the_same_key_has_no_effect() {
+    let (vault, phones) = Vault::logged_in();
+    let key = vault.state().device(PHONE).key;
+    vault.state().device(LAPTOP).key = key;
+    // The key of the laptop is the phone's, so its tokens are bound to the same thumbprint.
+    let laptops = vault.state().log_in(LAPTOP, NOW);
+    vault.log();
+
+    // Without a token the device is named in the body, and `bh` covers the body.
+    let proof = vault.proof(None, "/auth/login/start", NOW).text();
+    let url_of = url("/auth/login/start");
+    let moved = Signed {
+        body_sha256: sha256(b"another body, which names the laptop"),
+        ..signed(&proof, &url_of)
+    };
+    // The phone uses it first, whatever the answer: its `jti` is then used.
+    let sent = signed(&proof, &url_of);
+    let _used = run(vault.gate.login_start(PHONE, &[0; KE1_LEN], &sent, NOW));
+    vault.log();
+    // It passes the laptop's own cache and fails at step 2.
+    let refused = run(vault.gate.login_start(LAPTOP, &[0; KE1_LEN], &moved, NOW));
+    assert_eq!(refusal(refused), Some((Refusal::BadProof, true)));
+    assert!(!vault.log().contains(&LoginStart));
+
+    // With one, `ath` names the token and the token its device.
+    let proof = vault.proof(Some(&phones.access_token), "/jmap", NOW);
+    let mut moved = proof.clone();
+    moved.key = key_of(PHONE);
+    let refused = vault.step_1(&laptops.access_token, &moved, Purpose::Any, NOW);
+    assert_eq!(refusal(refused).map(|no| no.0), Some(Refusal::BadProof));
+    assert!(!vault.log().contains(&UseAccess));
+}
+
+/// What `Gate::forget_device` is for: a revoked device's cache goes.
+#[test]
+fn the_gate_drops_the_cache_of_a_device() {
+    let (vault, pair) = Vault::logged_in();
+    assert_eq!(vault.uses(&pair.access_token, NOW), None);
+    let account = vault.gate.proofs.account(ALICE);
+    assert_eq!(account.cached(), (vec![PHONE], false));
+    vault.gate.forget_device(PHONE);
+    assert_eq!(account.cached(), (vec![], false));
 }

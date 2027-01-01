@@ -52,7 +52,7 @@ mod as_root {
     use inkfold_config::TEST_MARKER;
     use inkfold_tenancy::system::SystemDb;
 
-    use super::fixtures::{SEED, certificate, input, pkcs8, unhex};
+    use super::fixtures::{DIRECTORY_SEED, SEED, certificate, input, pkcs8, unhex};
 
     /// The finished program, where every user can run it.
     const PROGRAM: &str = "T20D_PROGRAM";
@@ -68,14 +68,15 @@ mod as_root {
     const LOG: &str = "/tmp/t20d-log";
 
     /// The key that signed the two configurations below. Disposable.
-    const OWNER: &str = "4b8ac9c53d9a48521688e34dc1e5d4de0850c7edf9510fc5475917ff80c6ea97";
+    // Its seed is 32 bytes of 0x33, published here and never used outside a test.
+    const OWNER: &str = "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce";
     /// The public half of the key of the link, as `certificate` has it, and that of an edge. The vault refuses its own key
     /// as the pin of an edge.
     const OWN_PUBLIC: &str = "a186b06137782fa3d7561e192859cb3a09f6331d2bff92c24d158651a8a9cc81";
     const EDGE_PUBLIC: &str = "48a3e244c7c9eee6a2960aed75280d370b4f0bdaa9719a09e1d295e1d3c4b000";
     /// Of the configuration of a test install, and of any other.
-    const SIGNATURE_TEST: &str = "21af270ce9c8cd2d04296f55555b9dd8a25bc51c2b197a756df8e2402b61e2751bd07d1a424b25e67f0c224c2e04960d675acb41693f21c4c3b303b818d9de0a";
-    const SIGNATURE_REAL: &str = "09fa44a5a393015581979efc48a229ae4a992735868389170635b7442ca50e80175ae429073d78204dfb8dff608b68c6d7be0834fe9474c5c0c49cd959fff701";
+    const SIGNATURE_TEST: &str = "bf4733e78d88884ad6d4bc735cc129f5c46f3cc4a1dae304ea798dbea16b76ae9c975b45e09bd2ddf948a68f1a9732aaa7ccb42c29ae8761cc435beb2e76ac03";
+    const SIGNATURE_REAL: &str = "7061764e9bac8d3f2f900abc89c72a1a0f94957b467b24f4dbd14d6332d97cdcaace24bd14b35f5f97099285d125015d4d6c65530ba52ceed1da8e44d767ec04";
 
     /// The id of an install of the kind that this build takes, and another one of the same kind.
     fn install_ids() -> [[u8; 16]; 2] {
@@ -93,7 +94,7 @@ mod as_root {
         }
     }
 
-    /// Version 7, with the link alone, which is all that this program reads.
+    /// Version 7, with the link and the key of the Directory, which is all that this program reads.
     fn config() -> Vec<u8> {
         let id = format!("{:032x}", u128::from_be_bytes(install_ids()[0]));
         let signature = if TEST_MARKER.is_some() {
@@ -102,11 +103,17 @@ mod as_root {
             SIGNATURE_REAL
         };
         let certificate = certificate();
+        // The public half of `DIRECTORY_SEED`, by the crate that signs with it.
+        let directory = inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED)
+            .public_half()
+            .iter()
+            .fold(String::new(), |hex, byte| format!("{hex}{byte:02x}"));
         let edge = certificate.replace(OWN_PUBLIC, EDGE_PUBLIC);
         assert_ne!(edge, certificate);
         let toml = format!(
             "version = 7\ninstall_id = \"{id}\"\n[link]\nvault = \"127.0.0.1:7443\"\n\
-             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n"
+             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n\
+             [vault]\ndirectory_key = \"{directory}\"\n"
         );
         [unhex(signature), toml.into_bytes()].concat()
     }
@@ -285,7 +292,7 @@ mod as_root {
 
     #[cfg(feature = "test-install")]
     fn serves(host: &Host) {
-        let mut started = host.start(&input(&[&pkcs8(SEED)]));
+        let mut started = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
         started.stdin = None;
         until("serving", healthy);
         every_thread_is_confined(started.child.id());
@@ -348,7 +355,7 @@ mod as_root {
         // Steps 1 to 5 have no place to stop at, since `cfg(test)` is off in the program: kills at moments that
         // nobody chose.
         for _ in 0..50 {
-            let mut started = host.start(&input(&[&pkcs8(SEED)]));
+            let mut started = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
             // Closed, so that a kill can land anywhere in the start.
             started.stdin = None;
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -368,13 +375,13 @@ mod as_root {
         // Card T28e1: anything at `/data/auth` refuses at step 4, in every build (SCR-104, change 6).
         let auth = format!("{DATA}/auth");
         fs::create_dir(&auth).unwrap();
-        let mut refused = host.start(&input(&[&pkcs8(SEED)]));
+        let mut refused = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
         until("the end", || refused.child.try_wait().unwrap().is_some());
         assert_eq!(refused.child.wait().unwrap().code(), Some(1));
         let line = "vault-core: refusing to start: there is something at /data/auth: the login records belong in /auth, outside /data\n";
         assert_eq!(log(), line);
         fs::remove_dir(auth).unwrap();
-        let mut started = host.start(&input(&[&pkcs8(SEED)]));
+        let mut started = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
         until("the end", || started.child.try_wait().unwrap().is_some());
         assert_eq!(started.child.wait().unwrap().code(), Some(1));
         let line = "message=\"refusing to start: this version has no way to unlock its keys\"\n";

@@ -516,6 +516,11 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         }
     }
 
+    /// [`Proofs::forget_device`], which says when it may be called.
+    pub fn forget_device(&self, id: DeviceId) {
+        self.proofs.forget_device(id);
+    }
+
     /// Row 6: the token of the field `Authorization`.
     ///
     /// # Errors
@@ -554,7 +559,14 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         };
         let standing = standing(Some(&device));
         let (checked, time) = proofs
-            .check(proof, &mut { WITH_TOKEN }, standing, &request, now)
+            .check(
+                found.device,
+                proof,
+                &mut { WITH_TOKEN },
+                standing,
+                &request,
+                now,
+            )
             .map_err(|error| refused_proof(error, &proofs, now))?;
         let nonce = proofs.nonce(time)?;
         let allowed = if time >= found.end {
@@ -632,7 +644,7 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         Ok(caller(&found, &device, before.token, time, before.proofs))
     }
 
-    /// Ends every token of the device.
+    /// Ends every live token of the device. The *spent* ones stay (SCR-091).
     ///
     /// # Errors
     /// `InvalidToken`, or a failure.
@@ -787,7 +799,14 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         };
         let standing = standing(Some(&device));
         let (checked, time) = proofs
-            .check_without_token(proof, &mut { WITHOUT_TOKEN }, standing, &request, now)
+            .check_without_token(
+                Some(id),
+                proof,
+                &mut { WITHOUT_TOKEN },
+                standing,
+                &request,
+                now,
+            )
             .map_err(|error| refused_proof(error, &proofs, now))?;
         let nonce = proofs.nonce(time)?;
         let accepted = checked.finish(standing, &signed.body_sha256);

@@ -3,7 +3,7 @@
 - Status: **proposed.** Nothing is released by this text. **For disposable test keys only. Not reviewed by a human cryptographer.**
 - Date: 2026-12-31
 - Author: drafted by an agent for the CTO, on the CTO's ruling under card T25f, OP-2 (b): "a small request with the record alone"
-- Spec sections changed, if accepted: B5.4 (the paragraph "Submission key": the form of the signed public half), B6.12 (one label; the section is SCR-007's). `spec/SPEC.md` is not edited here. The text is under "Text the spec gains"
+- Spec sections changed, if accepted: B5.4 (the paragraph "Submission key": the form of the signed public half), the label's section, which two texts name differently: B6.12 (SCR-108; the section is SCR-007's) or B6.2 "Labels" (`spec/SPEC.md:928`, and SCR-089's header); open question 16. `spec/SPEC.md` is not edited here. The text is under "Text the spec gains"
 - Protected parts touched (B0.9): the cryptographic design in B6.1 to B6.8 (what a key signs, and how a signed object is checked); and a byte layout that the frame `SubmissionKey` of B5.3 carries and the table `submission_key` of B5.5 stores. The frame's own bytes and the table do not change
 - Invariants: none changed. INV-5 is touched (the reader takes a budget)
 - Human review needed: the CTO accepts it under the CEO's delegation, after reading it whole and after a Fable 5.2 check of it. The review of B6.9 stays owed before real mail, and it may change these bytes
@@ -58,7 +58,7 @@ Three groups of sentences, the ones that card T25f's status lists (`plan/tasks/T
 | 1,315 | 4 | **4.** `seal_epoch` | u32, big-endian |
 | 1,319 | 8 | the length of `install_id`: 16 | |
 | 1,327 | 16 | **5.** `install_id` | 16-byte id |
-| 1,343 | 64 | the signature: Ed25519 by the edge seal key over bytes 0 to 1,342 | |
+| 1,343 | 64 | the signature by the edge seal key over bytes 0 to 1,342. SCR-108 says "the 64 bytes of the signature" and does not name the algorithm for this object (open question 1) | |
 
 The sum (*worked out*):
 
@@ -123,7 +123,7 @@ As card T25f has it in deliverable 2 and OP-6 (a) (`plan/tasks/T25.md:1054`, `:1
 
 **Where the card is stricter than SCR-108.** SCR-108, decision 5: "*The vault* can check the record's form and compute the key id with `inkfold-signed`. It does not need to trust it: a client that is shown a false record refuses it" (*quoted*, `:148`). The card checks the signature, the epoch and the install, because "the vault acts on `ends`" (`plan/tasks/T25.md:1054`): by SCR-061 a waiting row whose key has ended, or is not kept, becomes `keyExpired` (`scr/061-jmap-methods.md:333`), which tells the member that sending again is safe.
 
-*Why stricter is safe* (*judgment*): every rule above refuses only what an honest edge of this install never writes, so no honest record is lost. What a refused record then does is the card's (`end` answers `Err`, and "`Err` writes nothing and sends nothing", `plan/tasks/T25.md:1056`): a member is never told "safe to send again" on a record that the vault could not check. *Its cost:* a row can wait longer. The case of a seal key taken out of the configuration is the card's OP-5 and is not ruled here.
+*Why stricter is safe* (*judgment*): every rule above refuses only what an honest edge of this install never writes, **if two things hold** that no accepted text binds: the edge's writer puts the epoch of the key that signs into `seal_epoch` (open question 3), and the seal key that signed is still in the vault's configuration (the card's OP-5). Where they hold, no honest record is lost; where they do not, an honest record is refused, and the fault is on the side of waiting. What a refused record then does is the card's (`end` answers `Err`, and "`Err` writes nothing and sends nothing", `plan/tasks/T25.md:1056`): a member is never told "safe to send again" on a record that the vault could not check. *Its cost:* a row can wait longer. The case of a seal key taken out of the configuration is the card's OP-5 and is not ruled here.
 
 **What the check does not give.** Every epoch in the configured list counts, so a record signed with a stolen old seal key passes, as `seal::check` says of the seal (*read*, `seal.rs:252`). That is O-24, open (SCR-089, `scr/089-edge-seal-bytes.md:67`).
 
@@ -131,7 +131,7 @@ As card T25f has it in deliverable 2 and OP-6 (a) (`plan/tasks/T25.md:1054`, `:1
 
 ## 3. What this departs from
 
-ADR-006, point 1 (**proposed**; `adr/006-submission-key-retention.md:37-43`): "Each submission key is published as `{key_id, pub, not_before, not_after}`, signed with the edge seal key under the label `inkfoldmail/v1/sig/submission-key`, by the rule of ADR-003 point 2, where `not_after = not_before + 8 days`. `key_id` is the SHA-256 of the submission public key (ADR-018 point 1)."
+ADR-006, point 1 (**proposed**; `adr/006-submission-key-retention.md:38-43`): "Each submission key is published as `{key_id, pub, not_before, not_after}`, signed with the edge seal key under the label `inkfoldmail/v1/sig/submission-key`, by the rule of ADR-003 point 2, where `not_after = not_before + 8 days`. `key_id` is the SHA-256 of the submission public key (ADR-018 point 1)."
 
 | | ADR-006, point 1 | This request (SCR-108, decision 5) |
 |---|---|---|
@@ -192,13 +192,13 @@ with the pinned vector as its argument. It printed `ad42b3d8669605eb351273b945e2
 
 **B5.4, "Submission key",** after "signs the public half with the edge seal key": "The signed record is the label `inkfoldmail/v1/sig/submission-key` and five fields in the form of B6.12, in this order: `pub` (nested: `suite`, a u16, `00 02`; `key`, 1,216 bytes), `not_before` (u64), `not_after` (u64, exactly `not_before` + 691,200), `seal_epoch` (u32), `install_id` (16 bytes); then the 64 bytes of the signature: 1,407 bytes. The key's id is SHA-256 of the 1,216 bytes of `key`. The key ends 1,814,400 seconds after `not_before`."
 
-**B6.12:** the label `inkfoldmail/v1/sig/submission-key`.
+**B6.12 or B6.2** (open question 16)**:** the label `inkfoldmail/v1/sig/submission-key`.
 
 ## 7. Tests that the build card carries
 
 Those of card T25f (`plan/tasks/T25.md:1059-1068`), unchanged: the example of section 4, built in the test; one byte changed at each offset; 1,406 and 1,408 bytes, and a budget one byte and one field short; a key that the list has not, the key of another epoch, another install, suite `00 01`, `not_after` one off, `not_before` of `u64::MAX`; and the tests of `end` and of `submission_keys`. Its "By hand" too.
 
-From SCR-108, test 8, the part that concerns this object: a signature made for another object of the registry never holds for a key record. Card T25f does not list it (open question 12).
+From SCR-108, test 8, the part that concerns this object: a signature made for another object of the registry never holds for a key record. Card T25f does not list it (open question 13).
 
 ## Effects elsewhere (nothing is edited here, but card T25f's status)
 
@@ -216,8 +216,8 @@ Every place where SCR-108 is silent or two texts differ. **None is answered here
 
 | # | Question | What the texts say |
 |---|---|---|
-| 1 | **Which check of an Ed25519 signature applies to the record?** | SCR-108 names the strict check of SCR-049 for the device's statement (`:191`) and not for the record. `crates/inkfold-signed/src/ed25519.rs:4-5`: "Another signed object says in a text of its own that it wants this one." SCR-089 wants the strict check for the seal, by the same key (`:51`). The crate has one check, the strict one, and the card uses it |
-| 2 | **Is `pub.suite` refused unless `00 02`?** | SCR-108 says "`00 02` only" of the head (`:36`), and of the record "suite (u16)" (`:138`). B5.4: "HPKE suite 0x0002" (`spec/SPEC.md:527`). The card refuses another suite |
+| 1 | **Which check of an Ed25519 signature applies to the record?** | SCR-108 names the strict check of SCR-049 for the device's statement (`:191`) and not for the record. `crates/inkfold-signed/src/ed25519.rs:4-5`: "Another signed object says in a text of its own that it wants this one." SCR-089 wants the strict check for the seal, by the same key (`:51`). The crate has one check, the strict one, and the card uses it. **Nor does SCR-108 name the algorithm for the record:** "the 64 bytes of the signature" (`:144`). That the seal key is one Ed25519 key for each epoch, signing by RFC 8032 with "no context, no prehash", is SCR-089's, said of the seal (`scr/089-edge-seal-bytes.md:42`, `:63`) |
+| 2 | **Is `pub.suite` refused unless `00 02`?** | SCR-108 says "`00 02` only" of the head (`:36`), and of the record "suite (u16)" (`:138`). B5.4: "HPKE suite 0x0002" (`spec/SPEC.md:527`). The card refuses another suite. **Acceptance as drafted answers this with yes** (section 1.2, and the text for B5.4 in section 6); the row stands so that it is not answered unseen |
 | 3 | **What does `seal_epoch` mean, and which key verifies?** | SCR-108 gives the field's type and no sentence on it. ADR-006 has no such field. The card (OP-6): a) every configured key is tried, and the one that signed must be that of `seal_epoch`; b) `seal_epoch` is read unverified to pick the key. It is written as a |
 | 4 | A `seal_epoch` of 0 | SCR-089: "`seal_epoch` starts at 1", and 0 "always means a mistake" (`:63`). SCR-108 is silent for the record. By rule 5 of section 2 it never passes |
 | 5 | A `not_before` so large that `not_after` or the end overflows | No text. The card refuses the record |
@@ -227,10 +227,11 @@ Every place where SCR-108 is silent or two texts differ. **None is answered here
 | 9 | The unit of `not_before` and `not_after` | Decision 5 says "u64". "Unix seconds" stands at `key_ends` (`:107`), and the sums are in seconds |
 | 10 | **"Valid now by its dates", or not ended?** | SCR-061, 3.5: a `keyId` "passes if it names any kept key that is valid now by its dates" (`:373`), which reads as `not_before` to `not_after`. The same text: the end is "not its `not_after`" (`:333`). Card T25f gives `ends` alone and no `not_after`. Which of the two a create is judged by is not the record's, and is not answered here |
 | 11 | The edge's hour | SCR-005, section 4, line 2: the edge says `KeyExpired` when "less than 1 hour of its life is left" (`scr/005-outbound.md:159`). The vault judges by the end itself (`scr/061-jmap-methods.md:333`). So for the last hour the two differ. Not the record's; named because the end is fixed here |
-| 12 | Two kept records with the same `key_id` and different dates | No text. Ed25519 gives the same signature again (SCR-108, `:149`), so an honest edge writes one record for a key; a key signed again with another `not_before` would give two ends. The card takes the first that passes, newest first (`plan/tasks/T25.md:1056`) |
+| 12 | Two kept records with the same `key_id` and different dates | No text. Ed25519 gives the same signature again (SCR-108, `:149`), so an honest edge writes one record for a key; a key signed again with another `not_before` would give two ends. Deliverables 3 and 4 of the card, as this drafter reads them and not in the card's words, take the first that passes, newest first (`plan/tasks/T25.md:1055-1056`) |
 | 13 | SCR-108's test 8 for this object | Section 7. The label guards it by construction (SCR-007, Change 1, `:53-56`); no test of card T25f shows it |
 | 14 | "1,216 raw bytes" | SCR-108 does not say what "raw" excludes. Read here as: the bytes of `pub.key`, without the suite and without a prefix. `pkRm` of the pinned vector has 1,216 bytes, and its SHA-256 is SCR-108's `key_id` (section 4) |
 | 15 | Is the record's hash right? | Not recomputed by anybody but SCR-108's author (section 4) |
+| 16 | **In which section of the spec does the label stand?** | SCR-108: "**B6.12:** the labels" (`:374`), the section that SCR-007 adds. `spec/SPEC.md:928` is "B6.2 Labels", and SCR-089 lists its label under "B6.2 (one label, and who holds the registry)" (`scr/089-edge-seal-bytes.md:5`) |
 
 ## Not checked
 

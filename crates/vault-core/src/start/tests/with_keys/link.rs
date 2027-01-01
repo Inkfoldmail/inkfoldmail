@@ -298,7 +298,13 @@ fn vault(home: &Home, port: u16, variables: &[(&str, &str)]) -> Started {
 
 /// `system.db` as version 3 left it.
 pub fn older(home: &Home) {
-    home.sql("DROP TABLE outbound_store; DROP TABLE directory; DROP INDEX address_primary; DELETE FROM migration WHERE version >= 4");
+    home.sql(
+        "ALTER TABLE device_index DROP COLUMN recovery_completed;
+         DROP TABLE outbound_store;
+         DROP TABLE directory;
+         DROP INDEX address_primary;
+         DELETE FROM migration WHERE version >= 4",
+    );
 }
 
 fn version(home: &Home) -> i64 {

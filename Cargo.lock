@@ -2006,6 +2006,7 @@ name = "inkfold-envelope"
 version = "0.0.0"
 dependencies = [
  "inkfold-crypto",
+ "inkfold-wire",
  "postcard",
  "proptest",
  "serde",
@@ -2041,6 +2042,7 @@ name = "inkfold-jmap"
 version = "0.0.0"
 dependencies = [
  "inkfold-store",
+ "inkfold-tenancy",
  "inkfold-wire",
  "proptest",
  "sha2 0.11.3",

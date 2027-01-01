@@ -115,7 +115,7 @@ mod as_root {
             "version = 7\ninstall_id = \"{id}\"\naccess = \"tailnet\"\n\
              [link]\nvault = \"127.0.0.1:7443\"\n\
              vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n\
-             [client]\nlisten = \"127.0.0.1:8444\"\napi_name = \"vault.example.org\"\n\
+             [client]\nlisten = \"127.0.0.1:8444\"\napi_name = \"mail-api.example.org\"\n\
              certificate = \"{CLIENT_CERTIFICATE}\"\n"
         );
         // SCR-033, decisions 2 and 4: the signature, then the text.

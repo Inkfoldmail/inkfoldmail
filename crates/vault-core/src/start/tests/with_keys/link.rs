@@ -591,17 +591,37 @@ fn mail_arrives_while_vault_auth_is_absent() {
     assert_eq!(edge.deliver(&Record::new(1, ACCOUNTS[0])), Said::Ack(1));
 }
 
+/// What a Directory is made of: its key, one domain and one address.
+fn one_address(home: &Home) {
+    home.sql(
+        "INSERT INTO directory(id, dir_key) VALUES (1, zeroblob(32)); \
+         INSERT INTO domain VALUES (1, 'example.org', 'active', ''); \
+         INSERT INTO address VALUES (zeroblob(32), 1, x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'primary', 'active', NULL)",
+    );
+}
+
+/// The version of a Directory that an edge would take from the real start.
+fn taken(signed: Vec<u8>) -> u64 {
+    let public = inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED).public_half();
+    let mut budget = BUDGET;
+    let read = read(&public, Zeroizing::new(signed), &mut budget);
+    let directory = read.unwrap_or_else(|why| panic!("{why}"));
+    let version = directory.version();
+    let now = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let decided = decide(directory, None, &[0x17; 16], now);
+    assert!(matches!(decided, Ok(Decision::Take(_))));
+    version
+}
+
 /// The Directory of the real start: signed with the configured key, with the configured install id, at the wall clock,
 /// and held back while the mark is there.
 #[test]
 fn the_start_sends_its_directory_once_the_routes_are_confirmed() {
     let home = Home::new();
     accounts(&home);
-    home.sql(
-        "INSERT INTO directory(id, dir_key) VALUES (1, zeroblob(32)); \
-         INSERT INTO domain VALUES (1, 'example.org', 'active', ''); \
-         INSERT INTO address VALUES (zeroblob(32), 1, x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'primary', 'active', NULL)",
-    );
+    one_address(&home);
     let mark = home.path("data/routes-unconfirmed");
     fs::write(&mark, "").unwrap();
     let port = free_port();
@@ -612,15 +632,27 @@ fn the_start_sends_its_directory_once_the_routes_are_confirmed() {
     let Said::Directory(signed) = edge.next(ANSWER) else {
         panic!("no Directory");
     };
-    let public = inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED).public_half();
-    let mut budget = BUDGET;
-    let read = read(&public, Zeroizing::new(signed), &mut budget);
-    let directory = read.unwrap_or_else(|why| panic!("{why}"));
-    let now = SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
-    let decided = decide(directory, None, &[0x17; 16], now);
-    assert!(matches!(decided, Ok(Decision::Take(_))));
+    taken(signed);
+}
+
+/// The clock of the start goes on: a day later the same content goes out again, with a higher version, and not before.
+/// With [`FAST`] a day is 24 s, so the third look, 30 s after the first issue, is the one.
+#[test]
+fn the_start_sends_the_same_directory_again_after_a_day() {
+    let home = Home::new();
+    accounts(&home);
+    one_address(&home);
+    let port = free_port();
+    let _vault = vault(&home, port, &[(FAST, "1")]);
+    let mut edge = Edge::up(port);
+    let Said::Directory(first) = edge.next(ANSWER) else {
+        panic!("no Directory");
+    };
+    assert_eq!(edge.next(Duration::from_secs(22)), Said::Nothing);
+    let Said::Directory(second) = edge.next(ANSWER) else {
+        panic!("no second Directory");
+    };
+    assert!(taken(second) > taken(first));
 }
 
 /// Mail for an account whose device was revoked, by the call that revokes, is stored like any other (T17c, test 6).

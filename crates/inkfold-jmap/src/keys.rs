@@ -1,13 +1,14 @@
-//! `Quota/get` (card T47a; SCR-061, section 8). `Key` follows in this module (card T47b).
+//! `Quota/get` and `Key/get` (cards T47a and T47b1, SCR-061 sections 8 and 9).
 //!
 //! The handler gets the handle of the caller's own account and opens nothing (INV-11). Nothing is logged (INV-7).
 
 use std::collections::BTreeSet;
 
-use inkfold_store::Usage;
+use inkfold_store::{Keys, Usage};
 use inkfold_wire::{
-    Answer, Arguments, Given, MethodErrorType, QuotaGet, QuotaGetAnswer, QuotaObject,
-    QuotaProperty, Singleton, UnsignedInt,
+    Answer, Arguments, Bytes, BytesBetween, FixedBytes, Given, KeyGet, KeyGetAnswer, KeyObject,
+    KeyProperty, MethodErrorType, QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty, Singleton,
+    UnsignedInt,
 };
 
 use crate::{Ready, store_failed};
@@ -62,6 +63,103 @@ fn number(stored: i64) -> Result<UnsignedInt, MethodErrorType> {
         .ok()
         .and_then(|stored| UnsignedInt::try_from(stored).ok())
         .ok_or(MethodErrorType::ServerFail)
+}
+
+/// Prepares a read of the caller's account and, if selected, the latest submission key.
+///
+/// # Errors
+/// `invalidArguments` for a malformed request. The prepared handler returns a method error
+/// if a needed read fails or a selected value has no wire representation.
+pub fn key_get(
+    args: Arguments,
+    newest: impl FnOnce() -> Result<Option<Vec<u8>>, MethodErrorType> + 'static,
+) -> Result<Ready, MethodErrorType> {
+    let KeyGet {
+        account_id,
+        ids,
+        properties,
+    } = args
+        .into_type()
+        .map_err(|_| MethodErrorType::InvalidArguments)?;
+    let mut not_found: BTreeSet<_> = ids.iter().flatten().cloned().collect();
+    let count = not_found.len();
+    not_found.retain(|id| id.to_text() != Singleton.to_text());
+    let selected = ids.is_none() || not_found.len() < count;
+
+    Ok(Box::new(move |handle| {
+        let list = selected
+            .then(|| {
+                let keys = handle.keys().map_err(store_failed)?;
+                key_object(keys, &properties, newest)
+            })
+            .transpose()?;
+        Answer::of(&KeyGetAnswer {
+            account_id,
+            list: list.into_iter().collect(),
+            not_found: not_found.into_iter().collect(),
+        })
+        .map_err(|_| MethodErrorType::ServerFail)
+    }))
+}
+
+fn key_object(
+    keys: Keys,
+    properties: &Given<Vec<KeyProperty>>,
+    newest: impl FnOnce() -> Result<Option<Vec<u8>>, MethodErrorType>,
+) -> Result<KeyObject, MethodErrorType> {
+    use KeyProperty::{
+        KeyBundle, SignedDeviceList, SubmissionKey, WrappedAik, WrappedArks, WrappedMek,
+        WrappedOpenpgp, WrappedThreadHmac,
+    };
+    let asked = |property| match properties {
+        Given::Value(selected) => selected.contains(&property),
+        Given::Absent | Given::Null => true,
+    };
+    Ok(KeyObject {
+        id: Singleton,
+        submission_key: if asked(SubmissionKey) {
+            key_bytes_or_null(newest()?)?
+        } else {
+            Given::Absent
+        },
+        key_bundle: if asked(KeyBundle) {
+            key_bytes_or_null(keys.key_bundle)?
+        } else {
+            Given::Absent
+        },
+        signed_device_list: if asked(SignedDeviceList) {
+            Given::Value(key_bytes(keys.signed_device_list)?)
+        } else {
+            Given::Absent
+        },
+        wrapped_arks: if asked(WrappedArks) {
+            Given::Value(FixedBytes(keys.wrapped_arks))
+        } else {
+            Given::Absent
+        },
+        wrapped_openpgp: asked(WrappedOpenpgp)
+            .then(|| key_bytes(keys.wrapped_openpgp))
+            .transpose()?,
+        wrapped_mek: asked(WrappedMek).then_some(FixedBytes(keys.wrapped_mek)),
+        wrapped_thread_hmac: asked(WrappedThreadHmac)
+            .then_some(FixedBytes(keys.wrapped_thread_hmac)),
+        wrapped_aik: asked(WrappedAik).then_some(FixedBytes(keys.wrapped_aik)),
+    })
+}
+
+fn key_bytes<const MIN: usize, const MAX: usize>(
+    stored: Vec<u8>,
+) -> Result<BytesBetween<MIN, MAX>, MethodErrorType> {
+    BytesBetween::try_from(Bytes(stored)).map_err(|_| MethodErrorType::ServerFail)
+}
+
+fn key_bytes_or_null<const MIN: usize, const MAX: usize>(
+    stored: Option<Vec<u8>>,
+) -> Result<Given<BytesBetween<MIN, MAX>>, MethodErrorType> {
+    Ok(stored
+        .map(key_bytes)
+        .transpose()?
+        .map_or(Given::Null, Given::Value))
 }
 
 #[cfg(test)]

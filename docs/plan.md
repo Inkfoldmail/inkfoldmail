@@ -170,6 +170,7 @@ card's own branch and arrives here when that card merges.
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | merged (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
+| [T18b2d](../plan/tasks/T18.md) | `a_method_that_is_not_built_is_unknown` fails with a sentence when every method has a handler | `584-t18b2d` | none | released by the CTO on 2027-01-01 ([status](../plan/status/T18b2d.md)) |
 | [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | `532-t18a4` | 391 | merged (391, in train 21) ([status](../plan/status/T18a4.md)); it is merged before T20d3, as SCR-143 asks |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
 | [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | merged (383, in train 20) ([status](../plan/status/T19a2.md)); the change to SCR-060 that its merge waited for is accepted (SCR-143), and T18a4 is merged (391, in train 21), before T20d3; the measuring program is in draft 379, not merged |

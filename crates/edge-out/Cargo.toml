@@ -11,7 +11,7 @@ inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
 # Card T23b4b (SCR-109, section 3): `tls12` is for mail to other servers, and cargo turns it on for the whole workspace.
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 sha2 = { version = "0.11.3", default-features = false }
-tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "time"] }
+tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "=0.26.6", default-features = false }
 
 [dev-dependencies]

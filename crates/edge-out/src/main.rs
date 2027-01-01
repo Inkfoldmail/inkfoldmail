@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-#[cfg_attr(not(test), expect(dead_code, reason = "card T24c2 serves with it"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b serves with it"))]
 mod accept;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f sends with it"))]
 mod client;
@@ -14,6 +14,10 @@ mod dkim;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
 mod outcome;
 mod sandbox;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b serves with it"))]
+mod service;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b serves with it"))]
+mod spool;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
 mod tls;
 

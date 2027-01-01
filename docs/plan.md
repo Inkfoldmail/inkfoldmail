@@ -2,8 +2,8 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 21:44 UTC, not
-the status line inside the card on `main`; a row that an open pull request changes follows when that one merges. It is one of:
+`main`, and the parts of one card share its file. Each row records the last verified status. The CTO
+updates rows for open pull requests and changes them to merged when the work reaches `main`. Statuses include:
 
 - `merged`, with the pull request's number;
 - `open`: a pull request with the part's code is open;
@@ -28,7 +28,15 @@ server end-to-end suite before starting work in the separate client repository. 
 developing the client, run the full local end-to-end suite with both in a test install.
 
 [Train 25 (#431)](https://github.com/Inkfoldmail/inkfoldmail/pull/431) merged as `b1e6bce4`
-with #413, #417, #419, #422, #424, #425 and #427.
+with #413, #417, #419, #422, #424, #425 and #427 after all four required checks passed. The
+post-merge run on `main` was still in progress at the last check.
+
+[Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) at `79672e39` includes
+#429, #430, #432, #433 and #434. Its hosted checks were still in progress at the last check.
+
+Train 27 is staged locally with #426 (kept submission keys), #436 (T24e decisions), #437
+(push subscription transaction), #438 (private test-install endpoint documentation) and #439
+(founding preflight). It has no pull request and waits for train 26 to merge to `main`.
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -94,7 +102,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | `538-t12c4d` | 396 | merged (396, in train 22) ([status](../plan/status/T12c4d.md)); T33c is merged (384, in train 19); T05c (372, in train 18), T12c4c (351, in train 17), T12c3a (357, in train 17), T12c4b (340, in train 14) and T13c3 (314, in train 6) are merged; T13c2 for a real run (merged, 358, in train 17) |
 | [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | `563-t12c4e` | 414 | merged (414, in train 24), without the 5% cap of one network: test installs only ([status](../plan/status/T12c4e.md)); on `560-train-22` (409) |
 | [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | merged (222) |
-| [T12c5b1](../plan/tasks/T12.md) | `edge-smtpd` listens: from SMTP to a committed record | none | none | card written, not released: waits for the CTO's read, T12c2a (merged, 287, in train 5), T12c3a, T33c, T12c4b to T12c4e and T13c2; T13c3 (314, in train 6) and T15g4 (329, in train 11) are merged |
+| [T12c5b1](../plan/tasks/T12.md) | `edge-smtpd` listens: from SMTP to a committed record | `574-t12c5b1` | 423 | held for deterministic SCR-107 R5 evidence with both real daemons; the checks on `dbc73e6d` were queued at the last check |
 | [T12c5b2](../plan/tasks/T12.md) | the proof: the binary's refusals, the swaks list, memory and stacks on Linux | none | none | card written, not released: waits for T12c5b1 and the CTO's read |
 | [T12c5c](../plan/tasks/T12.md) | a planned stop (deliverable 32) | none | none | nothing to build for test installs (a stop is a crash); the handler waits for SCR-139 (proposed) and G3; waits for T12c5b1 |
 | [T12d](../plan/tasks/T12.md) | the address parser: the path of `RCPT TO` in two halves | `364-t12d-mailbox` | 252 | merged (252). Owed beside it (the table "Owed elsewhere" in the card): no odd dots in a new address (SCR-003, part a); `501 5.1.3` in row 19 of SCR-029; the comparison with `smtp-proto`, before real mail; a cap on unknown recipients, before port 25 is open to the Internet |
@@ -147,6 +155,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
+| [T15n](../plan/tasks/T15.md) | a Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | open at `c78513fd` on a join with train 25; confined Directory intake and hosted verification remain pending |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
@@ -181,9 +190,9 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
 | [T18b2d](../plan/tasks/T18.md) | `a_method_that_is_not_built_is_unknown` fails with a sentence when every method has a handler | `584-t18b2d` | 425 | merged (425, in train 25) ([status](../plan/status/T18b2d.md)); SCR-177 accepted |
 | [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | `532-t18a4` | 391 | merged (391, in train 21) ([status](../plan/status/T18a4.md)); it is merged before T20d3, as SCR-143 asks |
-| [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
-| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | merged (383, in train 20) ([status](../plan/status/T19a2.md)); the change to SCR-060 that its merge waited for is accepted (SCR-143), and T18a4 is merged (391, in train 21), before T20d3; the measuring program is in draft 379, not merged |
-| [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | `513-t19b1` | 382 | merged (382, in train 20) ([status](../plan/status/T19b1.md)); the figure for `into_type` is in draft 374, not merged |
+| [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); measurement-only draft #353 closed unmerged and retains the `into_type` figure |
+| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | merged (383, in train 20) ([status](../plan/status/T19a2.md)); the change to SCR-060 that its merge waited for is accepted (SCR-143), and T18a4 is merged (391, in train 21), before T20d3; measurement-only draft #379 closed unmerged and retains the measuring program and its recorded results |
+| [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | `513-t19b1` | 382 | merged (382, in train 20) ([status](../plan/status/T19b1.md)); measurement-only draft #374 closed unmerged and retains the `into_type` figure |
 | [T19b3](../plan/tasks/T19.md) | an upload reaches the real store | `351-t19b3` | 242 | merged (242) ([status](../plan/status/T19b3.md)) |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |
 | [T20b](../plan/tasks/T20.md) | the WebSocket conversation | `185-t20b-websocket-conversation` | 157 | merged (157) |
@@ -238,7 +247,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | merged (416, in train 23) |
 | [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | merged (419, in train 25) ([status](../plan/status/T24c2.md)); T24c1 is merged |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal, the text of RFC 3464 and 6522, T12c4d and T13c2 (T13c3 is merged (314, in train 6)); not on the first-delivery path |
-| [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded on 2027-01-01. Still not ready: SCR-108 and its delta check, SCR-003 part b, ADR-018, delivery of the device list to the edge, and the submission key (T13g). T13c2's test-install seal-key work is merged (358) |
+| [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436 on 2027-01-01. Still not ready: SCR-108 and its delta check, SCR-003 part b, ADR-018, delivery of the device list to the edge, and the submission key (T13g). T13c2's test-install seal-key work is merged (358) |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | `570-t24f2a` | 418 | merged (418, in train 23) |
 | [T24f2b](../plan/tasks/T24.md) | the steps of the queue, the signer and the process (outline) | none | none | outline; waits for T24f2a, T24c2, T24d and T24e |
@@ -255,7 +264,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms (ruling sheet) | none | none | needed before real mail; needs a request; D4 |
 | [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | `457-t25e` | 324 | merged (324, in train 8) |
 | [T25f](../plan/tasks/T25.md) | the reader of submission keys | `546-t25f` | 397 | merged (397, in train 23); SCR-149 accepted on 2026-12-31; T25c3 (389) is in the same train |
-| [T25g](../plan/tasks/T25.md#t25g-the-kept-submission-keys-only-checked-ones-a-bound-and-the-removal-of-ended-ones) | check, bound and sweep kept submission keys | `583-t25g` | none | released 2027-01-01; built locally; gates T25c4 |
+| [T25g](../plan/tasks/T25.md#t25g-the-kept-submission-keys-only-checked-ones-a-bound-and-the-removal-of-ended-ones) | check, bound and sweep kept submission keys | `583-t25g` | 426 | staged in train 27 at `19aebea2`; four hosted checks passed; remaining review and integration evidence is pending; gates T25c4 ([status](../plan/status/T25g.md)) |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | `500-t26c1` | 366 | merged (366, in train 17); the contract lines of `spec/account.sql` (SCR-077, decision 4) came with 369 (train 15) |
@@ -263,7 +272,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` | `552-t26c2b` | 401 | merged (401, in train 22) ([status](../plan/status/T26c2b.md)); SCR-159 is accepted (2027-01-01); not reachable before T20d3 and the store call of SCR-159, point 2 |
 | [T26c2c](../plan/tasks/T26.md) | push: the sink, the loop and the registration (outline) | none | none | waits for T26b, T26c2a, T20d2 (merged, 343, in train 15); O-31 for a real install; T27c for the relay's address |
 | [T26c2d](../plan/tasks/T26.md#t26c2d-the-create-and-the-destroy-of-a-push-subscription-in-one-transaction-store) | push: create and destroy in one store transaction | `581-t26c2d` | 422 | merged (422, in train 25) ([status](../plan/status/T26c2d.md)); SCR-159 and SCR-179 accepted and T26c2b merged |
-| [T26c2e](../plan/tasks/T26.md#t26c2e-pushsubscriptionset-uses-the-one-call-jmap) | push: serialize the reply within the transaction and notify the queue after commit | `601-t26c2e` | none | built and reviewed after train 25; SCR-183 accepted; startup follows in T26c2f ([status](../plan/status/T26c2e.md)) |
+| [T26c2e](../plan/tasks/T26.md#t26c2e-pushsubscriptionset-uses-the-one-call-jmap) | push: serialize the reply within the transaction and notify the queue after commit | `601-t26c2e` | 437 | open at `3106d194` and staged in train 27; SCR-183 accepted; startup follows in T26c2f ([status](../plan/status/T26c2e.md)) |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
@@ -305,7 +314,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (proposed, pull request 236) and for the CEO's answer on its sentence for INV-11 |
 | [T32c8](../plan/tasks/T32.md) | version 5 of `system.db`, domains, and the address of every account (SCR-003, part a) | `499-t32c8` | 373 | merged (373, in train 20), with the column `signer` of SCR-122 (accepted 2026-12-31) and its contract commit in the same train |
 | [T32c9](../plan/tasks/T32.md#t32c9-read-the-committed-install-on-restart) | read the committed install for a restart (SCR-003, part a, decision 3) | `594-t32c9` | 430 | open ([status](../plan/status/T32c9.md)); in train 26, train checks pending |
-| [T32c10](../plan/tasks/T32.md#t32c10-check-whether-ordinary-founding-can-proceed) | check whether ordinary founding can proceed before writing setup files | `604-t32c10` | none | released by the CTO on 2027-01-01, stacked on T32c9 (#430); integrate after the parent ([status](../plan/status/T32c10.md)) |
+| [T32c10](../plan/tasks/T32.md#t32c10-check-whether-ordinary-founding-can-proceed) | check whether ordinary founding can proceed before writing setup files | `604-t32c10` | 439 | open at `fda1881a` and staged in train 27 on top of T32c9 (#430); complete init restart remains unverified ([status](../plan/status/T32c10.md)) |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | `411-t32e` | 290 | merged (290) |
 | [T32f](../plan/tasks/T32.md) | the pool closes a connection that the store would refuse | `425-t32f` | 297 | merged (297); released by the CTO on 2026-12-30 ([status](../plan/status/T32f.md)) |
@@ -367,7 +376,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T45f](../plan/tasks/T45.md) | measured: subfolders of one folder as mounts, and a lock seen through two of them (SCR-104) | `501-t45f` | 354 | merged (354, in train 16); released by the CTO on 2026-12-31; the answers come from the CI run ([status](../plan/status/T45f.md)) |
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | `511-t47a` | 376 | merged (376, in train 19) ([status](../plan/status/T47a.md)) |
 | [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | open ([status](../plan/status/T47b1.md)); in train 26, train checks pending; disposable data only |
-| [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | open ([status](../plan/status/T47b1a.md)); in train 26, train checks pending; private test installs only |
+| [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | open ([status](../plan/status/T47b1a.md)); in train 26, train checks pending; private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
 | [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set` and `Device` | none | none | unreleased, waits for T47b1 and the account lock in T37 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |

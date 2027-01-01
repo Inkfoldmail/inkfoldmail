@@ -650,7 +650,7 @@ fn the_longest_body_fits_its_share() {
         assert!(expected.body.len() <= 16_777_216);
         assert_eq!(reply.status, expected.status);
         assert_eq!(reply.body.len(), expected.body.len());
-        assert!(reply == expected);
+        assert!(reply == expected, "{}", reply.status);
         let ran = ["login", "QuotaGet", "KeyGet"].map(|call| format!("{call} {ACCOUNT}"));
         assert_eq!(behind.calls(), ran);
     });
@@ -723,7 +723,7 @@ fn an_answer_that_passes_what_is_left_of_the_share_is_a_fault() {
         let request = post(&asking(&calls.each_ref().map(String::as_str)));
         let reply = vault.ask_bytes(&request).await;
         assert!(reply.status == fault().status, "{}", reply.status);
-        assert!(reply.body == fault().body);
+        assert!(reply.body == fault().body, "{}", reply.status);
         let ran = ["login", "QuotaGet", "KeyGet"].map(|call| format!("{call} {ACCOUNT}"));
         assert_eq!(behind.calls(), ran);
     });

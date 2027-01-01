@@ -16,7 +16,7 @@ const SEED: [u8; 32] = [5; 32];
 const NEW_SEED: [u8; 32] = [6; 32];
 const INSTALL: [u8; 16] = [0x11; 16];
 const FROM: u64 = 1_798_502_400;
-const KEPT: u64 = 1_814_400;
+pub(in crate::outbox) const KEPT: u64 = 1_814_400;
 
 struct Home {
     dir: PathBuf,
@@ -43,9 +43,7 @@ impl Home {
         fs::remove_dir_all(&dir).ok();
         fs::create_dir(&dir).unwrap();
         let system = Arc::new(SystemDb::create(&dir.join("system.db"), 1_800_000_000).unwrap());
-        let public = |seed| SigningKey::from_seed(seed).public_half();
-        let seal = SealKeys::new(&[(1, public(&SEED)), (2, public(&NEW_SEED))]).unwrap();
-        let keys = SubmissionKeys::new(Arc::clone(&system), seal, INSTALL);
+        let keys = keys(Arc::clone(&system));
         Self { dir, system, keys }
     }
 
@@ -79,7 +77,13 @@ fn record(key: u8, not_before: u64, epoch: u32, seed: &[u8; 32], install: [u8; 1
     record
 }
 
-fn good(key: u8, not_before: u64) -> Vec<u8> {
+pub(in crate::outbox) fn keys(system: Arc<SystemDb>) -> SubmissionKeys {
+    let public = |seed| SigningKey::from_seed(seed).public_half();
+    let seal = SealKeys::new(&[(1, public(&SEED)), (2, public(&NEW_SEED))]).unwrap();
+    SubmissionKeys::new(system, seal, INSTALL)
+}
+
+pub(in crate::outbox) fn good(key: u8, not_before: u64) -> Vec<u8> {
     record(key, not_before, 1, &SEED, INSTALL)
 }
 
@@ -137,4 +141,228 @@ fn a_database_that_cannot_be_read_is_not_an_unknown_key() {
         .execute_batch("DROP TABLE submission_key")
         .unwrap();
     assert_eq!(home.end(1), Err(()));
+}
+
+#[test]
+fn a_refused_record_leaves_the_kept_records_and_unknown_ids_alone() {
+    let home = Home::new();
+    let kept = good(1, FROM);
+    home.keep(&kept);
+    let now = FROM + KEPT;
+    let mut changed = good(2, now);
+    changed[submission_key::LEN - 1] ^= 1;
+    for bad in [
+        changed,
+        record(2, now, 1, &SEED, [0x22; 16]),
+        record(2, now, 1, &[7; 32], INSTALL),
+    ] {
+        assert_eq!(home.keys.keep(&bad, now), (Kept::Refused, 0));
+        assert_eq!(
+            home.system.submission_keys().unwrap(),
+            std::slice::from_ref(&kept)
+        );
+        assert_eq!(home.end(2), Ok(None));
+    }
+}
+
+#[test]
+fn all_kept_records_are_compared_for_duplicates() {
+    let home = Home::new();
+    let first = good(1, FROM);
+    // The same key ID with a different signed end is a distinct record.
+    let second = good(1, FROM + 1);
+    assert_eq!(home.keys.keep(&first, FROM), (Kept::Added, 0));
+    assert_eq!(home.keys.keep(&first, FROM), (Kept::Known, 0));
+    assert_eq!(
+        home.system.submission_keys().unwrap(),
+        std::slice::from_ref(&first)
+    );
+    assert_eq!(home.keys.keep(&second, FROM), (Kept::Added, 0));
+    for _ in 0..10 {
+        assert_eq!(home.keys.keep(&first, FROM), (Kept::Known, 0));
+        assert_eq!(home.keys.keep(&second, FROM), (Kept::Known, 0));
+    }
+    assert_eq!(home.system.submission_keys().unwrap(), [second, first]);
+    assert_eq!(home.end(1), Ok(Some(FROM + KEPT + 1)));
+}
+
+#[test]
+fn a_full_store_keeps_every_live_record_and_can_take_more_after_an_end() {
+    assert_eq!(MOST_KEPT, 8);
+    let home = Home::new();
+    let cap = u8::try_from(MOST_KEPT).unwrap();
+    for key in 0..cap {
+        let signed = good(key, FROM + u64::from(key));
+        assert_eq!(home.keys.keep(&signed, FROM), (Kept::Added, 0));
+    }
+    let before = home.system.submission_keys().unwrap();
+    let next = good(cap, FROM + u64::from(cap));
+    assert_eq!(home.keys.keep(&next, FROM + KEPT - 1), (Kept::Full, 0));
+    assert_eq!(home.keys.keep(&good(0, FROM), FROM), (Kept::Known, 0));
+    assert_eq!(home.system.submission_keys().unwrap(), before);
+    for key in 0..cap {
+        assert_eq!(home.end(key), Ok(Some(FROM + KEPT + u64::from(key))));
+    }
+    assert_eq!(home.keys.keep(&next, FROM + KEPT), (Kept::Added, 0));
+    assert_eq!(home.system.submission_keys().unwrap().len(), MOST_KEPT);
+    assert_eq!(home.end(0), Ok(None));
+    assert_eq!(home.end(cap), Ok(Some(FROM + KEPT + u64::from(cap))));
+}
+
+#[test]
+fn unreadable_records_stay_and_fill_places_at_and_above_the_cap() {
+    let home = Home::new();
+    let cap = u8::try_from(MOST_KEPT).unwrap();
+    let no_longer_configured = record(0, FROM, 3, &[7; 32], INSTALL);
+    home.keep(&no_longer_configured);
+    for key in 1..cap {
+        home.keep(&good(key, FROM + 1));
+    }
+    let next = good(cap, FROM + 1);
+    for count in [MOST_KEPT, MOST_KEPT + 1] {
+        let before = home.system.submission_keys().unwrap();
+        assert_eq!(before.len(), count);
+        assert_eq!(home.keys.keep(&next, FROM + KEPT), (Kept::Full, 1));
+        assert_eq!(home.system.submission_keys().unwrap(), before);
+        assert_eq!(home.end(0), Err(()));
+        if count == MOST_KEPT {
+            home.keep(&good(cap + 1, FROM + 1));
+        }
+    }
+}
+
+#[test]
+fn an_incoming_record_can_be_kept_through_the_second_before_it_ends() {
+    let home = Home::new();
+    let signed = good(1, FROM);
+    let ended = good(2, FROM - 1);
+    home.keep(&ended);
+    for now in [FROM + KEPT, FROM + KEPT + 1] {
+        assert_eq!(home.keys.keep(&signed, now), (Kept::Ended, 0));
+        assert_eq!(
+            home.system.submission_keys().unwrap(),
+            std::slice::from_ref(&ended)
+        );
+    }
+    assert_eq!(home.keys.keep(&signed, FROM + KEPT - 1), (Kept::Added, 0));
+    assert_eq!(home.system.submission_keys().unwrap(), [signed]);
+}
+
+#[test]
+fn the_sweep_removes_only_records_that_pass_and_have_ended() {
+    let home = Home::new();
+    let live = [good(3, FROM + 2), good(2, FROM + 1)];
+    home.keep(&good(1, FROM));
+    for record in live.iter().rev() {
+        home.keep(record);
+    }
+    assert_eq!(home.keys.sweep(FROM + KEPT), (Ok(()), 0));
+    assert_eq!(home.system.submission_keys().unwrap(), live);
+    assert_eq!(home.end(1), Ok(None));
+
+    // The vault once used this seal key and its configuration no longer has it.
+    let unreadable = record(4, FROM, 3, &[7; 32], INSTALL);
+    home.keep(&unreadable);
+    assert_eq!(home.keys.sweep(FROM + KEPT + 1), (Ok(()), 1));
+    assert_eq!(
+        home.system.submission_keys().unwrap(),
+        [unreadable, good(3, FROM + 2)]
+    );
+    assert_eq!(home.end(4), Err(()));
+}
+
+#[test]
+fn a_failed_sweep_read_or_delete_does_not_admit_the_new_record() {
+    let home = Home::new();
+    let db = open_database(&home.dir.join("system.db")).unwrap();
+    let incoming = good(4, FROM + KEPT);
+    let first = good(1, FROM);
+    let second = good(2, FROM);
+    home.keep(&first);
+    home.keep(&second);
+    db.execute_batch(
+        "CREATE TRIGGER fail_delete BEFORE DELETE ON submission_key WHEN OLD.seq = 2
+         BEGIN SELECT RAISE(ABORT, 'test'); END",
+    )
+    .unwrap();
+    assert_eq!(
+        home.keys.keep(&incoming, FROM + KEPT),
+        (Kept::NotWritten, 0)
+    );
+    assert_eq!(home.system.submission_keys().unwrap(), [second, first]);
+
+    db.execute_batch("ALTER TABLE submission_key RENAME TO test_saved")
+        .unwrap();
+    assert_eq!(
+        home.keys.keep(&incoming, FROM + KEPT),
+        (Kept::NotWritten, 0)
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM test_saved", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+}
+
+#[test]
+fn a_failed_insert_leaves_the_live_rows_and_the_completed_sweep() {
+    let home = Home::new();
+    let live = good(2, FROM + 1);
+    home.keep(&good(1, FROM));
+    home.keep(&live);
+    open_database(&home.dir.join("system.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_insert BEFORE INSERT ON submission_key
+             BEGIN SELECT RAISE(ABORT, 'test'); END",
+        )
+        .unwrap();
+    assert_eq!(
+        home.keys.keep(&good(3, FROM + 1), FROM + KEPT),
+        (Kept::NotWritten, 0)
+    );
+    assert_eq!(home.system.submission_keys().unwrap(), [live]);
+}
+
+#[test]
+fn a_failed_list_after_the_sweep_does_not_admit_the_new_record() {
+    let home = Home::new();
+    let db = open_database(&home.dir.join("system.db")).unwrap();
+    let live = good(2, FROM + 1);
+    home.keep(&good(1, FROM));
+    home.keep(&live);
+    // Simulate a damaged row becoming visible after the sweep, before the duplicate and cap checks.
+    db.execute_batch(
+        "CREATE TRIGGER bad_list AFTER DELETE ON submission_key
+         BEGIN INSERT INTO submission_key(signed) VALUES('wrong column type'); END",
+    )
+    .unwrap();
+    assert_eq!(
+        home.keys.keep(&good(3, FROM + 1), FROM + KEPT),
+        (Kept::NotWritten, 0)
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM submission_key WHERE typeof(signed) = 'text'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap(),
+        1
+    );
+    let only_blob: Vec<u8> = db
+        .query_row(
+            "SELECT signed FROM submission_key WHERE typeof(signed) = 'blob'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(only_blob, live);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM submission_key", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
 }

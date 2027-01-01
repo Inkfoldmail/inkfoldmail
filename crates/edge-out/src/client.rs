@@ -691,6 +691,14 @@ pub(crate) struct CheckedMessage {
 }
 
 impl CheckedMessage {
+    pub(crate) const fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub(crate) const fn has_8bit(&self) -> bool {
+        self.has_8bit
+    }
+
     /// Includes a separately supplied signature prefix. Its final CRLF preserves the validated message boundary.
     pub(crate) fn with_prefix(self, prefix: &[u8]) -> Result<Self, Unfit> {
         let prefix = MessageCheck::default().write(prefix)?.finish()?;

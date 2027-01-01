@@ -1,6 +1,6 @@
 # SCR-173: The merged tests that card T12c5b1 changes
 
-- Status: proposed (the CTO accepts it).
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01, after independent review of the joined commit.
 - Spec text: none.
 
 ## Why

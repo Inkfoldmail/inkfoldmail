@@ -220,12 +220,13 @@ card's own branch and arrives here when that card merges.
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
-| [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | T24c1 in review (pull request 416, branch `569-t24c1`); T24c2 in review (pull request 419, branch `572-t24c2`) |
+| [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | in review |
+| [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | in review |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal, the text of RFC 3464 and 6522, T12c4d and T13c2 (T13c3 is merged (314, in train 6)); not on the first-delivery path |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | none | none | card written on 2027-01-01, read by the CTO with rulings; released when the fetch half of T23b4a is in its base |
-| [T24f2b](../plan/tasks/T24.md) | the steps of the queue, the signer and the process (outline) | none | none | outline; waits for T24f2a and T24c to T24e |
+| [T24f2b](../plan/tasks/T24.md) | the steps of the queue, the signer and the process (outline) | none | none | outline; waits for T24f2a, T24c2, T24d and T24e |
 | [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | `514-t25a` | 380 | merged (380, in train 19), built on 362. Its text is in T19's card |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | `460-t25b2` | 327 | merged (327, in train 9); released by the CTO on 2026-12-30 ([status](../plan/status/T25b2.md)) |

@@ -9,6 +9,7 @@ use crate::{AccountId, Between, BlobId, CreationId, FixedBytes, SubmissionId, Un
 
 closed_list! {
     /// Where a submission stands. **One that stays `sending` may have been sent:** nobody may say that it was not.
+    /// `Unknown`: the vault cannot tell whether the message went out (SCR-005, C1).
     pub enum SubmissionState {
         Held = "held",
         Queued = "queued",
@@ -16,6 +17,7 @@ closed_list! {
         Delivered = "delivered",
         Failed = "failed",
         Canceled = "canceled",
+        Unknown = "unknown",
     }
 }
 

@@ -122,6 +122,8 @@ pub struct Sender<Q, S, K> {
     /// The send pass, and whether one more is owed.
     pass: VecDeque<AccountId>,
     pass_due: bool,
+    /// The last look at one of the two was the pass's.
+    pass_went_last: bool,
     /// The full round, whether one more is owed, and when the last one began.
     round: VecDeque<AccountId>,
     round_due: bool,
@@ -159,6 +161,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             woken: BTreeSet::new(),
             pass: VecDeque::new(),
             pass_due: false,
+            pass_went_last: false,
             round: VecDeque::new(),
             round_due: true,
             round_began: None,
@@ -514,9 +517,10 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         read.then_some(bytes)
     }
 
-    /// Looks at one account: the next of the send pass if a `Submit` could go, else a woken one, else the next of the
-    /// round. A woken account does not send in front of one whose turn it is.
+    /// Looks at one account: of the send pass or a woken one, else the next of the round. When a `Submit` could go for
+    /// the pass and an account is woken too, they take turns, so that neither keeps the other waiting.
     fn look(&mut self) {
+        let mut pass_can = false;
         if self.can_try() {
             if self.pass.is_empty() && std::mem::take(&mut self.pass_due) {
                 // Behind the account of the last `Submit`, then from the start.
@@ -525,11 +529,17 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
                 let (before, behind): (Vec<_>, Vec<_>) = ids.partition(|id| Some(*id) <= last);
                 self.pass = behind.into_iter().chain(before).collect();
             }
-            if let Some(account) = self.pass.pop_front() {
-                return self.account(account);
-            }
+            pass_can = !self.pass.is_empty();
+        }
+        if pass_can
+            && (self.woken.is_empty() || !self.pass_went_last)
+            && let Some(account) = self.pass.pop_front()
+        {
+            self.pass_went_last = true;
+            return self.account(account);
         }
         if let Some(account) = self.woken.pop_first() {
+            self.pass_went_last = false;
             return self.account(account);
         }
         if self.round.is_empty() && std::mem::take(&mut self.round_due) {

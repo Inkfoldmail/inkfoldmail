@@ -2034,6 +2034,44 @@ fn a_line_is_written_again_after_exactly_a_minute() {
     assert!(sender.say(Line::WentBack));
 }
 
+/// A pass is owed at every step: a suspended account has a hold that ends each second. A wake is still looked at.
+#[test]
+fn a_woken_account_is_looked_at_while_holds_keep_ending() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2]);
+    vault.set_state(1, "suspended");
+    for n in 1..=100 {
+        vault.submit_body(1, n, b"held", Some(NOW + u64::from(n)));
+    }
+    edge.run(&mut sender);
+    let dues = |n: u8| vault.hooks.count(&format!("due {n}"));
+    let first = dues(1);
+    for _ in 0..20 {
+        handle.woken(account(2));
+        let before = dues(2);
+        for _ in 0..2 {
+            pass(1);
+            sender.step();
+        }
+        assert!(dues(2) > before);
+    }
+    // And the pass has its looks beside them.
+    assert!(dues(1) >= first + 20);
+}
+
+/// The round has its look when neither a pass nor a wake is there.
+#[test]
+fn the_round_looks_when_no_pass_and_no_wake_waits() {
+    let vault = Vault::new(&[1, 2]);
+    let (mut sender, handle) = vault.sender();
+    let dues = |n: u8| vault.hooks.count(&format!("due {n}"));
+    handle.woken(account(2));
+    sender.step();
+    assert_eq!((dues(1), dues(2)), (0, 1));
+    sender.step();
+    sender.step();
+    assert_eq!((dues(1), dues(2)), (1, 2));
+}
+
 /// Of the two constants the one in the `impl` for the type wins, where its bound holds.
 #[test]
 fn inv_7_nothing_of_the_sender_has_a_debug_text() {

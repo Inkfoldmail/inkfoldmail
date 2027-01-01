@@ -50,6 +50,11 @@ mod health;
     )
 )]
 mod http;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the join card of administration calls it")
+)]
+mod invites;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T37f calls it"))]
 mod links;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T22d4c calls it"))]

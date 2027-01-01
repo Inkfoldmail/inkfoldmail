@@ -1187,3 +1187,16 @@ fn any_arguments_give_strict_json_and_an_owner_stays() {
         prop_assert!(owners > 0);
     });
 }
+
+#[test]
+fn invite_set_is_not_run_here() {
+    let vault = everybody();
+    let before = vault.bytes();
+    for who in [ANNA, CARA] {
+        assert_eq!(
+            call(&vault, who, &request("Invite/set", "")),
+            error("serverFail")
+        );
+    }
+    vault.unchanged(&before);
+}

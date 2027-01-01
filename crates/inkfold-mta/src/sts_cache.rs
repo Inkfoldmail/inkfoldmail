@@ -200,6 +200,9 @@ impl Cache {
         if let Some(policy) = policy {
             let policy = Arc::new(policy);
             let state = State::by(&policy);
+            if let Some(at) = self.find(&domain, id) {
+                self.marks.remove(at);
+            }
             if policy.max_age() == 0 {
                 self.policies.remove(&domain);
             } else {

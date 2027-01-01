@@ -94,6 +94,65 @@ fn every_row_of_look() {
 }
 
 #[test]
+fn a_policy_is_for_its_own_domain_alone() {
+    let mut cache = Cache::new();
+    store(&mut cache, "example.org.example", "enforce", DAY, 0);
+    let (state, counted) = fail(&mut cache, DOMAIN, "b", 1);
+    assert!(matches!(state, State::NotFetched) && counted.not_fetched);
+    assert_eq!(bare(&mut cache, &Record::NoRecord, 1), "no enforce");
+    store(&mut cache, DOMAIN, "none", DAY, 1);
+    let look = cache.look("example.org.example", &Record::NoRecord, at(2));
+    assert_eq!(name(&look), "enforce");
+    assert_eq!(cache.policies.len(), 2);
+}
+
+#[test]
+fn a_mark_is_for_its_own_domain_alone() {
+    for (marked, asked) in [
+        ("example.org.example", DOMAIN),
+        (DOMAIN, "example.org.example"),
+    ] {
+        let mut cache = Cache::new();
+        fail(&mut cache, marked, "a", 0);
+        let new = id("a");
+        assert_eq!(name(&cache.look(asked, &Record::Id(&new), at(1))), "fetch");
+    }
+}
+
+#[test]
+fn max_age_1_is_kept_for_one_second() {
+    let mut cache = cached("enforce", 1);
+    assert_eq!(bare(&mut cache, &Record::NoRecord, 0), "enforce");
+    assert_eq!(bare(&mut cache, &Record::NoRecord, 1), "no enforce");
+}
+
+#[test]
+fn a_failed_fetch_after_the_end_is_not_fetched() {
+    for (now, applies) in [(DAY + 29, true), (DAY + 30, false)] {
+        let mut cache = cached("enforce", DAY + 30);
+        assert_eq!(look(&mut cache, "a", DAY), "fetch");
+        let (state, counted) = fail(&mut cache, DOMAIN, "a", now);
+        assert_eq!(state.enforce(), applies);
+        assert_eq!(
+            (counted.refresh_failed, counted.not_fetched),
+            (applies, !applies)
+        );
+        assert_eq!(cache.policies.len(), usize::from(applies));
+    }
+}
+
+#[test]
+fn a_fetch_that_succeeds_clears_the_mark() {
+    for max_age in [0, 60] {
+        let mut cache = Cache::new();
+        fail(&mut cache, DOMAIN, "a", 0);
+        cache.fetched(DOMAIN, &id("a"), Some(policy("enforce", max_age)), at(1));
+        assert!(cache.marks.is_empty());
+        assert_eq!(look(&mut cache, "a", 62), "fetch");
+    }
+}
+
+#[test]
 fn a_cached_policy_ends_at_the_smaller_of_max_age_and_30_days() {
     for (max_age, life) in [(60, 60), (2_592_000, 2_592_000), (31_557_600, 2_592_000)] {
         // Stored at 5 and again at 10: the life runs from the last fetch.
@@ -222,6 +281,10 @@ fn the_1001st_domain_pushes_one_out_in_the_order() {
     let mut cache = full();
     cache.look("d0", &Record::NoRecord, at(1_500));
     assert_eq!(one_more(&mut cache), ("d1".to_owned(), 1));
+    // A failed refresh is a use.
+    let mut cache = full();
+    fail(&mut cache, "d0", "a", 1_500);
+    assert_eq!(one_more(&mut cache), ("d1".to_owned(), 1));
 
     // Each kind goes before the later ones, however lately it was used.
     let mut cache = full();
@@ -314,6 +377,10 @@ fn inv_7_no_debug_text_shows_a_domain_or_a_policy() {
         "Settled(Enforce(..))"
     );
     assert_eq!(format!("{:?}", Look::Fetch), "Fetch");
+    assert_eq!(
+        format!("{:?}", Record::Id(&id("s3cr3t"))),
+        "Id(PolicyId(..))"
+    );
     assert_eq!(
         format!("{counted:?}"),
         "Counted { not_fetched: false, refresh_failed: false, enforce_pushed_out: 0 }"

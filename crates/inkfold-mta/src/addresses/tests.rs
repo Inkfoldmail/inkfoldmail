@@ -220,6 +220,10 @@ fn the_edges_own_addresses() {
         let address = text.parse().unwrap();
         assert_eq!(check(address, &own), Address::Own, "{text}");
     }
+    // Our side in the mapped form.
+    let mapped = ["::ffff:198.41.0.4".parse().unwrap()];
+    let address = "198.41.0.4".parse().unwrap();
+    assert_eq!(check(address, &mapped), Address::Own);
     for text in ["198.41.0.5", "2a00::5"] {
         let address = text.parse().unwrap();
         assert_eq!(check(address, &own), Address::Public, "{text}");

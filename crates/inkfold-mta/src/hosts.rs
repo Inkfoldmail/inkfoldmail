@@ -379,6 +379,7 @@ pub async fn walk<'a, R: Resolver>(
         hosts,
         own_removed,
         at: 0,
+        asked: false,
         addresses: None,
         host_tried: false,
         tried: 0,
@@ -453,6 +454,8 @@ pub struct Walk<'a> {
     /// One of our names was among the MX records.
     own_removed: bool,
     at: usize,
+    /// A [`Step::LookUp`] was given and has no answer yet.
+    asked: bool,
     /// Those of the host at `at` that are not connected to yet. None: it is not looked up.
     addresses: Option<VecDeque<IpAddr>>,
     host_tried: bool,
@@ -511,7 +514,11 @@ impl Walk<'_> {
                 });
             }
         }
-        Step::LookUp(&self.hosts[self.at].host)
+        let Some(mx) = self.hosts.get(self.at) else {
+            return Step::End(NoHost::NoneLeft);
+        };
+        self.asked = true;
+        Step::LookUp(&mx.host)
     }
 
     fn pass(&mut self) {
@@ -525,12 +532,13 @@ impl Walk<'_> {
         self.delayed = self.delayed.or(preference);
     }
 
-    /// The answer to the [`Step::LookUp`] that is open.
+    /// The answer to the [`Step::LookUp`] that is open. Without one, nothing changes.
     pub fn looked_up(&mut self, answer: &HostAnswer) {
         let Some(preference) = self.hosts.get(self.at).map(|mx| mx.preference) else {
             return;
         };
-        if self.end.is_some() || self.addresses.is_some() {
+        // Only an asked host has passed the policy.
+        if !std::mem::take(&mut self.asked) || self.end.is_some() {
             return;
         }
         let (a, aaaa) = (answer.a.records(), answer.aaaa.records());

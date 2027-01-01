@@ -603,14 +603,16 @@ impl Install {
         Ok(())
     }
 
+    fn diagnostic_log(&self, name: &str) -> io::Result<Zeroizing<String>> {
+        let mut log = Zeroizing::new(fs::read(self.logs.join(name))?);
+        self.planted.mask_private(&mut log);
+        Ok(Zeroizing::new(String::from_utf8_lossy(&log).into_owned()))
+    }
+
     fn show_logs(&self) {
         for (name, _) in PROGRAMS {
-            if let Ok(log) = fs::read(self.logs.join(name)) {
-                let mut log = Zeroizing::new(log);
-                self.planted.mask_private(&mut log);
-                if let Ok(log) = std::str::from_utf8(&log) {
-                    eprintln!("--- the log of {name}\n{log}");
-                }
+            if let Ok(log) = self.diagnostic_log(name) {
+                eprintln!("--- the log of {name}\n{}", log.as_str());
             }
         }
     }
@@ -1321,19 +1323,14 @@ mod tests {
             .plant_private("the second private probe", b"cdef")
             .unwrap();
         let log = install.logs.join("vault-auth");
-        let mut evidence = b"diagnostic: abcdef
-"
-        .to_vec();
-        fs::write(log, &evidence).unwrap();
+        fs::write(log, b"diagnostic: \xffabcdef\nnext line\n").unwrap();
         assert_eq!(
             install.searched().unwrap_err().to_string(),
             "INV-7: a public witness is in the log of vault-auth"
         );
-        install.planted.mask_private(&mut evidence);
         assert_eq!(
-            evidence,
-            b"diagnostic: ******
-"
+            install.diagnostic_log("vault-auth").unwrap().as_str(),
+            "diagnostic: \u{fffd}******\nnext line\n"
         );
         drop(install);
         fs::remove_dir(own).unwrap();

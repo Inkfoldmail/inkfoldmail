@@ -551,7 +551,7 @@ fn places(rng: &mut Rng) -> [Place; 5] {
     [
         Place::Hello,
         Place::FromVault(welcome),
-        // Inside the body of the first record, which has 150,000 bytes.
+        // Inside the bytes of the records, of 150,000 and 900: nearly always in a body.
         Place::FromEdge(rng.between(300, 140_000)),
         Place::Whole,
         Place::Stored,

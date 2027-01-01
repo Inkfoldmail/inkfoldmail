@@ -495,6 +495,13 @@ jobs:
           done
           binary=$(cargo test --profile test-install --features inkfold-config/test-install --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
             | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "start") | .executable')
+          run_start() {
+            local test="$1"
+            shift
+            sudo "$@" env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t12c5b1-programs \
+              bash -c 'ulimit -l unlimited && exec "$0" "$@"' "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          }
           for test in inv_1_port_25_is_held_without_listening_and_the_capability_is_gone \
             a_high_port_needs_no_capability_and_runs_the_same_code \
             port_25_without_the_capability_is_a_refusal \
@@ -512,11 +519,12 @@ jobs:
             install_tests::inv_1_a_message_is_answered_250_once_its_record_is_on_the_disk \
             install_tests::inv_1_a_kill_at_any_moment_leaves_no_named_staging_file_and_no_250_without_a_record \
             install_tests::a_handshake_takes_the_chain_of_the_start_also_after_the_file_is_replaced \
-            install_tests::inv_7_failed_handshakes_write_one_line \
-            install_tests::the_unspecified_ipv6_address_takes_no_ipv4; do
-            sudo env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t12c5b1-programs \
-              bash -c 'ulimit -l unlimited && exec "$0" "$@"' "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
-            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+            install_tests::inv_7_failed_handshakes_write_one_line; do
+            run_start "$test"
+          done
+          for ipv6_only in 0 1; do
+            run_start install_tests::the_unspecified_ipv6_address_takes_no_ipv4 \
+              unshare --net bash -euc 'ip link set lo up; sysctl -qw "net.ipv6.bindv6only=$1"; shift; exec "$@"' _ "$ipv6_only"
           done
           release_test=$(cargo test --release --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
             | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "start") | .executable')

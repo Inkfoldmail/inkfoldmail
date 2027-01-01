@@ -57,6 +57,8 @@ const INSTALL: [u8; 16] = [0x07; 16];
 const NOW: u64 = 1_798_502_400;
 const EPOCH: u32 = 3;
 const CHUNK: usize = 65_536;
+// These two deadline tests read the same process log when libtest runs them together.
+static DEADLINE_LOG: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // The session: what it answers to each outcome, and what it counts as dropped.
 
@@ -1353,6 +1355,7 @@ async fn no_commit_after_480_seconds() {
 /// R7: a check that is still reading back at 480 seconds is `451`, and nothing is handed over.
 #[tokio::test]
 async fn a_check_past_480_seconds_is_451() {
+    let _log = DEADLINE_LOG.lock().await;
     log::install();
     let rig = Rig::new(Plan {
         slow_read_back: Duration::from_secs(50),
@@ -1373,6 +1376,7 @@ async fn a_check_past_480_seconds_is_451() {
 /// R7: the bound on the check is 480 seconds from the end of the data. The read back takes eight frames, 400 seconds.
 #[tokio::test]
 async fn the_check_ends_480_seconds_after_the_end_of_the_data() {
+    let _log = DEADLINE_LOG.lock().await;
     log::install();
     for (past, outcome) in [(60, Outcome::Stored), (100, Outcome::Failed)] {
         let rig = Rig::new(Plan {

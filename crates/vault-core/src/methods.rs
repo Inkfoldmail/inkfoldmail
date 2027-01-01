@@ -26,6 +26,9 @@ pub trait Standing: Send + Sync + 'static {
     fn stands(&self, device: DeviceId, account: AccountId) -> Result<bool, NotKnown>;
 }
 
+/// What the two methods of push need beside the store: `system.db` and the wall clock.
+type PushParts = (Arc<SystemDb>, fn() -> SystemTime);
+
 /// The [`Methods`] of the vault, for callers of type `C`.
 // No `Debug`, here or on `OfOne`: they name the account (INV-7).
 pub struct StoreMethods<S, C> {
@@ -33,8 +36,7 @@ pub struct StoreMethods<S, C> {
     standing: Arc<S>,
     /// [`HANDLERS`](inkfold_jmap::HANDLERS) in the program.
     table: &'static [(Method, Handler)],
-    /// With the wall clock of the start, for `created`.
-    system: Option<(Arc<SystemDb>, fn() -> SystemTime)>,
+    system: Option<PushParts>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -89,7 +91,7 @@ pub struct OfOne<S> {
     store: Arc<AccountStore>,
     standing: Arc<S>,
     table: &'static [(Method, Handler)],
-    system: Option<(Arc<SystemDb>, fn() -> SystemTime)>,
+    system: Option<PushParts>,
     account: AccountId,
     device: DeviceId,
     auth: AuthContext,

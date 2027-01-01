@@ -33,6 +33,7 @@ PASS  rights of backup: only root may enter the directory backup
 PASS  old login folder: nothing is named data/auth
 PASS  copies below data: no backup and no restore folder lies in data
 PASS  logins in data: nothing directly in data belongs to vault-auth
+PASS  folders above: every folder above the vault's folder is root's and only root may write in it
 NOT CHECKED  web address: no web name was given
 NOT CHECKED  CAA: no web name was given
 ";
@@ -50,6 +51,7 @@ const BACKUP: usize = 9;
 const OLD_LOGIN: usize = 10;
 const COPIES: usize = 11;
 const LOGINS: usize = 12;
+const ABOVE: usize = 13;
 
 /// A vault's folder of its own for one test, removed at the end.
 struct Vault(PathBuf);
@@ -61,8 +63,10 @@ impl Vault {
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("{}-{next}", std::process::id());
         let path = exe.parent().unwrap().join("doctor-tests").join(name);
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
+        let vault = path.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+        Self(vault)
     }
 
     /// Two accounts, one of them with mail, and nothing wrong.
@@ -101,8 +105,12 @@ impl Vault {
         }
     }
 
+    fn top(&self) -> &Path {
+        self.0.parent().unwrap()
+    }
+
     fn lines(&self) -> Vec<Line> {
-        inspect(&self.0, &self.ids(), Some(NOW), SPARE)
+        inspect(&self.0, self.top(), &self.ids(), Some(NOW), SPARE)
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -139,7 +147,7 @@ impl Vault {
 
 impl Drop for Vault {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        fs::remove_dir_all(self.top()).ok();
     }
 }
 
@@ -191,11 +199,123 @@ fn an_empty_or_missing_directory_fails_every_check_that_is_made() {
     let vault = Vault::empty();
     // With a good mode the line on the vault's folder passes on an empty one, rightly.
     vault.mode("", 0o777);
+    fs::set_permissions(vault.top(), Permissions::from_mode(0o757)).unwrap();
     for dir in [vault.0.clone(), vault.path("missing")] {
-        let lines = inspect(&dir, &vault.ids(), Some(NOW), None);
+        let lines = inspect(&dir, vault.top(), &vault.ids(), Some(NOW), None);
         let outcomes: Vec<_> = lines.iter().map(|line| line.outcome).collect();
-        assert_eq!(outcomes, [Fail; 13]);
+        assert_eq!(outcomes, [Fail; 14]);
     }
+}
+
+const ABOVE_PASS: &str =
+    "every folder above the vault's folder is root's and only root may write in it";
+const ABOVE_BAD: &str =
+    "a folder above the vault's folder is not a folder of root's that only root may write in";
+const ABOVE_UNREADABLE: &str = "a folder above the vault's folder cannot be looked at";
+
+fn marked_vault(scratch: &Vault) -> PathBuf {
+    let path = scratch.path("outer-mark/inner-mark/vault-mark");
+    fs::create_dir_all(&path).unwrap();
+    for folder in [
+        "outer-mark",
+        "outer-mark/inner-mark",
+        "outer-mark/inner-mark/vault-mark",
+    ] {
+        scratch.mode(folder, 0o755);
+    }
+    scratch.mode("", 0o755);
+    path
+}
+
+fn assert_folders_above(lines: Vec<Line>, outcome: Outcome, text: &str) {
+    assert_eq!(
+        lines[ABOVE],
+        Line {
+            name: "folders above",
+            outcome,
+            text: text.to_owned(),
+        }
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        report(lines, crate::web::not_checked(), &mut out).unwrap(),
+        1
+    );
+    let report = String::from_utf8(out).unwrap();
+    for mark in ["outer-mark", "inner-mark", "vault-mark"] {
+        assert!(!report.contains(mark), "{report}");
+    }
+}
+
+#[test]
+fn folders_above_checks_owner_and_both_write_bits_up_to_the_top() {
+    let scratch = Vault::empty();
+    let vault = marked_vault(&scratch);
+    let report = |ids: &Ids| inspect(&vault, &scratch.0, ids, Some(NOW), SPARE);
+
+    let ids = scratch.ids();
+    assert_folders_above(report(&ids), Pass, ABOVE_PASS);
+    let mut other = scratch.ids();
+    other.root += 1;
+    assert_folders_above(report(&other), Fail, ABOVE_BAD);
+
+    for mode in [0o775, 0o757, 0o1777] {
+        scratch.mode("outer-mark", mode);
+        assert_folders_above(report(&ids), Fail, ABOVE_BAD);
+    }
+    scratch.mode("outer-mark", 0o755);
+    scratch.mode("", 0o757);
+    assert_folders_above(report(&ids), Fail, ABOVE_BAD);
+}
+
+#[test]
+fn folders_above_does_not_follow_a_link_to_a_good_directory() {
+    let scratch = Vault::empty();
+    let vault = marked_vault(&scratch);
+    fs::rename(scratch.path("outer-mark"), scratch.path("target")).unwrap();
+    symlink(scratch.path("target"), scratch.path("outer-mark")).unwrap();
+
+    assert_folders_above(
+        inspect(&vault, &scratch.0, &scratch.ids(), Some(NOW), SPARE),
+        Fail,
+        ABOVE_BAD,
+    );
+    // A lookup below the link would now fail before the link itself was reported.
+    fs::remove_dir_all(scratch.path("target/inner-mark")).unwrap();
+    assert_folders_above(
+        inspect(&vault, &scratch.0, &scratch.ids(), Some(NOW), SPARE),
+        Fail,
+        ABOVE_BAD,
+    );
+}
+
+#[test]
+fn folders_above_reports_a_missing_ancestor() {
+    let scratch = Vault::empty();
+    let vault = marked_vault(&scratch);
+    fs::remove_dir_all(scratch.path("outer-mark/inner-mark")).unwrap();
+
+    assert_folders_above(
+        inspect(&vault, &scratch.0, &scratch.ids(), Some(NOW), SPARE),
+        Fail,
+        ABOVE_UNREADABLE,
+    );
+}
+
+#[test]
+fn folders_above_reports_an_ancestor_it_cannot_enter_to_look_below() {
+    let scratch = Vault::empty();
+    let vault = marked_vault(&scratch);
+    let ids = scratch.ids();
+    if ids.root == 0 {
+        eprintln!("root can enter the mode-000 ancestor; this case requires an unprivileged user");
+        return;
+    }
+    scratch.mode("outer-mark", 0);
+    let lines = inspect(&vault, &scratch.0, &ids, Some(NOW), SPARE);
+    scratch.mode("outer-mark", 0o755);
+
+    assert_folders_above(lines, Fail, ABOVE_UNREADABLE);
 }
 
 #[test]
@@ -461,13 +581,14 @@ fn the_folder_of_the_vault_is_roots_and_only_root_may_write_in_it() {
     let mut ids = vault.ids();
     ids.root += 1;
     assert_eq!(
-        inspect(&vault.0, &ids, Some(NOW), SPARE)[FOLDER].outcome,
+        inspect(&vault.0, vault.top(), &ids, Some(NOW), SPARE)[FOLDER].outcome,
         Fail
     );
     // An empty folder with a good mode: this line alone passes.
     let empty = Vault::empty();
     empty.mode("", 0o755);
-    let passing: Vec<_> = inspect(&empty.0, &empty.ids(), Some(NOW), None)
+    fs::set_permissions(empty.top(), Permissions::from_mode(0o757)).unwrap();
+    let passing: Vec<_> = inspect(&empty.0, empty.top(), &empty.ids(), Some(NOW), None)
         .iter()
         .enumerate()
         .filter(|(_, line)| line.outcome == Pass)
@@ -479,14 +600,14 @@ fn the_folder_of_the_vault_is_roots_and_only_root_may_write_in_it() {
     fs::write(&file, "").unwrap();
     vault.mode("file", 0o644);
     assert_eq!(
-        inspect(&file, &vault.ids(), Some(NOW), SPARE)[FOLDER].outcome,
+        inspect(&file, vault.top(), &vault.ids(), Some(NOW), SPARE)[FOLDER].outcome,
         Fail
     );
     // A link to the folder is not the folder.
     let link = vault.path("link");
     symlink(&vault.0, &link).unwrap();
     assert_eq!(
-        inspect(&link, &vault.ids(), Some(NOW), SPARE)[FOLDER].outcome,
+        inspect(&link, vault.top(), &vault.ids(), Some(NOW), SPARE)[FOLDER].outcome,
         Fail
     );
 }
@@ -516,7 +637,7 @@ fn auth_and_backup_are_directories_of_their_owners_with_the_mode_0700() {
         };
         let vault = Vault::healthy();
         let text = |ids: &Ids| {
-            inspect(&vault.0, ids, Some(NOW), SPARE)
+            inspect(&vault.0, vault.top(), ids, Some(NOW), SPARE)
                 .swap_remove(check)
                 .text
         };
@@ -608,7 +729,7 @@ fn what_is_directly_in_data_and_belongs_to_vault_auth_is_counted() {
     let entries = fs::read_dir(vault.path("data")).unwrap().count();
     // `system.db` and `accounts` at least; what lies deeper is not counted.
     assert!(entries >= 2);
-    let line = inspect(&vault.0, &ids, Some(NOW), SPARE).swap_remove(LOGINS);
+    let line = inspect(&vault.0, vault.top(), &ids, Some(NOW), SPARE).swap_remove(LOGINS);
     assert_eq!(line.outcome, Fail);
     assert!(
         line.text
@@ -626,7 +747,7 @@ fn owners_compares_with_vault_core_and_not_with_the_owner_of_data() {
     let mut ids = vault.ids();
     ids.core += 1;
     assert_eq!(
-        inspect(&vault.0, &ids, Some(NOW), SPARE)[OWNERS].outcome,
+        inspect(&vault.0, vault.top(), &ids, Some(NOW), SPARE)[OWNERS].outcome,
         Fail
     );
 }
@@ -690,7 +811,7 @@ fn inv_7_no_line_names_an_account_or_the_vault_folder() {
     let before = everything_but(&vault);
     let mut out = Vec::new();
     report(
-        inspect(&vault.0, &ids, Some(NOW), SPARE),
+        inspect(&vault.0, vault.top(), &ids, Some(NOW), SPARE),
         crate::web::not_checked(),
         &mut out,
     )
@@ -777,7 +898,8 @@ fn a_link_in_the_place_of_accounts_is_not_looked_through() {
 #[test]
 fn below_a_tenth_of_free_space_fails() {
     let vault = Vault::healthy();
-    let space = |found| inspect(&vault.0, &vault.ids(), Some(NOW), found).swap_remove(SPACE);
+    let space =
+        |found| inspect(&vault.0, vault.top(), &vault.ids(), Some(NOW), found).swap_remove(SPACE);
     for found in [(10, 100), (u64::MAX, u64::MAX), (1, 1)] {
         assert_eq!(space(Some(found)).outcome, Pass, "{found:?}");
     }
@@ -849,7 +971,7 @@ fn sets_line(names: &[&str], now: Option<u64>) -> (Outcome, String) {
     for name in names {
         fs::create_dir_all(vault.path("backup").join(name)).unwrap();
     }
-    let line = inspect(&vault.0, &vault.ids(), now, SPARE).swap_remove(SETS);
+    let line = inspect(&vault.0, vault.top(), &vault.ids(), now, SPARE).swap_remove(SETS);
     (line.outcome, line.text)
 }
 
@@ -955,7 +1077,7 @@ fn an_unfinished_restore_fails_and_a_finished_one_is_only_said() {
     fs::write(vault.path("auth/closing"), "").unwrap();
     fs::create_dir(vault.path("backup/replaced-x")).unwrap();
     assert_eq!(
-        inspect(&vault.0, &vault.ids(), None, SPARE)[SETS].text,
+        inspect(&vault.0, vault.top(), &vault.ids(), None, SPARE)[SETS].text,
         format!("a restore did not finish; run the restore again{closing}")
     );
     fs::remove_file(vault.path("data/restoring")).unwrap();
@@ -1128,7 +1250,7 @@ fn doctor_judges_a_set_by_the_clock_of_the_machine() {
 fn the_clock_is_judged_before_the_folder_backup() {
     let vault = Vault::healthy();
     fs::remove_dir_all(vault.path("backup")).unwrap();
-    let line = inspect(&vault.0, &vault.ids(), None, SPARE).swap_remove(SETS);
+    let line = inspect(&vault.0, vault.top(), &vault.ids(), None, SPARE).swap_remove(SETS);
     assert_eq!(
         (line.outcome, line.text.as_str()),
         (Fail, "this machine's clock is before 1970")

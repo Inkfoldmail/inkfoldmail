@@ -12,6 +12,7 @@
 //! No line that this module gives holds a name from the disk.
 
 use crate::ids::{VAULT_AUTH, VAULT_CORE};
+use crate::vault_files;
 use inkfold_authsvc::database::AuthDb;
 use inkfold_tenancy::system::Founding;
 use std::error::Error;
@@ -104,7 +105,7 @@ fn make(
     // Without a final slash, which would follow a link.
     let vault: PathBuf = vault.components().collect();
 
-    if !above_is_roots(&vault, top, owners.root)? {
+    if !vault_files::above_is_roots(&vault, top, owners.root.uid)? {
         return Err(ABOVE.into());
     }
     match fs::symlink_metadata(&vault) {
@@ -201,25 +202,9 @@ fn make(
     Ok(())
 }
 
-/// Whether every folder above `vault`, up to `top`, is root's, and only root may write in it. From the top down,
-/// so that no link is followed on the way to the next one. A path that is not below `top` has nothing that
-/// could be looked at, and is refused.
+#[cfg(test)]
 fn above_is_roots(vault: &Path, top: &Path, root: Owner) -> io::Result<bool> {
-    if !vault.starts_with(top) {
-        return Ok(false);
-    }
-    let above: Vec<&Path> = vault
-        .ancestors()
-        .skip(1)
-        .take_while(|folder| folder.starts_with(top))
-        .collect();
-    for folder in above.into_iter().rev() {
-        let found = fs::symlink_metadata(folder)?;
-        if !(found.is_dir() && found.uid() == root.uid && mode(&found) & 0o022 == 0) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    vault_files::above_is_roots(vault, top, root.uid)
 }
 
 fn same(one: &Metadata, other: &Metadata) -> bool {

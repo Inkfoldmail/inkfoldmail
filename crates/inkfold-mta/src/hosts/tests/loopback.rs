@@ -35,6 +35,11 @@ fn reply(fake: &Fake, query: &[u8], tcp: bool) -> Option<Vec<u8>> {
     let text = bare(&owner.to_ascii()).to_owned();
     let mut message = Message::response(query.metadata.id, query.metadata.op_code);
     message.add_query(asked.clone());
+    // A recursive server is no use to a question that does not ask for recursion.
+    if !query.metadata.recursion_desired {
+        message.metadata.response_code = ResponseCode::Refused;
+        return Some(message.to_vec().unwrap());
+    }
     let add = |message: &mut Message, data| {
         message.add_answer(Reply::from_rdata(owner.clone(), 60, data));
     };
@@ -241,6 +246,7 @@ fn no_answer_is_asked_twice_and_is_a_lookup_error() {
         let started = std::time::Instant::now();
         let answer = resolver.a("silent.example.org").await;
         assert_eq!(answer, Answer::LookupError);
+        // The count holds for the short try time of this test.
         assert_eq!(counts(&count), [2, 0]);
         assert!(started.elapsed() >= Duration::from_millis(500));
     });

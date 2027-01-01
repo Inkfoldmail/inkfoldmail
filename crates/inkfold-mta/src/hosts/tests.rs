@@ -681,6 +681,39 @@ fn a_step_stays_until_the_caller_tells_what_happened() {
 }
 
 #[test]
+fn an_answer_before_any_step_leads_to_no_connect() {
+    let text = b"version: STSv1\r\nmode: enforce\r\nmx: mx2.example.org\r\nmax_age: 60\r\n";
+    let policy = read_policy(text, &mut Bytes::new(1024)).unwrap();
+    let fake = Fake::new(vec![
+        mx(1, &host(1)),
+        mx(2, &host(2)),
+        a(&host(1), "198.41.1.1"),
+        a(&host(2), "198.41.2.1"),
+    ]);
+    let mut walk = start(&fake, DOMAIN, Some(&policy)).unwrap();
+    walk.looked_up(&run(look_up_host(&fake, &host(1))));
+    assert_eq!(walk.next_step(), Step::LookUp(&host(2)));
+}
+
+#[test]
+fn an_answer_told_twice_is_not_applied_to_the_next_host() {
+    let fake = Fake::new(vec![
+        mx(1, &host(1)),
+        mx(2, &host(2)),
+        empty(&host(1)),
+        a(&host(2), "198.41.2.1"),
+    ]);
+    let mut walk = start(&fake, DOMAIN, None).unwrap();
+    assert_eq!(walk.next_step(), Step::LookUp(&host(1)));
+    let answer = run(look_up_host(&fake, &host(1)));
+    walk.looked_up(&answer);
+    walk.looked_up(&answer);
+    assert_eq!(walk.next_step(), Step::LookUp(&host(2)));
+    walk.looked_up(&run(look_up_host(&fake, &host(2))));
+    assert_eq!(walk.next_step(), Step::Connect(ip("198.41.2.1")));
+}
+
+#[test]
 fn out_of_time_ends_the_walk() {
     let fake = Fake::new(vec![mx(1, &host(1)), a(&host(1), "198.41.1.1")]);
     let mut walk = start(&fake, DOMAIN, None).unwrap();
@@ -776,6 +809,35 @@ fn txt_records_of_4096_bytes_and_16_records_and_no_more() {
     assert_eq!(asked_txt(seventeen), PolicyTxt::LookupError);
 }
 
+/// A resolver that gives these TXT records, each as its strings.
+struct Texts(Vec<Txt>);
+
+#[expect(clippy::unused_async_trait_impl, reason = "a fake answers at once")]
+impl Resolver for Texts {
+    async fn mx(&self, _: &str) -> Answer<Mx> {
+        unreachable!("never asked")
+    }
+    async fn a(&self, _: &str) -> Answer<Ipv4Addr> {
+        unreachable!("never asked")
+    }
+    async fn aaaa(&self, _: &str) -> Answer<Ipv6Addr> {
+        unreachable!("never asked")
+    }
+    async fn txt(&self, _: &str) -> Answer<Txt> {
+        Answer::Records(self.0.clone())
+    }
+}
+
+#[test]
+fn every_string_of_a_txt_record_counts_against_the_bytes() {
+    for (second, fits) in [(96, true), (97, false)] {
+        let texts = Texts(vec![vec![vec![b'a'; 4000], vec![b'a'; second]]]);
+        let answer = run(policy_txt(&texts, DOMAIN));
+        assert_eq!(matches!(answer, PolicyTxt::Records(_)), fits, "{second}");
+        assert_eq!(answer == PolicyTxt::LookupError, !fits);
+    }
+}
+
 fn policy_addresses(zone: Vec<(String, Record)>) -> Option<Vec<IpAddr>> {
     let found = run(policy_host(&Fake::new(zone), DOMAIN, &OWN_ADDRESSES));
     found.map(|host| host.addresses().to_vec())
@@ -795,6 +857,15 @@ fn a_delegated_policy_host() {
         policy_addresses(zone),
         Some(vec![ip("198.41.5.1"), ip("2a00::5")])
     );
+    let mut eight = vec![alias(POLICY_HOST, "p1.example.net")];
+    eight.extend((1..8).map(|n| {
+        alias(
+            &format!("p{n}.example.net"),
+            &format!("p{}.example.net", n + 1),
+        )
+    }));
+    eight.push(a("p8.example.net", "198.41.5.1"));
+    assert_eq!(policy_addresses(eight), Some(vec![ip("198.41.5.1")]));
     let mut nine = vec![alias(POLICY_HOST, "p1.example.net")];
     nine.extend((1..9).map(|n| {
         alias(
@@ -887,7 +958,10 @@ fn inv_7_no_debug_text_shows_a_name_or_an_address() {
             host: "secret".into()
         }
     ));
-    texts.push(format!("{:?}", run(policy_txt(&fake, DOMAIN))));
+    let policy = format!("{:?}", run(policy_txt(&fake, DOMAIN)));
+    // The records would show as numbers, which the words below do not find.
+    assert_eq!(policy, "Records(1)");
+    texts.push(policy);
     texts.push(format!("{:?}", run(policy_host(&fake, DOMAIN, &[]))));
     texts.push(format!(
         "{:?}",

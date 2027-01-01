@@ -216,5 +216,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [188](188-t24d-pin-dsn-texts.md) | none | Pin the original RFC 3464 and RFC 6522 texts and their provenance README for T24d. Three new `contracts.lock` entries | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [197](197-t24d-pin-more-dsn-texts.md) | none | Pin the original RFC 2045, 2046, 3461, 6532 and 6533 texts for T24d and refresh the provenance README pin | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [205](205-joining-state-mismatch-response.md) | B5.6 through SCR-071 | Define one standalone HTTP 409 response for the signed-list precondition in linking and recovery | Accepted by the CTO under the CEO’s delegation, 2027-01-01 |
+| [211](211-private-device-linking.md) | B5.6 and B5.7 through SCR-071 | Remaining device-link admission, authorization, lifetime and refusal decisions for the disposable private server flow | Proposed |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

@@ -344,6 +344,7 @@ for combined verification.
 | [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process; private listener wiring is staged in T37e4 (#443) |
 | [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | staged locally in train 27 at `d569031b` for native private test installs ([status](../plan/status/T37e4.md)); other administration methods await their joins |
 | [T37f0](../plan/tasks/T37.md#t37f0-shared-http-statemismatch-response) | Shared HTTP `stateMismatch` response | `642-t37f` | — | implemented under [SCR-205](../scr/205-joining-state-mismatch-response.md); [status](../plan/status/T37f0.md) |
+| [T37f1](../plan/tasks/T37.md#t37f1-link-a-second-device-on-the-private-test-server) | Complete second-device linking on the private test server | `650-t37f1` | — | draft, awaits [SCR-211](../scr/211-private-device-linking.md) and activation prerequisites |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e and the linking prerequisites under T37f0 |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |

@@ -1,6 +1,6 @@
 # SCR-179: The merged store tests that T26c2d extends
 
-- Status: proposed for CTO approval, 2027-01-01
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01
 - Date: 2027-01-01
 - Spec sections changed: none
 - Protected parts touched: none

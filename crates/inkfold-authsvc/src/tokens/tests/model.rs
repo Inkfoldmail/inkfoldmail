@@ -12,7 +12,10 @@
 //! spent its token and is signed with a later time. The model counts these apart, as `overtaken`.
 //!
 //! One client rule here is the exception in "The client's half" of SCR-060, decision 5: see
-//! [`World::pair_expired`].
+//! [`World::pair_expired`]. Another is that of SCR-091 for a logout without an answer: see [`World::lose_logout`].
+//!
+//! A thief has the device's key and the pair that it held when he came. His calls arrive at once. A revocation that
+//! his act has caused is counted apart, as `caught`.
 
 use std::collections::HashMap;
 
@@ -30,6 +33,7 @@ type Text = Zeroizing<String>;
 enum Call {
     Use,
     Refresh,
+    LogOut,
 }
 
 struct Request {
@@ -65,6 +69,21 @@ enum Breaks {
     LateAnswers,
     /// [`World::pair_expired`].
     Expiry,
+    /// [`World::lose_logout`].
+    Logout,
+}
+
+/// The thief's calls of SCR-091's table.
+#[derive(Clone, Copy, Debug)]
+enum Theft {
+    /// With his newest refresh token.
+    Refresh,
+    /// With the one before the one that he stole.
+    RefreshBefore,
+    Use,
+    LogoutStolen,
+    /// With his newest access token.
+    LogoutNew,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -86,6 +105,10 @@ enum Event {
     /// How far the vault's clock is ahead of the client's.
     Clock(i64),
     Login,
+    /// The member logs out, or tries it again.
+    Logout,
+    WholeLogout,
+    Thief(Theft),
 }
 
 struct World {
@@ -100,6 +123,13 @@ struct World {
     /// The refresh token before it, until a request with the pair was accepted.
     kept: Option<Text>,
     waiting: Option<usize>,
+    /// The logout that waits for its answer.
+    logging_out: Option<usize>,
+    /// A logout's outcome is not known: no older token is kept until the next login.
+    forgets: bool,
+    /// Logged out, with every token deleted.
+    out: bool,
+    thief: Option<Thief>,
     access_invalid: bool,
     refresh_invalid: bool,
     /// The `Date` of the answer that brought the pair.
@@ -115,6 +145,16 @@ struct World {
     revoked: usize,
     /// How often the password was asked for.
     asked: usize,
+    /// How often the vault gave the verdict because of an act of the thief.
+    caught: usize,
+}
+
+struct Thief {
+    /// The access token that he stole.
+    stolen: Text,
+    before: Option<Text>,
+    access: Text,
+    refresh: Text,
 }
 
 impl World {
@@ -130,6 +170,10 @@ impl World {
             pair,
             kept: None,
             waiting: None,
+            logging_out: None,
+            forgets: false,
+            out: false,
+            thief: None,
             access_invalid: false,
             refresh_invalid: false,
             pair_date: NOW,
@@ -139,6 +183,7 @@ impl World {
             overtaken: 0,
             revoked: 0,
             asked: 0,
+            caught: 0,
         }
     }
 
@@ -152,7 +197,10 @@ impl World {
         match event {
             Event::Use => self.send(Call::Use, self.pair.access_token.clone()),
             Event::Refresh => self.refresh(),
-            Event::GiveUp => self.waiting = None,
+            Event::GiveUp => {
+                self.waiting = None;
+                self.lose_logout();
+            }
             Event::GivenUp => self.run(&[Event::GiveUp, Event::Refresh, Event::GiveUp]),
             Event::Request(at) if !self.requests.is_empty() => {
                 let request = self.requests.remove(at % self.requests.len());
@@ -173,6 +221,9 @@ impl World {
             Event::Wait(seconds) => self.now += seconds,
             Event::Clock(ahead) => self.ahead = ahead,
             Event::Login => self.login(),
+            Event::Logout => self.log_out(),
+            Event::WholeLogout => self.whole(Event::Logout),
+            Event::Thief(theft) => self.steals(theft),
             _ => {}
         }
         self.vault.now = self.now.checked_add_signed(self.ahead).unwrap();
@@ -188,6 +239,9 @@ impl World {
     }
 
     fn send(&mut self, call: Call, token: Text) {
+        if self.out {
+            return;
+        }
         self.next += 1;
         self.requests.push(Request {
             id: self.next,
@@ -199,9 +253,11 @@ impl World {
 
     fn refresh(&mut self) {
         // One at a time.
-        if self.waiting.is_some() {
+        if self.waiting.is_some() || self.out {
             return;
         }
+        // An app that goes on has given the logout up.
+        self.lose_logout();
         let token = if !self.refresh_invalid {
             self.pair.refresh_token.clone()
         } else if !self.access_invalid {
@@ -216,6 +272,65 @@ impl World {
         self.waiting = Some(self.next);
     }
 
+    /// With an expired access token the client refreshes first (SCR-060, decision 5).
+    fn log_out(&mut self) {
+        if self.out {
+            return;
+        }
+        // A try before this one has had no answer.
+        self.lose_logout();
+        if self.access_invalid {
+            self.refresh();
+        } else {
+            self.send(Call::LogOut, self.pair.access_token.clone());
+            self.logging_out = Some(self.next);
+        }
+    }
+
+    /// A logout has had no answer: the client deletes the kept token, and keeps none until its next login (SCR-091).
+    fn lose_logout(&mut self) {
+        if self.logging_out.take().is_some() && self.breaks != Breaks::Logout {
+            self.forgets = true;
+            self.kept = None;
+        }
+    }
+
+    fn steals(&mut self, theft: Theft) {
+        let mut thief = self.thief.take().unwrap_or_else(|| Thief {
+            stolen: self.pair.access_token.clone(),
+            before: self.kept.clone(),
+            access: self.pair.access_token.clone(),
+            refresh: self.pair.refresh_token.clone(),
+        });
+        let spent = self.vault.spent.len();
+        let refresh = match theft {
+            Theft::Refresh => Some(thief.refresh.clone()),
+            Theft::RefreshBefore => thief.before.clone(),
+            Theft::Use => {
+                self.vault.uses(&thief.access);
+                None
+            }
+            Theft::LogoutStolen => {
+                self.vault.logout(&thief.stolen);
+                None
+            }
+            Theft::LogoutNew => {
+                self.vault.logout(&thief.access);
+                None
+            }
+        };
+        if let Some(token) = refresh
+            && let Refreshed::Pair(pair) = self.vault.answer(&token)
+        {
+            (thief.access, thief.refresh) = (pair.access_token, pair.refresh_token);
+        }
+        // No request of the device has this id.
+        if let Some(new) = self.vault.spent.get(spent) {
+            self.spenders.insert(new.sha256.0, (0, 0));
+        }
+        self.thief = Some(thief);
+    }
+
     fn ask(&mut self) {
         self.asked += 1;
         self.login();
@@ -223,6 +338,9 @@ impl World {
 
     fn login(&mut self) {
         self.waiting = None;
+        self.logging_out = None;
+        self.forgets = false;
+        self.out = false;
         let pair = self.vault.login();
         self.take(None, pair, self.vault.now);
     }
@@ -230,7 +348,7 @@ impl World {
     fn take(&mut self, kept: Option<Text>, pair: Pair, date: u64) {
         self.pair = pair;
         self.pair_date = date;
-        self.kept = kept;
+        self.kept = if self.forgets { None } else { kept };
         self.access_invalid = false;
         self.refresh_invalid = false;
     }
@@ -246,7 +364,7 @@ impl World {
         let (token, call) = (request.token, request.call);
         let (date, spent) = (self.vault.now, self.vault.spent.len());
         let dead = match call {
-            Call::Use => self.vault.origin(&token).is_none(),
+            Call::Use | Call::LogOut => self.vault.origin(&token).is_none(),
             Call::Refresh => self.vault.judge(&token) == Judgment::Unknown,
         };
         let what = if dead {
@@ -256,6 +374,9 @@ impl World {
         } else if call == Call::Use {
             assert!(self.vault.uses(&token));
             What::Accepted
+        } else if call == Call::LogOut {
+            assert!(self.vault.logout(&token));
+            What::Accepted
         } else {
             match self.vault.answer(&token) {
                 Refreshed::Pair(pair) => What::Pair(pair),
@@ -263,7 +384,9 @@ impl World {
                 Refreshed::TooOften { .. } => What::TooOften,
                 Refreshed::Reused => {
                     let (id, signed) = self.spenders[&TokenHash::of(&token).0];
-                    if request.id < id && request.signed > signed {
+                    if id == 0 {
+                        self.caught += 1;
+                    } else if request.id < id && request.signed > signed {
                         self.overtaken += 1;
                     } else {
                         self.revoked += 1;
@@ -289,6 +412,26 @@ impl World {
     }
 
     fn receive(&mut self, answer: Answer) {
+        if self.out {
+            return;
+        }
+        if answer.call == Call::LogOut {
+            // Only the answer to the try that it waits for counts.
+            if self.logging_out != Some(answer.id) {
+                return;
+            }
+            self.logging_out = None;
+            match answer.what {
+                What::Accepted => self.out = true,
+                // The first try: the kept token is sent as before.
+                What::Invalid if *answer.token == *self.pair.access_token => {
+                    self.access_invalid = true;
+                }
+                What::Proof => self.offset = answer.date.cast_signed() - self.now.cast_signed(),
+                _ => {}
+            }
+            return;
+        }
         if answer.call == Call::Refresh {
             if self.waiting == Some(answer.id) {
                 self.waiting = None;
@@ -517,5 +660,122 @@ fn a_late_answer_is_dropped() {
             let asked = usize::from(breaks == Breaks::LateAnswers);
             assert_eq!((world.asked, world.revoked), (asked, 0));
         }
+    }
+}
+
+/// Logouts among lost and late messages, with the vault's clock right: a clock that jumps revokes honest devices
+/// (SCR-091, "What the model shows").
+fn logouts() -> impl Strategy<Value = (usize, Vec<Event>)> {
+    let at = 0..4_usize;
+    let event = prop_oneof![
+        1 => Just(Event::Use),
+        2 => Just(Event::Refresh),
+        3 => Just(Event::Logout),
+        3 => Just(Event::GiveUp),
+        3 => at.clone().prop_map(Event::Request),
+        2 => at.clone().prop_map(Event::Answer),
+        1 => at.clone().prop_map(Event::LoseRequest),
+        3 => at.prop_map(Event::LoseAnswer),
+        3 => Just(Event::WholeUse),
+        4 => Just(Event::WholeRefresh),
+        1 => Just(Event::WholeLogout),
+        3 => prop::sample::select(HOURS.0).prop_map(Event::Wait),
+        1 => Just(Event::Login),
+    ];
+    (prop_oneof![Just(3_usize), Just(32)], vec(event, 1..60))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    #[test]
+    fn inv_4_an_honest_device_that_logs_out_is_never_revoked((max_access, events) in logouts()) {
+        prop_assert_eq!(outcome(120, max_access, &events).revoked, 0);
+    }
+}
+
+fn without_the_rule_on_logouts(max_access: usize, events: &[Event]) -> World {
+    let mut world = World::new();
+    world.breaks = Breaks::Logout;
+    world.vault.rules.max_access = max_access;
+    world.run(events);
+    world.run(&[Event::GiveUp]);
+    for _ in 0..4 {
+        world.run(&[Event::WholeUse, Event::WholeRefresh, Event::Wait(900)]);
+    }
+    world
+}
+
+/// Those histories reach the case: without the client's rule honest devices are revoked.
+#[test]
+fn without_the_rule_on_lost_logouts_honest_devices_are_revoked() {
+    let mut runner = TestRunner::deterministic();
+    let mut revoked = 0;
+    for _ in 0..2000 {
+        let (max_access, events) = logouts().new_tree(&mut runner).unwrap().current();
+        revoked += usize::from(without_the_rule_on_logouts(max_access, &events).revoked > 0);
+    }
+    println!("of 2000 honest devices that log out: {revoked} revoked without the rule");
+    assert!(revoked > 0);
+}
+
+/// The two halves of the rule, each in its shortest order.
+#[test]
+fn the_kept_token_goes_with_a_lost_logout_and_none_is_kept_after_it() {
+    // The logout happened and its answer was lost: the kept token was spent by it.
+    let lost = [
+        Event::WholeRefresh,
+        Event::Logout,
+        Event::Request(0),
+        Event::LoseAnswer(0),
+        Event::GiveUp,
+        Event::Wait(121),
+        Event::WholeUse,
+        Event::WholeRefresh,
+        Event::WholeRefresh,
+    ];
+    // The app goes on after a logout that is still under way, and uses a new pair without hearing of it. Then the
+    // logout arrives.
+    let late = [
+        Event::WholeRefresh,
+        Event::Logout,
+        Event::WholeRefresh,
+        Event::Use,
+        Event::Request(1),
+        Event::LoseAnswer(0),
+        Event::Request(0),
+        Event::Wait(121),
+        Event::WholeUse,
+        Event::WholeRefresh,
+        Event::WholeRefresh,
+    ];
+    for events in [&lost[..], &late] {
+        assert_eq!(outcome(120, 32, events).revoked, 0);
+        assert!(without_the_rule_on_logouts(32, events).revoked > 0);
+    }
+}
+
+/// A thief's logout hides nothing after the 120 s. One with what he stole, and no pair of his own, asks for the
+/// password.
+#[test]
+fn a_thief_who_logs_out_is_still_noticed() {
+    use Theft::{LogoutNew, LogoutStolen, Refresh, RefreshBefore, Use};
+    let rows: [(&[Theft], u64, usize); 5] = [
+        (&[Refresh, LogoutNew], 120, 0),
+        (&[Refresh, LogoutNew], 121, 1),
+        (&[Refresh, Use, LogoutStolen], 121, 1),
+        (&[LogoutStolen], 121, 0),
+        // The device has used no pair yet, so there is none before.
+        (&[RefreshBefore, Use, LogoutStolen], 121, 0),
+    ];
+    for (thefts, wait, caught) in rows {
+        let mut events: Vec<Event> = thefts.iter().copied().map(Event::Thief).collect();
+        events.extend([Event::Wait(wait), Event::WholeUse, Event::WholeRefresh]);
+        let world = outcome(120, 32, &events);
+        assert_eq!(
+            (world.caught, world.revoked),
+            (caught, 0),
+            "{thefts:?} {wait}"
+        );
     }
 }

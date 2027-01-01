@@ -610,8 +610,8 @@ mod tests {
         let log = format!("{ETC}/log");
         let mut started = start_with_restrictive_umask(&log);
 
-        let seed = Zeroizing::new(host.keys.directory.to_bytes());
-        let key = ed25519::SigningKey::from_seed(&seed);
+        let directory_seed = Zeroizing::new(host.keys.directory.to_bytes());
+        let key = ed25519::SigningKey::from_seed(&directory_seed);
         let container = |version| {
             directory::write(
                 &directory::Contents {

@@ -365,6 +365,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | `511-t47a` | 376 | merged (376, in train 19) ([status](../plan/status/T47a.md)) |
 | [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | open ([status](../plan/status/T47b1.md)); in train 26, train checks pending; disposable data only |
 | [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | open ([status](../plan/status/T47b1a.md)); in train 26, train checks pending; private test installs only |
+| [T47b1b](../plan/tasks/T47.md#t47b1b-focused-keyget-regression-witnesses) | `Key/get` regression and mutation coverage | `658-key-get-tests` | none | implemented locally ([status](../plan/status/T47b1b.md)); additive fixtures only |
 | [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set` and `Device` | none | none | unreleased, waits for T47b1 and the account lock in T37 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |

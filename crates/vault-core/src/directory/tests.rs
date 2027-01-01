@@ -279,9 +279,15 @@ fn a_stop_after_the_raise_gives_a_higher_version_next_7() {
     let again = Vault {
         folder: vault.folder.clone(),
         system: Arc::new(SystemDb::open(&vault.folder.join("system.db")).unwrap()),
-        off: Arc::new(AtomicI64::new(1)),
+        off: Arc::default(),
         start: vault.start,
     };
+    // A clock that has not passed the lost version: only what is on disk can say so.
+    let behind = i64::try_from(lost).unwrap() - 5 - i64::try_from(again.wall()).unwrap();
+    again.off.store(behind, SeqCst);
+    assert_eq!(again.not_issued().1, None);
+    assert_eq!(again.last_version(), lost);
+    again.off.store(1, SeqCst);
     assert!(again.issued().version > lost);
     std::mem::forget(again);
 }

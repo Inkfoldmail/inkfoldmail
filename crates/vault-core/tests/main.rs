@@ -68,6 +68,7 @@ mod as_root {
     const LOG: &str = "/tmp/t20d-log";
 
     /// The key that signed the two configurations below. Disposable.
+    // Its seed is 32 bytes of 0x33, published here and never used outside a test.
     const OWNER: &str = "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce";
     /// The public half of the key of the link, as `certificate` has it, and that of an edge. The vault refuses its own key
     /// as the pin of an edge.

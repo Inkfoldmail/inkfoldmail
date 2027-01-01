@@ -182,6 +182,8 @@ const PORT: &str = "T20D_PORT";
 const SWEEP_MS: &str = "T20D_SWEEP_MS";
 /// The wall clock is two hours on while this file is there (seam S-c).
 const LATER: &str = "T20D_LATER";
+/// Set to have `vault.directory_key` be the public half of the link's key.
+const LINK_AS_DIRECTORY: &str = "T20D_LINK_AS_DIRECTORY";
 /// Set to have a second edge pinned.
 #[cfg(feature = "test-install")]
 const TWO_EDGES: &str = "T20D_TWO_EDGES";
@@ -335,7 +337,14 @@ fn the_start_that_a_test_runs() {
         operator_group,
         link: link(),
         install_id: [0x17; 16],
-        directory_key: inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED).public_half(),
+        directory_key: inkfold_signed::ed25519::SigningKey::from_seed(
+            if env::var_os(LINK_AS_DIRECTORY).is_some() {
+                SEED
+            } else {
+                DIRECTORY_SEED
+            },
+        )
+        .public_half(),
         clock: if env::var_os(FAST).is_some() {
             hours_in_seconds
         } else {
@@ -791,7 +800,7 @@ mod with_keys {
             "5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8",
         ));
         let seed: &[u8] = DIRECTORY_SEED;
-        let cases: [(&str, Vec<u8>); 9] = [
+        let cases: [(&str, Vec<u8>); 10] = [
             (
                 "too many keys on standard input, or one that is too long",
                 input(&[&long]),
@@ -829,10 +838,24 @@ mod with_keys {
                 "the key of the link is not that of the configured certificate",
                 input(&[&other, seed]),
             ),
+            (
+                "the key of the Directory is not vault.directory_key of the configuration",
+                input(&[&key, &[9; 32]]),
+            ),
         ];
         for (line, items) in cases {
             refused(line, 8192, &items, none);
         }
+    }
+
+    #[test]
+    fn the_link_s_key_as_the_key_of_the_directory_is_refused_with_its_line() {
+        let home = Home::new();
+        let keys = input(&[&pkcs8(SEED), SEED]);
+        let mut started = home.start(8192, &keys, &[(LINK_AS_DIRECTORY, "1")]);
+        assert_eq!(started.end(), Some(1), "{}", started.log());
+        let line = "message=\"refusing to start: the key of the Directory is the key of the link\"";
+        assert!(last_line(&started).ends_with(line), "{}", started.log());
     }
 
     #[test]

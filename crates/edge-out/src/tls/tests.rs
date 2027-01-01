@@ -7,9 +7,7 @@ use std::path::PathBuf;
 use inkfold_testkit::{Signed, signed_certificate};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::sign::{CertifiedKey, SigningKey, SingleCertAndKey};
-use rustls::{
-    HandshakeKind, NamedGroup, ProtocolVersion, ServerConfig, SupportedProtocolVersion,
-};
+use rustls::{HandshakeKind, NamedGroup, ProtocolVersion, ServerConfig, SupportedProtocolVersion};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Duration, timeout};
@@ -252,7 +250,10 @@ async fn a_bad_handshake_signature_fails_everywhere() {
 async fn unanswered(client: &Client, requirement: TlsRequirement, host: &str) -> Vec<u8> {
     let (ours, mut theirs) = duplex(16 * 1024);
     // The wait is the test's: `shake` has none.
-    let shaken = timeout(Duration::from_secs(5), client.shake(requirement, host, ours));
+    let shaken = timeout(
+        Duration::from_secs(5),
+        client.shake(requirement, host, ours),
+    );
     assert!(shaken.await.unwrap().is_none(), "{requirement:?} {host}");
     let mut said = Vec::new();
     theirs.read_to_end(&mut said).await.unwrap();

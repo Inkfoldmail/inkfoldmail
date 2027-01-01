@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use inkfold_evp::{OutDone, SubmitPiece, Welcome};
+use inkfold_evp::{Ack, Directory, KeyBundle, Nack, OutDone, SubmitPiece, Welcome};
 use inkfold_mta::queue::{Fact, Outcome, Report};
 use inkfold_mta::store::{Limits, create};
 
@@ -88,6 +88,7 @@ impl Daily for FakeDaily {
 enum Verdict {
     Fits(u8),
     Refused(u8),
+    Later,
     /// `NotYet` while the time is before this one, then `Fits`.
     Hold(u64),
 }
@@ -122,6 +123,7 @@ impl Checks for FakeChecks {
         match self.verdict.get() {
             Verdict::Fits(recipients) => Judged::Fits { recipients },
             Verdict::Refused(code) => Judged::Refused(Refusal::new(code).unwrap()),
+            Verdict::Later => Judged::Later,
             Verdict::Hold(hold) if now < hold => Judged::NotYet(hold),
             Verdict::Hold(_) => Judged::Fits { recipients: 1 },
         }
@@ -486,14 +488,17 @@ fn a_stopped_store_is_later_and_never_key_expired() {
 }
 
 #[test]
-fn a_store_that_stops_while_a_body_is_open_says_nothing_of_it() {
+fn a_store_that_stops_while_a_body_is_open_says_later_for_it() {
     let (root, ports) = (Root::new("stopped-piece"), Ports::default());
     let store = root.open();
     let mut taker = taker(&store, &ports);
     take(&mut taker, 1);
     say(&mut taker, &submit(2));
     stop(&root, &store, id(1));
-    assert_eq!(stopped(taker.handle(&piece(b"sea"), NOW)), []);
+    assert_eq!(
+        stopped(taker.handle(&piece(b"sea"), NOW)),
+        [(2, Code::Later(600))]
+    );
 }
 
 #[test]
@@ -747,9 +752,27 @@ fn a_frame_that_the_spool_does_not_pass_is_a_fault_of_the_pipe() {
     let (root, ports) = (Root::new("other-frame"), Ports::default());
     let store = root.open();
     let mut taker = taker(&store, &ports);
-    assert!(is_pipe(&taker.handle(&VaultToEdge::Pong, NOW)));
-    let welcome = VaultToEdge::Welcome(Welcome { proto: 1 });
-    assert!(is_pipe(&taker.handle(&welcome, NOW)));
+    let account = Uuid([1; 16]);
+    let delivery_id = [2; 16];
+    let nack = Nack {
+        delivery_id,
+        account,
+        retry_after_s: 1,
+        code: 1,
+    };
+    for frame in [
+        VaultToEdge::Pong,
+        VaultToEdge::Welcome(Welcome { proto: 1 }),
+        VaultToEdge::Ack(Ack {
+            delivery_id,
+            account,
+        }),
+        VaultToEdge::Nack(nack),
+        VaultToEdge::Directory(Directory { signed: b"" }),
+        VaultToEdge::KeyBundle(KeyBundle { signed: b"" }),
+    ] {
+        assert!(is_pipe(&taker.handle(&frame, NOW)));
+    }
 }
 
 #[test]
@@ -978,4 +1001,117 @@ fn inv_7_no_text_of_this_module_has_an_id() {
         Open<'static>,
         Taker<'static>
     );
+}
+
+#[test]
+fn the_head_has_the_key_id_and_the_size_of_the_frame() {
+    let (root, ports) = (Root::new("head"), Ports::default());
+    {
+        let store = root.open();
+        take(&mut taker(&store, &ports), 1);
+    }
+    let (_, found) = Store::open(&root.0, LIMITS, NOW).unwrap();
+    assert_eq!(found.waiting[0].head.key_id, [1; 32]);
+    assert_eq!(found.waiting[0].head.size, SIZE);
+}
+
+/// Keeps the `Submit` that it was given.
+struct Sees(Cell<Option<store::Submit>>);
+
+impl Checks for Sees {
+    fn judge(&self, submit: &store::Submit, _: Parcel<'_>, _: u64) -> Judged {
+        self.0.set(Some(*submit));
+        Judged::Refused(Refusal::UNREADABLE)
+    }
+}
+
+#[test]
+fn judge_gets_the_submit_of_the_frame() {
+    let (root, ports) = (Root::new("sees"), Ports::default());
+    let store = root.open();
+    let sees = Sees(Cell::new(None));
+    take(&mut Taker::new(&store, &KEYS, &ports.daily, &sees), 1);
+    let want = store::Submit {
+        id: id(1),
+        key_id: [1; 32],
+        size: SIZE,
+    };
+    assert!(sees.0.get() == Some(want));
+}
+
+#[test]
+fn a_repeat_is_said_before_a_new_code() {
+    let (root, ports) = (Root::new("order"), Ports::default());
+    let store = root.open();
+    let mut taker = taker(&store, &ports);
+    take(&mut taker, 1);
+    take(&mut taker, 2);
+    end(&store, id(2), End::Delivered);
+    assert_eq!(finals(&mut taker, NOW), [(2, Code::Delivered)]);
+    end(&store, id(1), End::Lost);
+    let both = [(2, Code::Delivered), (1, Code::Lost)];
+    assert_eq!(finals(&mut taker, NOW + AGAIN), both);
+}
+
+#[test]
+fn a_parcel_that_cannot_be_read_back_is_later() {
+    let (root, ports) = (Root::new("parcel"), Ports::default());
+    let store = root.open();
+    let mut taker = taker(&store, &ports);
+    say(&mut taker, &submit(1));
+    say(&mut taker, &piece(b"sea"));
+    for entry in fs::read_dir(root.0.join("tmp")).unwrap() {
+        fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+    assert_eq!(say(&mut taker, &piece(b"led")), [(1, Code::Later(600))]);
+    assert!(ports.checks.judged.borrow().is_empty());
+    assert_eq!(say(&mut taker, &submit(1)), [(1, Code::Send(1))]);
+}
+
+/// Breaks the rule of `NotYet`: its hold is `self.0` seconds before now.
+struct Early(u64);
+
+impl Checks for Early {
+    fn judge(&self, _: &store::Submit, _: Parcel<'_>, now: u64) -> Judged {
+        Judged::NotYet(now - self.0)
+    }
+}
+
+#[test]
+fn a_hold_at_or_before_now_is_not_yet_0() {
+    let (root, ports) = (Root::new("early"), Ports::default());
+    let store = root.open();
+    for before in [0, 1] {
+        let early = Early(before);
+        let mut taker = Taker::new(&store, &KEYS, &ports.daily, &early);
+        assert_eq!(take(&mut taker, 1), [(1, Code::NotYet(0))]);
+    }
+}
+
+#[test]
+fn a_last_piece_of_one_byte_ends_the_body() {
+    let (root, ports) = (Root::new("one-byte"), Ports::default());
+    let store = root.open();
+    let mut taker = taker(&store, &ports);
+    say(&mut taker, &submit(1));
+    assert_eq!(say(&mut taker, &piece(b"seale")), []);
+    assert_eq!(say(&mut taker, &piece(b"d")), [(1, Code::Accepted(1))]);
+}
+
+#[test]
+fn a_body_that_cannot_be_judged_now_is_later_and_leaves_no_trace() {
+    let (root, ports) = (Root::new("judge-later"), Ports::default());
+    let store = root.open();
+    let mut taker = taker(&store, &ports);
+    ports.checks.verdict.set(Verdict::Later);
+    for _ in 0..2 {
+        assert_eq!(take(&mut taker, 1), [(1, Code::Later(600))]);
+        assert!(
+            store
+                .answer(&id(1))
+                .is_ok_and(|answer| answer == Answer::Unknown)
+        );
+        assert_eq!((root.files("tmp"), root.files("ready")), (0, 0));
+    }
+    assert_eq!(ports.checks.judged.borrow().len(), 2);
 }

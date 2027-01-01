@@ -41,6 +41,8 @@ pub trait Checks {
 /// What the checks say about a whole body.
 pub enum Judged {
     Refused(Refusal),
+    /// It cannot be judged now: the disk cannot be read, or a key program is away. Nothing is kept.
+    Later,
     /// The signed hold time, which is after `now`.
     NotYet(u64),
     Fits {
@@ -278,8 +280,8 @@ impl<'s> Taker<'s> {
         let writer = match writer.write(bytes) {
             Ok(writer) => writer,
             Err(Error::BadSubmission) => return Err(Fault::Pipe),
-            // The body is gone, and nothing is said.
-            Err(_) => return self.still_running(nothing()),
+            // The disk failed (SCR-097, section 3, step 1). The body is gone.
+            Err(_) => return self.said(status(submit.id, OutCode::Later(LATER))),
         };
         // `write` took them, so they are not more than what was left.
         let left = left.saturating_sub(bytes.len());
@@ -302,6 +304,7 @@ impl<'s> Taker<'s> {
         };
         let code = match self.checks.judge(&submit, parcel, now) {
             Judged::Refused(Refusal(code)) => OutCode::Refused(code),
+            Judged::Later => OutCode::Later(LATER),
             Judged::NotYet(hold) => OutCode::NotYet(hold.saturating_sub(now)),
             Judged::Fits { recipients } => {
                 let Ok(number) = unaccepted.commit(recipients, key_ends, now) else {

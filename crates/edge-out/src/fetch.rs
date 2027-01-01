@@ -18,7 +18,7 @@ use hyper::rt::{self, ReadBufCursor};
 use hyper::{Method, Request, Response, StatusCode, Version, header};
 use inkfold_mta::TlsRequirement;
 use inkfold_mta::hosts::{PolicyTxt, Resolver, policy_host, policy_txt};
-use inkfold_mta::sts::{self, Policy, read_policy, read_txt};
+use inkfold_mta::sts::{self, Policy, PolicyId, read_policy, read_txt};
 use inkfold_mta::sts_cache::{Cache, Counted, Look, Record, State};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
@@ -107,19 +107,7 @@ async fn settle_by<R: Resolver, S: Stream, F: Future<Output = Option<S>>>(
         };
         return (State::NotFetched, counted);
     };
-    // `Err`: the lookup failed, or gave more than is read. Never "no record".
-    let read = match policy_txt(resolver, domain).await {
-        PolicyTxt::Records(records) => {
-            let strings: Vec<Vec<&[u8]>> = records
-                .iter()
-                .map(|record| record.iter().map(Vec::as_slice).collect())
-                .collect();
-            let records: Vec<&[&[u8]]> = strings.iter().map(Vec::as_slice).collect();
-            read_txt(&records, &mut sts::Budget::new(TXT)).map_err(drop)
-        }
-        PolicyTxt::None => Ok(None),
-        PolicyTxt::LookupError => Err(()),
-    };
+    let read = record_id(policy_txt(resolver, domain).await);
     let record = match &read {
         Ok(Some(id)) => Record::Id(id),
         Ok(None) => Record::NoRecord,
@@ -138,6 +126,21 @@ async fn settle_by<R: Resolver, S: Stream, F: Future<Output = Option<S>>>(
     // `look` counts nothing, so its "could not be fetched" is counted here.
     counted.not_fetched |= matches!(state, State::NotFetched);
     (state, counted)
+}
+
+/// The `id` that the records name. `Err`: the lookup failed, or gave more than is read. Never "no record".
+fn record_id(txt: PolicyTxt) -> Result<Option<PolicyId>, ()> {
+    let records = match txt {
+        PolicyTxt::Records(records) => records,
+        PolicyTxt::None => return Ok(None),
+        PolicyTxt::LookupError => return Err(()),
+    };
+    let strings: Vec<Vec<&[u8]>> = records
+        .iter()
+        .map(|record| record.iter().map(Vec::as_slice).collect())
+        .collect();
+    let records: Vec<&[&[u8]]> = strings.iter().map(Vec::as_slice).collect();
+    read_txt(&records, &mut sts::Budget::new(TXT)).map_err(drop)
 }
 
 /// Both calls of the cache are short and neither is held across a wait.

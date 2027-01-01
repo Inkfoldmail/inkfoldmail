@@ -1,6 +1,6 @@
 # SCR-170: The merged test line that the fetch half of T23b4a changes
 
-- Status: accepted by the CTO under the CEO's delegation, 2027-01-01 (granted with the task, after the review of pull request 402)
+- Status: proposed; the change is granted in the task of 2027-01-01, after the review of pull request 402
 - Date: 2027-01-01
 - Author: an engineer, briefed by the CTO
 - Spec sections changed: none

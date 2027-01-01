@@ -215,7 +215,7 @@ card's own branch and arrives here when that card merges.
 | [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | `531-t23b3` | 390 | merged (390, in train 21) ([status](../plan/status/T23b3.md)) |
 | [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | split on 2026-12-31 into T23b4b and T23b4a; nothing is left in it |
 | [T23b4b](../plan/tasks/T23.md) | the TCP connect to a checked address, the TLS client of `edge-out`, the file of roots; `tls12` of `rustls` and its four conditions | `551-t23b4b` | 402 | merged (402, in train 22) ([status](../plan/status/T23b4b.md)); G3 is ruled (2026-12-31) |
-| [T23b4a](../plan/tasks/T23.md) | the MTA-STS cache and the fetch of a policy (`hyper` as a client; `want` and `try-lock` enter the lock) | `553-t23b4a-cache` | 399 | the cache half is merged (399, in train 20) ([status](../plan/status/T23b4a.md)); the fetch half is not built and waits for T23b4b |
+| [T23b4a](../plan/tasks/T23.md) | the MTA-STS cache and the fetch of a policy (`hyper` as a client; `want` and `try-lock` enter the lock) | `565-t23b4a-fetch` | PRNUM | the cache half is merged (399, in train 20); the fetch half is in review (pull request PRNUM) ([status](../plan/status/T23b4a.md)) |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |

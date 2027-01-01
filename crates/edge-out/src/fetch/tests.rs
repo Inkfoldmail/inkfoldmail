@@ -15,7 +15,7 @@ use rustls::ServerConfig;
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::sign::{CertifiedKey, SigningKey, SingleCertAndKey};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter, DuplexStream, duplex};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 use tokio_rustls::TlsAcceptor;
@@ -290,6 +290,19 @@ async fn the_request_is_these_bytes() {
         String::from_utf8(seen).unwrap(),
         String::from_utf8(REQUEST.to_vec()).unwrap()
     );
+
+    // A stream that holds what is written until it is flushed.
+    let (ours, theirs) = duplex(64 * 1024);
+    let reply = good();
+    let ran = async {
+        tokio::join!(
+            exchange(HOST, BufWriter::new(ours)),
+            serve(theirs, &reply, usize::MAX, Then::Hold)
+        )
+    };
+    let (body, seen) = timeout(Duration::from_secs(1), ran).await.unwrap();
+    assert_eq!(body.as_deref(), Some(POLICY));
+    assert_eq!(seen, REQUEST);
 }
 
 #[tokio::test(start_paused = true)]
@@ -778,4 +791,13 @@ async fn the_products_entry_points_make_no_socket_for_a_refused_address() {
     let (state, counted) = settle(&zone, DOMAIN_ASKED, &own, &client, &cache, now).await;
     assert!(matches!(state, State::NotFetched));
     assert!(counted.not_fetched);
+}
+
+/// `policy_txt` refuses more than 4 KiB before this is reached: the second bound is held here.
+#[test]
+fn records_over_the_budget_are_a_lookup_error() {
+    let record = format!("v=STSv1; id=1; a={}", "b".repeat(TXT)).into_bytes();
+    assert!(record_id(PolicyTxt::Records(vec![vec![record]])).is_err());
+    let record = RECORD.as_bytes().to_vec();
+    assert!(record_id(PolicyTxt::Records(vec![vec![record]])).is_ok_and(|id| id.is_some()));
 }

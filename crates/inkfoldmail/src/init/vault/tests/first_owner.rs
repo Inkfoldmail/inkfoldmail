@@ -537,16 +537,16 @@ fn the_invitation_names_the_account_and_key_given_to_found() {
     let (owner, text) = prepare_invite(&inputs, &install).unwrap();
     let mut secret = Zeroizing::new([0; 16]);
     let decoded = read_invite(&text, &mut secret).unwrap();
-    assert!(decoded.account_id.0 == owner.account.0);
+    assert!(decoded.account_id.0.eq(&owner.account.0));
     let seed = invite_seed(&secret, &decoded.account_id.0).unwrap();
     let key = SigningKey::from_seed((&*seed).try_into().unwrap());
-    assert!(key.public_half() == owner.key);
+    assert!(key.public_half().eq(&owner.key));
     assert!(!owner.has_folder);
-    assert!(owner.role == Role::Owner);
-    assert!(owner.login == inputs.login);
-    assert!(owner.quota == inputs.quota);
-    assert!(owner.outbound_per_day == inputs.outbound);
-    assert!(owner.lifetime == inputs.lifetime);
+    assert!(matches!(owner.role, Role::Owner));
+    assert!(owner.login.eq(inputs.login));
+    assert_eq!(owner.quota, inputs.quota);
+    assert_eq!(owner.outbound_per_day, inputs.outbound);
+    assert_eq!(owner.lifetime, inputs.lifetime);
 }
 
 #[test]

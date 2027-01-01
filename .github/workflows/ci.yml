@@ -856,3 +856,23 @@ jobs:
           echo "4 vault-core (47201:47201, no capability), running while data is replaced, shows: $shows"
 
           exit "$failed"
+
+  # The check of an image (card T01h3). Its tests make small images from nothing with the engine of the runner.
+  image-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      # A missing engine fails the tests. The count refuses a filter that matches nothing.
+      - name: Search made images layer by layer
+        shell: bash
+        run: |
+          docker version --format 'container engine {{.Server.Version}}'
+          cargo test --locked --package xtask image:: -- --ignored | tee images.txt
+          grep --quiet '^test result: ok\. 4 passed; 0 failed;' images.txt

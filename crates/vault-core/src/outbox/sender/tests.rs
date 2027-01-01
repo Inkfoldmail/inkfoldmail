@@ -1854,6 +1854,29 @@ fn a_submit_ends_the_send_pass_that_was_under_way() {
     assert_eq!(order, [1, 2, 3]);
 }
 
+/// F1: a woken account does not send out of turn, also when a wake of it comes before every step.
+#[test]
+fn a_wake_before_every_step_takes_no_turn() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2]);
+    edge.run(&mut sender);
+    for n in 1..=3 {
+        vault.submit(1, n);
+    }
+    vault.submit(2, 1);
+    pass(901);
+    // Both accounts are known before anything may go.
+    let store: Vec<_> = edge.out.drain(..).collect();
+    sender.step();
+    sender.step();
+    edge.out.extend(store);
+    for _ in 0..300 {
+        handle.woken(account(1));
+        edge.turn(&mut sender);
+    }
+    let order: Vec<u8> = edge.asked.iter().map(|key| key.0.0[0]).collect();
+    assert_eq!(order, [1, 2, 1, 1]);
+}
+
 /// Of the two constants the one in the `impl` for the type wins, where its bound holds.
 #[test]
 fn inv_7_nothing_of_the_sender_has_a_debug_text() {

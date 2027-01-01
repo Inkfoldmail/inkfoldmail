@@ -514,11 +514,9 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         read.then_some(bytes)
     }
 
-    /// Looks at one account: a woken one, else the next of the send pass, else the next of the round.
+    /// Looks at one account: the next of the send pass if a `Submit` could go, else a woken one, else the next of the
+    /// round. A woken account does not send in front of one whose turn it is.
     fn look(&mut self) {
-        if let Some(account) = self.woken.pop_first() {
-            return self.account(account);
-        }
         if self.can_try() {
             if self.pass.is_empty() && std::mem::take(&mut self.pass_due) {
                 // Behind the account of the last `Submit`, then from the start.
@@ -530,6 +528,9 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             if let Some(account) = self.pass.pop_front() {
                 return self.account(account);
             }
+        }
+        if let Some(account) = self.woken.pop_first() {
+            return self.account(account);
         }
         if self.round.is_empty() && std::mem::take(&mut self.round_due) {
             self.round_began = Some((self.clock)());

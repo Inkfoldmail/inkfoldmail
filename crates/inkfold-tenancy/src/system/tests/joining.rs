@@ -941,7 +941,10 @@ fn reading_the_install_after_reopen_preserves_its_metadata_and_files() {
         let init = Founding::open(&dir.file()).unwrap();
         let before = contents(&dir);
         assert!(matches!(init.read_install(), Ok(None)));
-        assert!(contents(&dir) == before);
+        assert!(
+            contents(&dir) == before,
+            "reading an empty install changed a file"
+        );
 
         let expected = Install {
             id: *b"install-id-12345",
@@ -957,9 +960,18 @@ fn reading_the_install_after_reopen_preserves_its_metadata_and_files() {
         let before_rows = all(&init.0);
         let before_files = contents(&dir);
         let stored = init.read_install().unwrap().unwrap();
-        assert!(stored == expected);
-        assert!(contents(&dir) == before_files);
-        assert!(all(&init.0) == before_rows);
+        assert!(
+            stored == expected,
+            "the install metadata changed after reopen"
+        );
+        assert!(
+            contents(&dir) == before_files,
+            "reading the install changed a file"
+        );
+        assert!(
+            all(&init.0) == before_rows,
+            "reading the install changed a row"
+        );
         refused(&init.0, &Ok(Ok(())), || init.write_install(&stored));
         let new_time = Install {
             created: NOW,
@@ -1007,7 +1019,10 @@ fn reading_the_install_refuses_each_malformed_field() {
             Some(SystemError::DamagedRow),
             "{column}"
         );
-        assert!(contents(&dir) == before);
+        assert!(
+            contents(&dir) == before,
+            "reading a malformed install changed a file"
+        );
     }
 }
 
@@ -1025,7 +1040,10 @@ fn reading_the_install_refuses_two_valid_rows() {
     let init = Founding::open(&dir.file()).unwrap();
     let before = contents(&dir);
     assert_eq!(init.read_install().err(), Some(SystemError::DamagedRow));
-    assert!(contents(&dir) == before);
+    assert!(
+        contents(&dir) == before,
+        "reading two install rows changed a file"
+    );
 }
 
 #[test]
@@ -1043,7 +1061,10 @@ fn reading_the_install_reports_a_redacted_database_error() {
         SystemError::Database(crate::Error::Sqlite { code: 1 })
     );
     assert_eq!(error.to_string(), "SQLite failed with code 1");
-    assert!(contents(&dir) == before);
+    assert!(
+        contents(&dir) == before,
+        "the database read failure changed a file"
+    );
 }
 
 /// SCR-070, test 8.

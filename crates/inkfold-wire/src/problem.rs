@@ -27,6 +27,7 @@ pub enum ProblemName {
     DeviceExists,
     TooManyDevices,
     EdgeUnreachable,
+    StateMismatch,
 }
 
 /// Which limit the request is above. All but the last stand in the [`Session`](crate::Session).
@@ -63,7 +64,7 @@ pub struct Problem {
 const LIMIT: &str = "urn:ietf:params:jmap:error:limit";
 
 impl ProblemName {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::UnknownCapability,
         Self::NotJson,
         Self::NotRequest,
@@ -82,6 +83,7 @@ impl ProblemName {
         Self::DeviceExists,
         Self::TooManyDevices,
         Self::EdgeUnreachable,
+        Self::StateMismatch,
     ];
 
     const fn as_str(self) -> &'static str {
@@ -104,6 +106,7 @@ impl ProblemName {
             Self::DeviceExists => "urn:x-inkfoldmail:error:deviceExists",
             Self::TooManyDevices => "urn:x-inkfoldmail:error:tooManyDevices",
             Self::EdgeUnreachable => "urn:x-inkfoldmail:error:edgeUnreachable",
+            Self::StateMismatch => "urn:ietf:params:jmap:error:stateMismatch",
         }
     }
 }

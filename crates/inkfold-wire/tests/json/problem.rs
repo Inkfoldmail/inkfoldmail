@@ -7,7 +7,7 @@ use proptest::prelude::*;
 
 use crate::support::{assert_object_only, assert_refused, assert_same_text, read_as};
 
-const NAMES: [(ProblemName, &str); 18] = [
+const NAMES: [(ProblemName, &str); 19] = [
     (
         ProblemName::UnknownCapability,
         "urn:ietf:params:jmap:error:unknownCapability",
@@ -71,6 +71,10 @@ const NAMES: [(ProblemName, &str); 18] = [
         ProblemName::EdgeUnreachable,
         "urn:x-inkfoldmail:error:edgeUnreachable",
     ),
+    (
+        ProblemName::StateMismatch,
+        "urn:ietf:params:jmap:error:stateMismatch",
+    ),
 ];
 
 const LIMITS: [(LimitName, &str); 6] = [
@@ -95,6 +99,14 @@ fn each_name_stands_with_its_prefix_and_the_status() {
         assert_eq!(write(&value).unwrap(), json.as_bytes());
         assert_eq!(read_as(json), Ok(value));
     }
+}
+
+#[test]
+fn joining_state_mismatch_round_trips_as_a_409_problem() {
+    let bytes = r#"{"type":"urn:ietf:params:jmap:error:stateMismatch","status":409}"#;
+    let value = problem(ProblemKind::Only(ProblemName::StateMismatch), 409).unwrap();
+    assert_eq!(write(&value).unwrap(), bytes.as_bytes());
+    assert_eq!(read_as(bytes), Ok(value));
 }
 
 #[test]

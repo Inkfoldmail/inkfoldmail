@@ -937,6 +937,20 @@ fn inv_7_nothing_of_a_request_or_a_login_is_in_the_log_or_in_another_answer() {
     assert_eq!(logged(MARKER), 0);
 }
 
+/// SCR-091: that a proof leads to one cache rests on this.
+#[test]
+fn no_path_of_vault_auth_has_a_route_here() {
+    for path in crate::callers::tests::fixture::paths_of_vault_auth() {
+        for method in ["GET", "POST"] {
+            let found = crate::http::path::route(&method.parse().unwrap(), &path.parse().unwrap());
+            assert!(
+                matches!(found, Err(Refusal::UnknownPath)),
+                "{method} {path}"
+            );
+        }
+    }
+}
+
 #[test]
 fn routes_of_later_cards_are_a_fault() {
     on_loopback(async {

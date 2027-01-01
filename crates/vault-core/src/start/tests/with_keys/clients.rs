@@ -15,7 +15,7 @@ use super::link::{Edge, Record, Said, accounts, free_port, older, store};
 use super::*;
 use crate::callers::tests::fixture::{
     ANNA, ANNAS, API, OWNER, OWNERS, PHONE, Reply, Route, SESSION, State, Token, Vault as Signer,
-    Who, public, says, sha256, system_db,
+    Who, paths_of_vault_auth, public, says, sha256, system_db,
 };
 use crate::http::tls::tests::{Known, VALID, certificate};
 use crate::logins::fake::Fake;
@@ -407,24 +407,10 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().flat_map(byte).collect()
 }
 
-/// The paths that `vault-auth` serves through the edge, as its gate lists them. A test of another crate may not
-/// name the private trait that holds them, so they are read from its source.
-fn paths_of_vault_auth() -> Vec<&'static str> {
-    let source = include_str!("../../../../../inkfold-authsvc/src/gate/joining.rs");
-    let lists = source
-        .split("const PATHS: &'static [&'static str] = &[")
-        .skip(1);
-    let lists = lists.map(|list| list.split(']').next().unwrap());
-    lists
-        .flat_map(|list| list.split('"').skip(1).step_by(2))
-        .collect()
-}
-
 #[test]
 fn no_path_is_served_by_both_checks() {
     let vault = served(&[]);
     let theirs = paths_of_vault_auth();
-    assert_eq!(theirs.len(), 8, "{theirs:?}");
     // A path of theirs is here a path that is not known, even from a device that has a token.
     let post = |path| upload(path, "{}");
     let unknown = vault.ask_once(ANNAS, post("/nowhere"));

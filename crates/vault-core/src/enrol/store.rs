@@ -55,7 +55,9 @@ pub(super) fn write(
         wrapped_aik: &request.wrapped_aik.0,
         enrolment_binding: &request.enrolment_binding.0,
     };
-    let at = SystemTime::UNIX_EPOCH + Duration::from_secs(time);
+    let at = SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_secs(time))
+        .ok_or(Refused::Failed)?;
     match handle.enrol(&keys, at).map_err(not_stored)? {
         Joined::Done => {}
         // Another body got this far before: the same device and record, other wraps.

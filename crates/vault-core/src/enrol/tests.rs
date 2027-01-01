@@ -24,7 +24,8 @@ use inkfold_obs::Registry;
 use inkfold_signed::fields::{Value, write as write_fields};
 use inkfold_signed::labels::ENROLMENT_BINDING;
 use inkfold_store::{
-    AccountHandle, AccountUuid, AuthContext, KeysPatch, MessageStore, database_path,
+    AccountHandle, AccountUuid, AuthContext, Databases, KeysPatch, Lease, LeaseError, MessageStore,
+    database_path,
 };
 use inkfold_tenancy::open_database;
 use inkfold_tenancy::system::{Founding, InviteScope, Lifetime, NewInvite, QuotaLimit};
@@ -316,6 +317,23 @@ impl Keys for Stored {
     }
 }
 
+/// The product's pool, which can be told to refuse the next writer.
+#[derive(Clone)]
+struct Refusing(PoolDatabases, Arc<Mutex<Option<LeaseError>>>);
+
+impl Databases for Refusing {
+    fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        match self.1.lock().unwrap().take() {
+            Some(error) => Err(error),
+            None => self.0.writer(a),
+        }
+    }
+
+    fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.0.reader(a)
+    }
+}
+
 struct World {
     // Before the directory, so that the files are closed when it goes.
     enrolment: Enrolment,
@@ -324,6 +342,8 @@ struct World {
     fake: Fake,
     gate: Gate<Logins, Devices>,
     joining: JoiningGate<Stored>,
+    /// What the next writer of an account database says in place of a connection.
+    no_writer: Arc<Mutex<Option<LeaseError>>>,
     dir: Dir,
 }
 
@@ -362,7 +382,9 @@ impl World {
         let fake = Fake::new(move |question| script.answer(question));
         let logins = logins(fake.socket.clone());
         let pool = PoolDatabases::open(8_192, &data, || Duration::ZERO).unwrap();
-        let store = AccountStore::new(&data, pool).unwrap();
+        let no_writer = Arc::default();
+        let refusing = Refusing(pool, Arc::clone(&no_writer));
+        let store = AccountStore::new(&data, refusing).unwrap();
         let edge = Arc::new(Known::default());
         edge.yes.store(true, SeqCst);
         let devices = Devices::new(Arc::clone(&db), logins.clone(), &Registry::default());
@@ -387,6 +409,7 @@ impl World {
             fake,
             gate,
             joining: JoiningGate::new(Stored),
+            no_writer,
             dir,
         }
     }
@@ -453,7 +476,11 @@ impl World {
     }
 
     async fn activate_at(&self, time: u64) -> Result<(), Refused> {
-        let body = Zeroizing::new(b"{}".to_vec());
+        self.activate_with(b"{}", time).await
+    }
+
+    async fn activate_with(&self, body: &[u8], time: u64) -> Result<(), Refused> {
+        let body = Zeroizing::new(body.to_vec());
         let joiner = self
             .joiner_at("/enrol/activate", RECOVERY, &body, time)
             .await;
@@ -522,6 +549,18 @@ impl World {
 
     fn stop_at(&mut self, at: Step) {
         self.at(at, || panic!("stopped here"));
+    }
+
+    /// Holds the writes at `at` until the sender has sent or is gone. The flag says that they are there.
+    fn park_at(&mut self, at: Step) -> (Sender<()>, Arc<AtomicBool>) {
+        let (go, wait) = channel::<()>();
+        let (wait, there) = (Mutex::new(wait), Arc::new(AtomicBool::new(false)));
+        let reached = Arc::clone(&there);
+        self.at(at, move || {
+            reached.store(true, SeqCst);
+            wait.lock().unwrap().recv().ok();
+        });
+        (go, there)
     }
 
     fn go_on(&mut self) {
@@ -736,6 +775,353 @@ fn with_binding(say: Binding) -> Zeroizing<Vec<u8>> {
     let mut body = body_of(ANNA);
     body.enrolment_binding = FixedBytes(binding_of(say));
     Zeroizing::new(write(&body).unwrap())
+}
+
+/// A binding of five fields of any widths, signed by Anna's invite key.
+fn signed_binding(install: &[u8], recovery: &[u8], created: &[u8]) -> Zeroizing<Vec<u8>> {
+    let mut object = Vec::new();
+    let fields = [
+        Value::Bytes(install),
+        Value::Id(&ANNA),
+        Value::Bytes(&[0xaa; 32]),
+        Value::Bytes(recovery),
+        Value::Bytes(created),
+    ];
+    write_fields(ENROLMENT_BINDING, &fields, &mut object);
+    let signature = key(ANNAS_INVITE).sign(&object).to_bytes();
+    object.extend_from_slice(&signature);
+    let mut body = body_of(ANNA);
+    body.enrolment_binding = FixedBytes(object.try_into().unwrap());
+    Zeroizing::new(write(&body).unwrap())
+}
+
+/// The object has one length, so a field of another width takes a second one with it. Each of the three fields whose
+/// content nobody reads is paired with each other.
+#[test]
+fn a_binding_with_fields_of_other_widths_is_no_request() {
+    run(async {
+        let world = World::new();
+        let before = world.all();
+        for (install, recovery, created) in [(17, 31, 8), (17, 32, 7), (16, 33, 7)] {
+            let body = signed_binding(
+                &[9; 33][..install],
+                &[0xbb; 33][..recovery],
+                &[0; 8][..created],
+            );
+            assert_eq!(
+                world.send(ANNAS_INVITE, body).await,
+                Err(Refused::NotRequest),
+                "{install} {recovery} {created}"
+            );
+            assert_eq!(world.all(), before);
+        }
+    });
+}
+
+#[test]
+fn an_invite_that_is_gone_after_the_proof_writes_nothing() {
+    let annas = "WHERE account_uuid=x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1'";
+    for gone in [
+        format!("DELETE FROM invite {annas}"),
+        format!("UPDATE invite SET expires=0 {annas}"),
+    ] {
+        run(async {
+            let world = World::new();
+            let body = anna_body();
+            let joiner = world.joiner_at("/enrol/account", ANNAS_INVITE, &body, NOW);
+            let joiner = joiner.await;
+            world.sql("system.db", &gone);
+            let before = world.all();
+            let answer = world.enrolment.account(joiner, body).await;
+            assert_eq!(answer, Err(Refused::UnknownKey), "{gone}");
+            assert_eq!(world.asked(), Vec::<&str>::new());
+            assert_eq!(world.all(), before);
+        });
+    }
+}
+
+/// INV-4, INV-11. The stored keys of the gate say one account and the invite of `system.db` another.
+#[test]
+fn an_invite_of_another_account_than_the_joiners_is_as_unknown() {
+    run(async {
+        let world = World::new();
+        let anna = "x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1'";
+        let ben = "x'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'";
+        let body = anna_body();
+        let joiner = world.joiner_at("/enrol/account", ANNAS_INVITE, &body, NOW);
+        let joiner = joiner.await;
+        world.sql(
+            "system.db",
+            &format!(
+                "DELETE FROM invite WHERE account_uuid={ben}; \
+                 UPDATE invite SET account_uuid={ben} WHERE account_uuid={anna}"
+            ),
+        );
+        let before = world.all();
+        let answer = world.enrolment.account(joiner, body).await;
+        assert_eq!(answer, Err(Refused::UnknownKey));
+        assert_eq!(world.asked(), Vec::<&str>::new());
+        assert_eq!(world.all(), before);
+    });
+}
+
+/// INV-4. OP-7: equal, then unequal, then the edge.
+#[test]
+fn inv_4_another_body_for_a_used_invite_is_refused_before_the_edge() {
+    run(async {
+        let world = World::new();
+        assert_eq!(world.anna().await, Ok(()));
+        world.edge.yes.store(false, SeqCst);
+        world.asked();
+        let mut other = body_of(ANNA);
+        other.wrapped_mek = FixedBytes([0x33; 126]);
+        let other = Zeroizing::new(write(&other).unwrap());
+        let answer = world.send(ANNAS_INVITE, other).await;
+        assert_eq!(answer, Err(Refused::InviteUsed));
+        assert_eq!(world.asked(), Vec::<&str>::new());
+    });
+}
+
+#[test]
+fn activate_waits_for_the_lock_of_the_account() {
+    run(async {
+        let world = Arc::new(World::new());
+        let go = world.park("Enrol");
+        let first = spawn_send(&world, ANNAS_INVITE, anna_body());
+        until(|| world.auth.asked.lock().unwrap().contains(&"Enrol")).await;
+        let activate = {
+            let world = Arc::clone(&world);
+            tokio::spawn(async move { world.activate_at(NOW).await })
+        };
+        settle().await;
+        assert!(!activate.is_finished());
+        go.send(()).unwrap();
+        assert_eq!(first.await.unwrap(), Ok(()));
+        assert_eq!(activate.await.unwrap(), Ok(()));
+    });
+}
+
+#[test]
+fn the_lock_is_held_to_the_last_write() {
+    run(async {
+        let mut world = World::new();
+        let (go, there) = world.park_at(Step::Keys);
+        let world = Arc::new(world);
+        let first = spawn_send(&world, ANNAS_INVITE, anna_body());
+        until(|| there.load(SeqCst)).await;
+        let start = {
+            let world = Arc::clone(&world);
+            tokio::spawn(async move { world.start(ANNAS_INVITE).await })
+        };
+        settle().await;
+        assert!(!start.is_finished());
+        go.send(()).unwrap();
+        assert_eq!(first.await.unwrap(), Ok(()));
+        assert_eq!(start.await.unwrap(), Err(Refused::InviteUsed));
+    });
+}
+
+#[test]
+fn a_caller_of_account_that_goes_away_does_not_free_the_lock() {
+    run(async {
+        let mut world = World::new();
+        let (go, there) = world.park_at(Step::Login);
+        let world = Arc::new(world);
+        let first = spawn_send(&world, ANNAS_INVITE, anna_body());
+        until(|| there.load(SeqCst)).await;
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        let start = {
+            let world = Arc::clone(&world);
+            tokio::spawn(async move { world.start(ANNAS_INVITE).await })
+        };
+        settle().await;
+        assert!(!start.is_finished());
+        go.send(()).unwrap();
+        assert_eq!(start.await.unwrap(), Err(Refused::InviteUsed));
+    });
+}
+
+/// `activate` has one write and no place to stop in it: the one blocking thread is taken, so its write waits in line.
+#[test]
+fn a_caller_of_activate_that_goes_away_does_not_free_the_lock() {
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let world = Arc::new(World::new());
+        let empty = Zeroizing::new(b"{}".to_vec());
+        let activating = world.joiner_at("/enrol/activate", RECOVERY, &empty, NOW);
+        let activating = activating.await;
+        let body = json_of_start();
+        let starting = world.joiner_at("/enrol/password/start", ANNAS_INVITE, &body, NOW);
+        let starting = starting.await;
+
+        let (go, wait) = channel::<()>();
+        let taken = spawn_blocking(move || wait.recv().ok());
+        let activate = {
+            let world = Arc::clone(&world);
+            tokio::spawn(async move { world.enrolment.activate(activating, empty).await })
+        };
+        until(|| world.edge.asked.load(SeqCst) == 1).await;
+        activate.abort();
+        assert!(activate.await.unwrap_err().is_cancelled());
+        let start = {
+            let world = Arc::clone(&world);
+            tokio::spawn(async move { world.enrolment.password_start(starting, body).await })
+        };
+        settle().await;
+        assert!(!start.is_finished());
+        go.send(()).unwrap();
+        taken.await.unwrap();
+        assert_eq!(start.await.unwrap(), Ok([7; 64]));
+    });
+}
+
+#[test]
+fn a_body_of_another_shape_for_start_and_activate() {
+    run(async {
+        let world = World::new();
+        let before = world.all();
+        for (body, why) in [
+            (&b"{"[..], Refused::NotJson),
+            (&br#"{"extra":1}"#[..], Refused::NotRequest),
+        ] {
+            let joiner = world.joiner_at("/enrol/password/start", ANNAS_INVITE, body, NOW);
+            let joiner = joiner.await;
+            let body_of_start = Zeroizing::new(body.to_vec());
+            let start = world.enrolment.password_start(joiner, body_of_start).await;
+            assert_eq!(start, Err(why));
+            assert_eq!(world.activate_with(body, NOW).await, Err(why));
+        }
+        assert_eq!(world.asked(), Vec::<&str>::new());
+        assert_eq!(world.all(), before);
+    });
+}
+
+/// The first write of the keys is closed for good, so every member is read back.
+#[test]
+fn the_account_holds_what_the_body_said() {
+    run(async {
+        let world = World::new();
+        assert_eq!(world.anna().await, Ok(()));
+        let quota = count(&world.account_db(ANNA), "SELECT limit_bytes FROM quota");
+        assert_eq!(quota, 1 << 30);
+        let sent = body_of(ANNA);
+        let handle = world.handle(ANNA);
+        let keys = handle.keys().unwrap();
+        assert_eq!(keys.key_bundle, None);
+        assert_eq!(keys.signed_device_list, sent.signed_device_list.0);
+        assert_eq!(keys.wrapped_arks, sent.wrapped_arks.0);
+        assert_eq!(keys.wrapped_openpgp, sent.wrapped_openpgp.get());
+        assert_eq!(keys.wrapped_mek, sent.wrapped_mek.0);
+        assert_eq!(keys.wrapped_thread_hmac, sent.wrapped_thread_hmac.0);
+        assert_eq!(keys.wrapped_aik, sent.wrapped_aik.0);
+        assert_eq!(keys.enrolment_binding, sent.enrolment_binding.0);
+        let devices = handle.devices().unwrap();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].id, sent.device_id.0);
+        assert_eq!(devices[0].pubkey, sent.device_public_key.0);
+    });
+}
+
+/// Test 7, *create*. Which outcome each row is has been read in the store's `create.rs`: all three have one answer. A
+/// folder that is gone is a real one; a full disk and a failure of the pool are said by the pool's place.
+#[test]
+fn each_failure_of_create_is_ours() {
+    for refusal in [None, Some(LeaseError::NoSpace), Some(LeaseError::Failed)] {
+        run(async {
+            let mut world = World::new();
+            let folder = world.account_db(ANNA).parent().unwrap().to_owned();
+            let no_writer = Arc::clone(&world.no_writer);
+            world.at(Step::Folder, move || match refusal {
+                None => fs::remove_dir_all(&folder).unwrap(),
+                Some(error) => *no_writer.lock().unwrap() = Some(error),
+            });
+            assert_eq!(world.anna().await, Err(Refused::Failed), "{refusal:?}");
+            assert_eq!(world.system_count("SELECT count(*) FROM device_index"), 1);
+            world.go_on();
+            assert_eq!(world.anna().await, Ok(()), "{refusal:?}");
+        });
+    }
+}
+
+/// Deliverable 3: both follow a proof, so they use those connections and count for their account (SCR-064).
+#[test]
+fn the_two_questions_of_an_enrolment_are_after_a_proof() {
+    const HELD: [u8; 32] = [0xee; 32];
+    let fake = Fake::new(|question| match question {
+        Q::RegisterStart(start) if start.request == HELD => Reply::Silence,
+        Q::RegisterStart(_) => answers(&A::PasswordAnswer([[7; 32]; 2])),
+        Q::Enrol(_) => answers(&A::Done),
+        _ => Reply::Silence,
+    });
+    let pool = Pool {
+        before: NonZeroUsize::MIN,
+        proven: NonZeroUsize::MIN.saturating_add(3),
+        wait: Duration::from_millis(200),
+        answer: Duration::from_secs(20),
+        idle: Duration::from_secs(5),
+    };
+    let uid = rustix::process::getuid().as_raw();
+    let socket = fake.socket.clone();
+    let logins = Logins::new(Settings { socket, uid, pool }, &Registry::default()).unwrap();
+    let (anna, ben) = (inkfold_wire::AccountId(ANNA), inkfold_wire::AccountId(BEN));
+    let first = |account: [u8; 16]| evp::Enrol {
+        account: evp::Uuid(account),
+        device: evp::Uuid(PHONE),
+        pubkey: [1; 32],
+        upload: blocks(&upload()),
+        recovery: [2; 32],
+    };
+    let asked = || fake.seen.questions.load(SeqCst);
+    run(async {
+        // The one connection before a proof is busy.
+        let busy = logins.clone();
+        let busy = tokio::spawn(async move { busy.find_recovery([9; 32]).await.map(|_| ()) });
+        until(|| asked() == 1).await;
+        let start = logins.register_start(anna, &[8; 32], true).await;
+        assert!(matches!(start, Ok(Ok(_))));
+        assert!(matches!(logins.enrol(first(ANNA)).await, Ok(Ok(()))));
+        // Two of Anna's are in the air: her third waits, and Ben's do not.
+        let held: Vec<_> = (0..2)
+            .map(|_| {
+                let logins = logins.clone();
+                tokio::spawn(
+                    async move { logins.register_start(anna, &HELD, true).await.map(|_| ()) },
+                )
+            })
+            .collect();
+        until(|| asked() == 5).await;
+        let third = logins.register_start(anna, &[8; 32], true).await;
+        assert!(matches!(third, Err(Failure::Away)), "register_start");
+        let third = logins.enrol(first(ANNA)).await;
+        assert!(matches!(third, Err(Failure::Away)), "enrol");
+        let start = logins.register_start(ben, &[8; 32], true).await;
+        assert!(matches!(start, Ok(Ok(_))));
+        assert!(matches!(logins.enrol(first(BEN)).await, Ok(Ok(()))));
+        busy.abort();
+        held.iter().for_each(tokio::task::JoinHandle::abort);
+    });
+}
+
+/// `store::write` refuses a time that `SystemTime` cannot hold by itself, whatever its caller has checked.
+#[test]
+fn a_time_past_the_end_of_the_clock_stores_no_key() {
+    run(async {
+        let world = World::new();
+        let account = inkfold_wire::AccountId(ANNA);
+        let past = i64::MAX.unsigned_abs() + 1;
+        let answer = store::write(&world.enrolment, account, &body_of(ANNA), past);
+        assert_eq!(answer, Err(Refused::Failed));
+        let keys = count(&world.account_db(ANNA), "SELECT count(*) FROM keyset");
+        assert_eq!(keys, 0);
+        let last = i64::MAX.unsigned_abs();
+        let answer = store::write(&world.enrolment, account, &body_of(ANNA), last);
+        assert_eq!(answer, Ok(()));
+    });
 }
 
 /// Test 4. Each refusal by state, and by shape, leaves all the files as they were and the invite unused.

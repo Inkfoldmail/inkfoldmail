@@ -148,6 +148,9 @@ impl Enrolment {
 
         let (db, key) = (Arc::clone(&self.db), *joiner.key());
         let invite = blocking(move || db.invite(&key, now).map_err(|_| Refused::Failed)).await?;
+        if invite.is_some_and(|found| found.account.0 != account.0) {
+            return Err(Refused::UnknownKey);
+        }
         // An honest repeat gets `204` whatever the member has changed since: nothing is compared.
         match invite.ok_or(Refused::UnknownKey)?.used_by {
             Some(used_by) if used_by == hash => return Ok(()),

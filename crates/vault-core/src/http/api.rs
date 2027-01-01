@@ -42,7 +42,8 @@ pub trait Methods: Send + Sync + 'static {
     fn of(&self, caller: Self::Caller) -> Self::OfOne;
 }
 
-/// The [`Work`] of the vault. The routes of cards T22d4 and T20c4 are a fault until then, and nothing may listen before.
+/// The [`Work`] of the vault. Logout and the password never come here: they are calls of
+/// [`Checks`](super::serve::Checks). The route of card T20c4 is a fault until then, and nothing may listen before.
 // No `Debug`: the address must not reach a log (INV-7).
 pub struct Api<L, M> {
     base: BaseAddress,

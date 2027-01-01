@@ -61,7 +61,7 @@ fn inv_11_one_file_opens_accounts() {
     for name in ["AuthContext", "MessageStore"] {
         assert_eq!(
             files_with(name),
-            ["methods.rs", "upload_store.rs"],
+            ["enrol/store.rs", "methods.rs", "upload_store.rs"],
             "{name}"
         );
     }
@@ -82,6 +82,8 @@ fn inv_11_one_file_opens_accounts() {
     assert_eq!(
         made,
         [
+            "enrol/store.rs CreateAccount",
+            "enrol/store.rs AuthContext",
             "methods.rs AuthContext",
             "start.rs SweepAccount",
             "start.rs InsertDelivery",

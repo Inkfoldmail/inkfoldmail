@@ -296,6 +296,8 @@ dev-allow vault-core ed25519-dalek
 allow vault-core inkfold-ingest
 # Cards T28e1 and T28e2 (SCR-075, decision 2): the sandbox.
 allow vault-core landlock seccompiler libc
+# Card T37e (OP-5): the enrolment binding is read and its signature checked (SCR-070, decision 6).
+allow vault-core inkfold-signed
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

@@ -2,15 +2,17 @@
 //! A handle is no item of the account: it has no change id and no log (SCR-061, section 11). It is not
 //! encrypted at rest until O-31 is answered.
 
+use std::cell::Cell;
+
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use super::AccountStore;
 use super::read::all;
 use super::upload::NO_TYPE;
-use crate::{AccountUuid, StoreError};
+use crate::{AccountUuid, PushChanged, StoreError};
 
 /// The most handles that an insert gives.
 const MOST: u32 = 16;
@@ -113,10 +115,8 @@ impl AccountStore {
         a: AccountUuid,
         device: [u8; 16],
     ) -> Result<Option<PushHandle>, StoreError> {
-        let sql = "SELECT form, handle FROM push_handle WHERE device_id = ?1";
         let lease = self.reader(a)?;
-        let found = lease.0.query_row(sql, [device], |row| read(row, 0));
-        Ok(found.optional()?.flatten())
+        find(&lease.0, device)
     }
 
     pub(crate) fn set_push_handle(
@@ -127,23 +127,45 @@ impl AccountStore {
         now: i64,
         standing: &[[u8; 16]],
     ) -> Result<(), StoreError> {
-        if !standing.contains(&device) {
+        self.change_push_handle(
+            a,
+            device,
+            Some((handle, now)),
+            false,
+            standing,
+            |_| Some(()),
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn change_push_handle<T>(
+        &self,
+        a: AccountUuid,
+        device: [u8; 16],
+        create: Option<(&PushHandle, i64)>,
+        destroy: bool,
+        standing: &[[u8; 16]],
+        answer: impl FnOnce(PushChanged) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        if create.is_some() && !standing.contains(&device) {
             return Err(StoreError::NoSuchDevice);
         }
-        let entries = |transaction: &mut rusqlite::Transaction<'_>, _: &mut _| {
-            let sql = "SELECT device_id FROM push_handle";
-            for row in all(transaction, sql, [], |row| row.get::<_, [u8; 16]>(0))? {
-                if !standing.contains(&row) {
-                    forget(transaction, row)?;
-                }
+        let destroyed = Cell::new(false);
+        let entries = |transaction: &mut Transaction<'_>, _: &mut _| {
+            if let Some((handle, now)) = create {
+                write(transaction, device, handle, now, standing)?;
             }
-            let sql = "INSERT OR REPLACE INTO push_handle(device_id, form, handle, created)
-                       VALUES(?1, 0, ?2, ?3)";
-            transaction.execute(sql, params![device, handle.bytes(), now])?;
+            if destroy {
+                destroyed.set(find(transaction, device)?.is_some());
+                forget(transaction, device)?;
+            }
             Ok(())
         };
-        self.set::<(), ()>(a, NO_TYPE, None, entries, |_| Some(()))?;
-        Ok(())
+        self.set::<(), T>(a, NO_TYPE, None, entries, |_| {
+            answer(PushChanged {
+                destroyed: destroyed.get(),
+            })
+        })
     }
 
     pub(crate) fn delete_push_handle(
@@ -156,6 +178,31 @@ impl AccountStore {
         self.set::<(), ()>(a, NO_TYPE, None, entries, |_| Some(()))?;
         Ok(())
     }
+}
+
+fn find(conn: &Connection, device: [u8; 16]) -> Result<Option<PushHandle>, StoreError> {
+    let sql = "SELECT form, handle FROM push_handle WHERE device_id = ?1";
+    let found = conn.query_row(sql, [device], |row| read(row, 0));
+    Ok(found.optional()?.flatten())
+}
+
+fn write(
+    conn: &Connection,
+    device: [u8; 16],
+    handle: &PushHandle,
+    now: i64,
+    standing: &[[u8; 16]],
+) -> Result<(), StoreError> {
+    let sql = "SELECT device_id FROM push_handle";
+    for row in all(conn, sql, [], |row| row.get::<_, [u8; 16]>(0))? {
+        if !standing.contains(&row) {
+            forget(conn, row)?;
+        }
+    }
+    let sql = "INSERT OR REPLACE INTO push_handle(device_id, form, handle, created)
+               VALUES(?1, 0, ?2, ?3)";
+    conn.execute(sql, params![device, handle.bytes(), now])?;
+    Ok(())
 }
 
 fn forget(conn: &Connection, device: [u8; 16]) -> Result<(), StoreError> {

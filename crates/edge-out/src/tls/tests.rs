@@ -341,8 +341,10 @@ fn numbers(list: &[u8]) -> Vec<u16> {
     pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect()
 }
 
-/// The content of one extension of a `ClientHello`, which is the first record of `theirs`.
-async fn hello(theirs: &mut (impl AsyncReadExt + Unpin)) -> Vec<(u16, Vec<u8>)> {
+type Hello = (Vec<u16>, Vec<(u16, Vec<u8>)>);
+
+/// The cipher suites and the extensions of a `ClientHello`, which is the first record of `theirs`.
+async fn hello(theirs: &mut (impl AsyncReadExt + Unpin)) -> Hello {
     let mut head = [0; 5];
     theirs.read_exact(&mut head).await.unwrap();
     // A handshake record, and in it the whole of a `client_hello`.
@@ -355,7 +357,7 @@ async fn hello(theirs: &mut (impl AsyncReadExt + Unpin)) -> Vec<(u16, Vec<u8>)> 
     let body = &mut body;
     take(body, 2 + 32);
     sized(body, 1);
-    sized(body, 2);
+    let suites = numbers(sized(body, 2));
     sized(body, 1);
     let mut extensions = sized(body, 2);
     let mut found = Vec::new();
@@ -363,19 +365,19 @@ async fn hello(theirs: &mut (impl AsyncReadExt + Unpin)) -> Vec<(u16, Vec<u8>)> 
         let kind = numbers(take(&mut extensions, 2))[0];
         found.push((kind, sized(&mut extensions, 2).to_vec()));
     }
-    found
+    (suites, found)
 }
 
 /// A fatal alert, `handshake_failure`.
 const ALERT: &[u8] = &[21, 3, 3, 0, 2, 2, 40];
 
 /// Reads the hello, refuses it, and gives the hello and all that came behind it.
-async fn refuse(mut theirs: DuplexStream) -> (Vec<(u16, Vec<u8>)>, Vec<u8>) {
-    let extensions = hello(&mut theirs).await;
+async fn refuse(mut theirs: DuplexStream) -> (Hello, Vec<u8>) {
+    let read = hello(&mut theirs).await;
     theirs.write_all(ALERT).await.unwrap();
     let mut behind = Vec::new();
     theirs.read_to_end(&mut behind).await.unwrap();
-    (extensions, behind)
+    (read, behind)
 }
 
 #[tokio::test]
@@ -388,9 +390,23 @@ async fn one_hello_with_both_versions_and_the_hybrid_group_first() {
         NamedGroup::secp256r1,
     ]
     .map(u16::from);
+    let provider = default_provider();
+    let offered = provider.cipher_suites.iter().map(|suite| suite.suite());
+    // With TLS 1.2 in the hello, `rustls` adds `TLS_EMPTY_RENEGOTIATION_INFO_SCSV` (RFC 5746).
+    let suites: Vec<u16> = offered.map(u16::from).chain([0x00ff]).collect();
+    let schemes = provider
+        .signature_verification_algorithms
+        .supported_schemes();
+    let schemes: Vec<u16> = schemes.into_iter().map(u16::from).collect();
+    // What no hello shows while resumption is off.
+    for config in [&client.checked, &client.unchecked] {
+        assert!(!config.enable_early_data);
+        assert!(!config.key_log.will_log("CLIENT_TRAFFIC_SECRET_0"));
+        assert!(!config.key_log.will_log("CLIENT_RANDOM"));
+    }
     for requirement in [Pkix, Unauthenticated, Opportunistic] {
         let (ours, theirs) = duplex(16 * 1024);
-        let (ours, (extensions, behind)) =
+        let (ours, ((cipher_suites, extensions), behind)) =
             tokio::join!(client.shake(requirement, HOST, ours), refuse(theirs));
         assert!(ours.is_none());
         let of = |wanted: u16| {
@@ -400,6 +416,11 @@ async fn one_hello_with_both_versions_and_the_hybrid_group_first() {
         // supported_versions (43): one byte of length. supported_groups (10): two.
         assert_eq!(numbers(&of(43)[1..]), [0x0304, 0x0303]);
         assert_eq!(numbers(&of(10)[2..]), groups);
+        assert_eq!(cipher_suites, suites, "{requirement:?}");
+        // signature_algorithms (13): two bytes of length.
+        assert_eq!(numbers(&of(13)[2..]), schemes, "{requirement:?}");
+        // No application_layer_protocol_negotiation (16) and no early_data (42).
+        assert!(extensions.iter().all(|(kind, _)| ![16, 42].contains(kind)));
         // No second hello.
         assert_eq!(behind, b"");
     }
@@ -507,6 +528,21 @@ fn the_file_of_roots() {
     assert_eq!(read(&long, "bound"), Ok((2, 0)));
     long.push(b'\n');
     assert_eq!(read(&long, "more"), Err(RootsRefused::TooLong));
+}
+
+#[test]
+fn a_file_of_roots_whose_open_fails_for_another_reason_than_not_found_is_unreadable() {
+    let file = Temp::new("not-a-directory", b"");
+    let below = read_roots(&file.0.join("roots.pem"));
+    assert_eq!(below.err(), Some(RootsRefused::Unreadable));
+}
+
+#[test]
+fn a_file_of_roots_cut_off_inside_a_section_gives_the_whole_sections_and_counts_one() {
+    let (first, second) = (pem(&authority(ROOT)), pem(&authority(OTHER)));
+    let cut = &second[..second.len() / 2];
+    assert_eq!(read(&[&first[..], cut].concat(), "cut"), Ok((1, 1)));
+    assert_eq!(read(cut, "cut-alone"), Err(RootsRefused::NoCertificate));
 }
 
 /// The roots that were read are the ones that `Pkix` checks to.

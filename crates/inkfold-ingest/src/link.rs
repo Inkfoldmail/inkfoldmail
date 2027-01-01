@@ -44,8 +44,10 @@ pub trait Port: Sync {
     fn audit_head(&self, head: AuditHead);
 }
 
-/// A frame of the vault's own.
+/// One offer of the vault's own, either a frame or the adjacent pair of SCR-215.
 pub enum OwnFrame {
+    /// One authorized, adjacent `DeviceList` and `KeyBundle` flight (SCR-215).
+    DevicePair { list: Vec<u8>, bundle: Vec<u8> },
     /// The `signed` of a `KeyBundle`.
     KeyBundle(Vec<u8>),
     /// The `signed` of a `Directory`. **`dir_key` is in it** (SCR-088).
@@ -101,11 +103,12 @@ pub trait OwnLink: Send + Sync {
     /// After a `None` of [`Self::ask`] it must wait until something has changed: one that ends again at once keeps the
     /// task busy.
     fn ready(&self) -> impl Future<Output = ()> + Send;
-    /// The last question, and on a yes the frame. `None`: nothing goes out now. **Its yes is good for this call
-    /// alone:** every frame but a `Directory` has 5 s from here to be written. Dropping it loses nothing: the loop asks
-    /// again. A call after a frame for which [`Self::written`] was not called means that it was not written.
+    /// The last question, and on a yes an offer. `None` sends nothing. One yes applies only to this call.
+    /// A single 5 s deadline covers the whole offer through its final flush. A `Directory` retains its existing
+    /// exception. Dropping the question loses nothing and the loop asks again. If a subsequent call follows
+    /// without [`Self::written`], the previous offer did not finish.
     fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send;
-    /// The frame that [`Self::ask`] returned last has been written and flushed. If this is never called, it was not.
+    /// The whole offer from the most recent [`Self::ask`] has been written and flushed.
     fn written(&self);
     /// A frame of outgoing mail from the edge, in the order of arrival. **Must not block.** It is called during a
     /// migration too. The holder keeps at most 128 statuses of a link and drops and counts the rest (R-7); the link
@@ -386,7 +389,7 @@ use buffer::Buffer;
 mod buffer {
     use std::ops::Deref;
 
-    use inkfold_evp::{FrameError, VaultToEdge};
+    use inkfold_evp::{DeviceList, FrameError, KeyBundle, VaultToEdge};
     use zeroize::{Zeroize, Zeroizing};
 
     use super::DIRECTORY_ROOM;
@@ -403,6 +406,22 @@ mod buffer {
                 self.0.reserve_exact(DIRECTORY_ROOM);
             }
             frame.write(&mut self.0)
+        }
+
+        /// Encode the whole offer before any byte can reach the stream.
+        pub(super) fn write_pair(&mut self, list: &[u8], bundle: &[u8]) -> Result<(), FrameError> {
+            let bundle = KeyBundle { signed: bundle };
+            if !bundle.fits_device_pair() {
+                return Err(FrameError::Length);
+            }
+            // SCR-215 bounds both encoded frames together. Reserve before holding either.
+            self.0.reserve_exact(24_245);
+            self.write(&VaultToEdge::DeviceList(DeviceList { signed: list }))?;
+            if let Err(error) = self.write(&VaultToEdge::KeyBundle(bundle)) {
+                self.wipe();
+                return Err(error);
+            }
+            Ok(())
         }
 
         /// Empties the buffer and wipes what was in it. Its room stays.
@@ -636,33 +655,39 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
     /// Puts a frame of the vault's own in hand. The next turn of [`Self::run`] offers it to the connection.
     fn say_own(&mut self, due: Duration, own: &OwnFrame) {
         self.question = None;
-        let frame = match own {
-            OwnFrame::KeyBundle(signed) => VaultToEdge::KeyBundle(KeyBundle { signed }),
-            OwnFrame::Directory(signed) => VaultToEdge::Directory(Directory { signed }),
+        let result = match own {
+            OwnFrame::DevicePair { list, bundle } => self.frame.write_pair(list, bundle),
+            OwnFrame::KeyBundle(signed) => self
+                .frame
+                .write(&VaultToEdge::KeyBundle(KeyBundle { signed })),
+            OwnFrame::Directory(signed) => self
+                .frame
+                .write(&VaultToEdge::Directory(Directory { signed })),
             &OwnFrame::Submit {
                 id,
                 account,
                 key_id,
                 size,
                 ask,
-            } => VaultToEdge::Submit(Submit {
+            } => self.frame.write(&VaultToEdge::Submit(Submit {
                 submission_id: id.0,
                 account: Uuid(account.0),
                 key_id,
                 size,
                 ask,
-            }),
-            OwnFrame::Piece(bytes) => VaultToEdge::SubmitPiece(SubmitPiece { bytes }),
-            OwnFrame::Stop => VaultToEdge::SubmitStop,
-            &OwnFrame::Done { id, account } => VaultToEdge::OutDone(OutDone {
+            })),
+            OwnFrame::Piece(bytes) => self
+                .frame
+                .write(&VaultToEdge::SubmitPiece(SubmitPiece { bytes })),
+            OwnFrame::Stop => self.frame.write(&VaultToEdge::SubmitStop),
+            &OwnFrame::Done { id, account } => self.frame.write(&VaultToEdge::OutDone(OutDone {
                 submission_id: id.0,
                 account: Uuid(account.0),
-            }),
+            })),
         };
         // A `Directory` has no yes that grows old, so no time of its own.
-        let due = (!matches!(frame, VaultToEdge::Directory(_))).then_some(due);
-        // A frame that cannot be written appends nothing.
-        if self.frame.write(&frame).is_err() {
+        let due = (!matches!(own, OwnFrame::Directory(_))).then_some(due);
+        if result.is_err() {
             return (self.notice)(Notice::OwnUnsendable);
         }
         self.answered = 0;

@@ -33,8 +33,9 @@ pub use auth::{
     RefreshQuestion, RegisterStart, Wait,
 };
 pub use frame::{
-    Ack, AuditHead, Budget, Deliver, DeliverPiece, Directory, EdgeToVault, FrameError, Hello,
-    KeyBundle, LARGEST_DIRECTORY, LARGEST_FRAME, Nack, SubmissionKey, Uuid, VaultToEdge, Welcome,
+    Ack, AuditHead, Budget, Deliver, DeliverPiece, DeviceList, Directory, EdgeToVault, FrameError,
+    Hello, KeyBundle, LARGEST_DIRECTORY, LARGEST_FRAME, Nack, SubmissionKey, Uuid, VaultToEdge,
+    Welcome,
 };
 pub use handover::{
     CONNECTION_BUDGET, EdgeSig, LARGEST_MESSAGE, LARGEST_PIECE, LARGEST_PKESK_AND_ENVELOPE,

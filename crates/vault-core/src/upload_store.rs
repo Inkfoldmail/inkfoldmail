@@ -36,6 +36,16 @@ impl<R: Fn() -> Option<[u8; 16]> + Send + Sync> UploadStore<R> {
         handle(&self.store, account)
     }
 
+    #[cfg(test)]
+    pub(crate) fn read_first_bundle(
+        &self,
+        caller: &impl crate::http::api::Member,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        self.handle(caller.account())?
+            .keys()
+            .map(|keys| keys.key_bundle)
+    }
+
     /// The end of an upload that begins now, in whole seconds since 1970.
     fn expires(&self) -> Option<i64> {
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);

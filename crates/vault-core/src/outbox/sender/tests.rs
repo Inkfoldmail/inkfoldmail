@@ -1183,6 +1183,8 @@ fn copy(from: &Path, to: &Path) {
 fn statuses_are_served_while_a_round_over_250_accounts_runs() {
     let accounts: Vec<u8> = (1..=250).collect();
     let (vault, mut sender, _, mut edge) = up(&[1]);
+    // Nothing is written for a row here, so 250 accounts cost no commit: the keys cannot be read.
+    vault.hooks.keys_fail.store(true, SeqCst);
     // One account is made as the product makes it, and the other 249 are copies of its files.
     vault.submit(1, 1);
     for n in &accounts[1..] {
@@ -1202,8 +1204,20 @@ fn statuses_are_served_while_a_round_over_250_accounts_runs() {
     assert!(edge.confirmed.contains(&(account(9), sid(99))));
     assert!(!sender.round.is_empty());
     edge.run(&mut sender);
-    assert!(accounts.iter().all(|n| edge.sent(*n, 1) == 1));
-    // In turn: each account behind the last.
+    for n in &accounts {
+        assert!(vault.hooks.count(&format!("due {n}")) > 0, "{n}");
+    }
+}
+
+/// A round that is still running does not jump the queue of the send pass.
+#[test]
+fn the_accounts_take_turns_while_a_round_runs() {
+    let accounts: Vec<u8> = (1..=8).collect();
+    let (vault, mut sender, _, mut edge) = up(&accounts);
+    for n in &accounts {
+        vault.submit(*n, 1);
+    }
+    edge.run(&mut sender);
     let order: Vec<u8> = edge.asked.iter().map(|key| key.0.0[0]).collect();
     assert_eq!(order, accounts);
 }

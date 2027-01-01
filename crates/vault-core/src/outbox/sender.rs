@@ -222,10 +222,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         self.fill();
         self.look();
         self.alarm = self.talk.wake_at(self.now);
-        if self.body.is_some() && !self.talk.is_open(self.now) {
-            self.body = None;
-            self.pass_due = true;
-        }
+        self.drop_the_closed();
         self.summary();
         self.has_more()
     }
@@ -255,6 +252,16 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         let since = |began| clock.saturating_sub(began);
         if self.round_began.is_some_and(|began| since(began) >= PERIOD) {
             self.round_due = true;
+        }
+        // Before the look: the send pass goes first, and no round takes the turn of another account.
+        self.drop_the_closed();
+    }
+
+    /// A submission that is over: its reader goes, and a send pass starts.
+    fn drop_the_closed(&mut self) {
+        if self.body.is_some() && !self.talk.is_open(self.now) {
+            self.body = None;
+            self.pass_due = true;
         }
     }
 

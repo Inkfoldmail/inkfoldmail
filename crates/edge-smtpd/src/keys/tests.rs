@@ -7,8 +7,8 @@ use std::marker::PhantomData;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::sync::mpsc::{TrySendError, channel};
+use std::time::{Duration, Instant};
 
 use inkfold_signed::ed25519::{SigningKey, sign};
 use inkfold_signed::fields::{self, Value};
@@ -871,4 +871,97 @@ fn inv_6_a_check_that_hangs_leaves_the_runtime_free() {
         assert!(found.is_err(), "{found:?}");
     });
     drop(release);
+}
+
+/// One check is with the thread, which is held in the clock, and `WAITING` wait: the next one is refused at once.
+#[test]
+fn inv_6_a_full_queue_is_no_key() {
+    let place = Place::new();
+    place.put(Bundle::of(ALICE));
+    let (entered, inside) = channel::<()>();
+    let (release, held) = channel::<()>();
+    let held = Mutex::new(held);
+    // With a limit, so that a test that fails does not leave the thread held.
+    let clock = move || {
+        entered.send(()).ok();
+        held.lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(30))
+            .ok();
+        UNIX_EPOCH + Duration::from_secs(NOW)
+    };
+    let pins = [pin(ALICE)];
+    let registry = Registry::default();
+    let store = KeyStore::open(place.folder(), &pins, INSTALL, 7, clock, &registry);
+    let mut keyed = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
+    // The receivers are kept: the thread skips an ask that nobody waits for.
+    let ask = || {
+        let (answer, valid) = oneshot::channel();
+        keyed.asks.try_send((ALICE, answer)).unwrap();
+        valid
+    };
+    let first = ask();
+    inside.recv_timeout(Duration::from_secs(30)).unwrap();
+    let waiting: Vec<_> = (0..WAITING).map(|_| ask()).collect();
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder.enable_time().build().unwrap();
+    runtime.block_on(async {
+        let limit = Duration::from_secs(10);
+        let found = tokio::time::timeout(limit, keyed.look_up(b"alice")).await;
+        assert_eq!(found, Ok(Recipient::NoKey));
+    });
+    drop((release, first, waiting));
+}
+
+/// A clock that panics ends the thread: the answer that it drops is "no key", and so is every ask after it.
+#[test]
+fn inv_6_a_thread_that_has_ended_is_no_key() {
+    let place = Place::new();
+    place.put(Bundle::of(ALICE));
+    let clock = || -> SystemTime { panic!("the thread of the checks ends here") };
+    let pins = [pin(ALICE)];
+    let registry = Registry::default();
+    let store = KeyStore::open(place.folder(), &pins, INSTALL, 7, clock, &registry);
+    let mut keyed = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder.enable_time().build().unwrap();
+    assert_eq!(runtime.block_on(keyed.look_up(b"alice")), Recipient::NoKey);
+    // The answer is dropped before the queue is: wait until the queue is gone too.
+    let since = Instant::now();
+    while !matches!(
+        keyed.asks.try_send((ALICE, oneshot::channel().0)),
+        Err(TrySendError::Disconnected(_))
+    ) {
+        assert!(since.elapsed() < Duration::from_secs(30));
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(runtime.block_on(keyed.look_up(b"alice")), Recipient::NoKey);
+}
+
+/// K5: 32 lower-case hex digits, with the zeros in front. `edge-spool` writes the name in another crate.
+#[test]
+fn the_file_of_an_account_is_named_with_32_lower_case_hex_digits() {
+    const ID: [u8; 16] = [
+        0x00, 0x0a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34,
+        0x56,
+    ];
+    const NAME: &str = "000abcdef0123456789abcdef0123456";
+    // The string itself: a file system need not tell upper case from lower.
+    assert_eq!(file_name(&ID), NAME);
+
+    let place = Place::new();
+    fs::write(place.path.join(NAME), Bundle::of(ID).bytes()).unwrap();
+    let registry = Registry::default();
+    let pins = [pin(ID)];
+    let store = KeyStore::open(place.folder(), &pins, INSTALL, 7, place.clock(), &registry);
+    assert_eq!(asks(&store.ok().unwrap(), ID), Ok(5));
+}
+
+/// Deliverable 2.3: of a longer file, one byte more than a bundle may have is read and no more.
+#[test]
+fn inv_5_no_more_than_one_byte_over_the_limit_is_read() {
+    let place = Place::new();
+    place.put_bytes(ALICE, &vec![b'x'; 20_000]);
+    let read = read_file(&place.file(ALICE)).map(|bytes| bytes.len());
+    assert_eq!(read, Ok(16_385));
 }

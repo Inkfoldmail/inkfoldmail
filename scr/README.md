@@ -60,7 +60,7 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-090](090-spool-sync-tmp-for-one-record.md) (B5.3: a message with one record syncs `tmp` too before `250`) is accepted by the CTO under the CEO's delegation on 2026-12-29.
 
-[SCR-091](091-logout-and-proof-cache.md) (B5.7: a logout keeps the spent refresh tokens, and each device has its own `jti` cache) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only; not reviewed by a cryptographer. Amendment proposed on 2026-12-30 (working reading): one `jti` cache of the account for callers without a device.
+[SCR-091](091-logout-and-proof-cache.md) (B5.7: a logout keeps the spent refresh tokens, and each device has its own `jti` cache) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only; not reviewed by a cryptographer. Amended on 2026-12-30, accepted by the CTO under the CEO's delegation on 2026-12-31 after a Fable 5.2 check, with the changes of that check; not reviewed by a human cryptographer: one `jti` cache of the account for callers without a device.
 
 [SCR-092](092-memory-of-one-api-request.md) (B5.6: the memory that one API request may hold while its JSON is read, 704 bytes for each item that its body can have, and row 15a of SCR-060 before row 15) is accepted by the CTO under the CEO's delegation on 2026-12-29. Not reviewed by a human.
 

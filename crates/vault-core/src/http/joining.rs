@@ -54,8 +54,14 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
         EnrolCall::Account => ENROL_ACCOUNT_BODY.bytes,
         EnrolCall::PasswordStart | EnrolCall::Activate => SMALL_BODY.bytes,
     };
-    let kind = "application/json";
-    fields_of_a_body(&head.headers, kind, wrong, declared, limit, wrong)?;
+    fields_of_a_body(
+        &head.headers,
+        "application/json",
+        wrong,
+        declared,
+        limit,
+        wrong,
+    )?;
 
     let install = Arc::clone(&server.strangers)
         .try_acquire_owned()
@@ -84,8 +90,7 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
         drop(admission);
         result
     });
-    let first = server.in_time(first).await?.map_err(|_| Refusal::Fault)?;
-    let begun = match first {
+    let begun = match server.in_time(first).await?.map_err(|_| Refusal::Fault)? {
         Ok(begun) => begun,
         Err((answer, nonce)) => {
             way.nonce = nonce;

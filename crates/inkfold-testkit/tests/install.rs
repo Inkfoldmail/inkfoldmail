@@ -221,6 +221,7 @@ mod tests {
                 ("/run/inkfoldmail/keyd-smtpd", 47_104, 47_101, 0o710),
                 ("/run/inkfoldmail/keyd-out", 47_104, 47_102, 0o710),
                 ("/run/inkfoldmail/keyd-spool", 47_104, 47_105, 0o710),
+                ("/run/inkfoldmail/spool-out", 47_105, 47_102, 0o710),
                 ("/run/inkfoldmail/auth-core", 47_202, 47_201, 0o710),
                 ("/run/inkfoldmail/vault-health", 47_201, 47_205, 0o710),
                 ("/var/spool/inkfoldmail", 47_105, 47_105, 0o700),
@@ -1347,9 +1348,10 @@ mod tests {
 
     /// `vault-core`, ready when its health is good: the link listens by then.
     fn start_vault(install: &mut Install, folder: &Path) -> io::Result<()> {
-        // Two items: the link's key, and the seed of the Directory key. The listener for clients has nothing that starts it (card T20d3).
+        // The link and clients' keys, then the Directory seed (T20d3 and T17d2).
         let keys = [
             pkcs8(&install.keys.vault_link),
+            CLIENT_KEY.to_vec(),
             install.keys.directory.to_bytes().to_vec(),
         ];
         install.start(folder, "vault-core", &keys)?;

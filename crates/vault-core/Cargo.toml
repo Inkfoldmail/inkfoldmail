@@ -10,6 +10,7 @@ test-install = ["inkfold-config/test-install", "dep:rustls", "dep:tokio-rustls",
 
 [dependencies]
 hyper = { version = "1.13.1", default-features = false, features = ["http1", "server"] }
+inkfold-admin-api = { path = "../inkfold-admin-api" }
 inkfold-authsvc = { path = "../inkfold-authsvc" }
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }

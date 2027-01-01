@@ -21,7 +21,12 @@ use inkfold_store::{
 };
 use inkfold_tenancy::open_database;
 use inkfold_tenancy::system::SystemDb;
+use sha2::{Digest, Sha256};
 
+use super::super::keys::{
+    MOST_KEPT, SubmissionKeys,
+    tests::{KEPT, good, keys},
+};
 use super::super::link_end::LinkEnd;
 use super::*;
 use crate::databases::PoolDatabases;
@@ -198,25 +203,31 @@ impl System for TestSystem {
     fn edge_store_accepted(&self, accepted: u64) -> Result<(), SystemError> {
         System::edge_store_accepted(&self.inner, accepted)
     }
-
-    fn add_submission_key(&self, signed: &[u8]) -> Result<(), SystemError> {
-        self.hooks.call("add key");
-        System::add_submission_key(&self.inner, signed)
-    }
-
-    fn newest_submission_key(&self) -> Result<Option<Vec<u8>>, SystemError> {
-        System::newest_submission_key(&self.inner)
-    }
 }
 
-struct Keys(Arc<Hooks>);
+struct Keys {
+    inner: SubmissionKeys,
+    hooks: Arc<Hooks>,
+}
 
 impl KeyEnds for Keys {
     fn end(&self, _: [u8; 32]) -> Result<Option<u64>, ()> {
-        if self.0.keys_fail.load(SeqCst) {
+        if self.hooks.keys_fail.load(SeqCst) {
             return Err(());
         }
-        Ok(*self.0.key_end.lock().unwrap())
+        Ok(*self.hooks.key_end.lock().unwrap())
+    }
+
+    fn keep(&self, signed: &[u8], now: u64) -> (Kept, usize) {
+        let (kept, unreadable) = self.inner.keep(signed, now);
+        if kept == Kept::Added {
+            self.hooks.call("add key");
+        }
+        (kept, unreadable)
+    }
+
+    fn sweep(&self, now: u64) -> (Result<(), ()>, usize) {
+        self.inner.sweep(now)
     }
 }
 
@@ -358,7 +369,10 @@ impl Vault {
             inner: Arc::clone(&self.system),
             hooks: Arc::clone(&self.hooks),
         };
-        let keys = Keys(Arc::clone(&self.hooks));
+        let keys = Keys {
+            inner: keys(Arc::clone(&self.system)),
+            hooks: Arc::clone(&self.hooks),
+        };
         Sender::new(queue, system, keys, wall, clock, restored)
     }
 }
@@ -1053,7 +1067,7 @@ fn a_dead_link_writes_its_out_store_and_sends_nothing() {
     edge.connect(&handle);
     edge.status((account(1), sid(1)), OutSaidCode::Delivered);
     while edge.push() {}
-    handle.submission_key(b"of the dead link");
+    handle.submission_key(&good(1, NOW));
     edge.disconnect();
     let asked = edge.asked.len();
     handle.woken(account(1));
@@ -1080,21 +1094,43 @@ fn a_dead_link_s_out_store_is_not_the_live_link_s() {
 #[test]
 fn a_new_store_s_key_behind_it_is_kept() {
     let (vault, mut sender, handle, mut edge) = up(&[1]);
-    handle.submission_key(b"old");
+    handle.submission_key(&good(1, NOW));
     edge.run(&mut sender);
     edge.name = OTHER;
     edge.out_store();
     edge.push();
-    handle.submission_key(b"new");
+    let new = good(2, NOW);
+    handle.submission_key(&new);
     edge.run(&mut sender);
     assert_eq!(
         vault.system.newest_submission_key().unwrap(),
-        Some(b"new".to_vec())
+        Some(new.clone())
     );
     // The same key again adds no row.
-    handle.submission_key(b"new");
+    handle.submission_key(&new);
     edge.run(&mut sender);
     assert_eq!(vault.hooks.count("add key"), 2);
+}
+
+#[test]
+fn a_round_sweeps_ended_keys_without_a_frame() {
+    let (vault, mut sender, _, mut edge) = up(&[]);
+    let ended = good(1, NOW - KEPT + PERIOD.as_secs());
+    let live = good(2, NOW);
+    vault.system.add_submission_key(&ended).unwrap();
+    vault.system.add_submission_key(&live).unwrap();
+    edge.run(&mut sender);
+    assert_eq!(
+        vault.system.submission_keys().unwrap(),
+        [live.clone(), ended]
+    );
+
+    pass(PERIOD.as_secs() - 1);
+    edge.run(&mut sender);
+    assert_eq!(vault.system.submission_keys().unwrap().len(), 2);
+    pass(1);
+    edge.run(&mut sender);
+    assert_eq!(vault.system.submission_keys().unwrap(), [live]);
 }
 
 /// `ask` without `written` offers the same frame again, and the conversation is not asked in between.
@@ -1595,12 +1631,110 @@ fn the_process_whose_lines_are_read() {
     edge.run(&mut sender);
     // A key that cannot be written.
     vault.sql("DROP TABLE submission_key");
-    handle.submission_key(b"key");
+    handle.submission_key(&good(1, NOW));
     edge.run(&mut sender);
     // The next summary comes a minute later.
     pass(61);
     edge.status((account(0xab), sid(0xabad)), OutSaidCode::Delivered);
     edge.run(&mut sender);
+}
+
+const BAD_KEY: &[u8] = b"not-a-key-record-canary";
+
+#[test]
+fn inv_7_submission_key_lines_are_constant_and_rate_limited() {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let test = format!("{module}::the_process_whose_key_lines_are_read");
+    let child = Command::new(env::current_exe().unwrap())
+        .args([&test, "--exact", "--nocapture"])
+        .env(CHILD, "yes")
+        .output()
+        .unwrap();
+    let output = String::from_utf8([child.stdout, child.stderr].concat()).unwrap();
+    assert!(child.status.success(), "{output}");
+    for line in [
+        "the submission key record was refused",
+        "the submission key has ended",
+        "the submission key store is full",
+        "a kept submission key record is unreadable",
+    ] {
+        assert_eq!(output.matches(line).count(), 1, "{line}: {output}");
+    }
+    let summaries: Vec<_> = output
+        .lines()
+        .filter(|line| line.contains("the sender left something"))
+        .collect();
+    assert_eq!(summaries.len(), 3, "{output}");
+    for (line, (dropped, unreadable)) in summaries.into_iter().zip([(6, 0), (3, 3), (0, 1)]) {
+        assert!(
+            line.contains(&format!(r#"submission_keys_dropped="{dropped}""#)),
+            "{line}"
+        );
+        assert!(
+            line.contains(&format!(r#"submission_keys_unreadable="{unreadable}""#)),
+            "{line}"
+        );
+    }
+    let id = Sha256::digest([7; 1_216]);
+    for data in [
+        String::from_utf8_lossy(BAD_KEY).into_owned(),
+        format!("{BAD_KEY:?}"),
+        format!("{:032x}", u128::from_be_bytes(id[..16].try_into().unwrap())),
+        format!("{:?}", &id[..]),
+        format!("{:?}", good(7, NOW)),
+    ] {
+        assert!(!output.contains(&data), "{output}");
+    }
+}
+
+#[test]
+fn the_process_whose_key_lines_are_read() {
+    if env::var_os(CHILD).is_none() {
+        return;
+    }
+    inkfold_obs::log_to("vault-core", std::io::stderr()).unwrap();
+    let (vault, mut sender, handle, mut edge) = up(&[]);
+    edge.run(&mut sender);
+    counting(&mut sender);
+    let ended = good(7, NOW - KEPT);
+    for _ in 0..3 {
+        handle.submission_key(BAD_KEY);
+        edge.run(&mut sender);
+        handle.submission_key(&ended);
+        edge.run(&mut sender);
+    }
+    assert_eq!(
+        vault.system.submission_keys().unwrap(),
+        Vec::<Vec<u8>>::new()
+    );
+    assert_eq!(sender.counts.keys_dropped, 6);
+    sender.said[Line::Summary as usize] = None;
+    sender.summary();
+
+    let cap = u8::try_from(MOST_KEPT).unwrap();
+    let live = good(7, NOW);
+    handle.submission_key(&live);
+    edge.run(&mut sender);
+    assert_eq!(vault.system.submission_keys().unwrap(), [live]);
+    vault.system.add_submission_key(BAD_KEY).unwrap();
+    for key in 2..cap {
+        vault.system.add_submission_key(&good(key, NOW)).unwrap();
+    }
+    let before = vault.system.submission_keys().unwrap();
+    assert_eq!(before.len(), MOST_KEPT);
+    for _ in 0..3 {
+        handle.submission_key(&good(cap, NOW));
+        edge.run(&mut sender);
+    }
+    assert_eq!(sender.counts.keys_dropped, 3);
+    assert_eq!(sender.counts.keys_unreadable, 3);
+    sender.said[Line::Summary as usize] = None;
+    sender.summary();
+    sender.said[Line::Summary as usize] = None;
+    sender.round_due = true;
+    edge.run(&mut sender);
+    assert_eq!(sender.counts.keys_unreadable, 0);
+    assert_eq!(vault.system.submission_keys().unwrap(), before);
 }
 
 /// M1: of two ready rows the member cancels the first just before `begin`.

@@ -14,7 +14,7 @@ use inkfold_tenancy::system::{AccountState, EdgeStore, StoreNamed, SystemError};
 use inkfold_wire::{AccountId, SubmissionId};
 
 use super::link_end::{Frame, Handle, Item};
-use super::ports::{KeyEnds, Queue, System};
+use super::ports::{Kept, KeyEnds, Queue, System};
 use super::row::{self, Due, Failure, Gate, Heard, Reply, Row, State, Status, Store};
 use super::talk::{Do, Talk};
 
@@ -39,6 +39,10 @@ enum Line {
     WentBack,
     NumberNotKept,
     NotWritten,
+    KeyRefused,
+    KeyEnded,
+    KeyFull,
+    KeyUnreadable,
     TooOften,
     NotListed,
     Summary,
@@ -54,6 +58,8 @@ struct Counts {
     rows_left: u64,
     no_such_row: u64,
     contradictions: u64,
+    keys_dropped: u64,
+    keys_unreadable: u64,
 }
 
 impl Counts {
@@ -66,7 +72,9 @@ impl Counts {
             self.rows_left,
             self.no_such_row,
             self.contradictions,
-        ] != [0; 6]
+            self.keys_dropped,
+            self.keys_unreadable,
+        ] != [0; 8]
     }
 }
 
@@ -139,7 +147,7 @@ pub struct Sender<Q, S, K> {
     round_due: bool,
     round_began: Option<Duration>,
     counts: Counts,
-    said: [Option<Duration>; 7],
+    said: [Option<Duration>; Line::Summary as usize + 1],
 }
 
 impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
@@ -177,7 +185,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             round_due: true,
             round_began: None,
             counts: Counts::default(),
-            said: [None; 7],
+            said: [None; Line::Summary as usize + 1],
         };
         (sender, handle)
     }
@@ -335,14 +343,26 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
     }
 
     fn key(&mut self, signed: &[u8]) {
-        let added = self.system.newest_submission_key().and_then(|newest| {
-            if newest.as_deref() == Some(signed) {
-                return Ok(());
+        let (kept, unreadable) = self.keys.keep(signed, self.now);
+        self.keys_unreadable(unreadable);
+        let line = match kept {
+            Kept::Added | Kept::Known => return,
+            Kept::NotWritten => {
+                self.say(Line::NotWritten);
+                return;
             }
-            self.system.add_submission_key(signed)
-        });
-        if added.is_err() {
-            self.say(Line::NotWritten);
+            Kept::Refused => Line::KeyRefused,
+            Kept::Ended => Line::KeyEnded,
+            Kept::Full => Line::KeyFull,
+        };
+        self.counts.keys_dropped += 1;
+        self.say(line);
+    }
+
+    fn keys_unreadable(&mut self, unreadable: usize) {
+        if unreadable > 0 {
+            self.counts.keys_unreadable += unreadable as u64;
+            self.say(Line::KeyUnreadable);
         }
     }
 
@@ -565,6 +585,11 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         self.others = 0;
         if self.round.is_empty() && std::mem::take(&mut self.round_due) {
             self.round_began = Some((self.clock)());
+            let (swept, unreadable) = self.keys.sweep(self.now);
+            self.keys_unreadable(unreadable);
+            if swept.is_err() {
+                self.say(Line::NotWritten);
+            }
             match self.system.account_ids() {
                 Ok(ids) => self.round = ids.into(),
                 Err(_) => {
@@ -734,6 +759,10 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             Line::WentBack => warn!("the edge's store went back"),
             Line::NumberNotKept => warn!("the store's number cannot be kept"),
             Line::NotWritten => warn!("the store cannot be written"),
+            Line::KeyRefused => warn!("the submission key record was refused"),
+            Line::KeyEnded => warn!("the submission key has ended"),
+            Line::KeyFull => warn!("the submission key store is full"),
+            Line::KeyUnreadable => warn!("a kept submission key record is unreadable"),
             Line::TooOften => warn!("the edge connects too often"),
             Line::NotListed => warn!("the accounts cannot be listed"),
             Line::Summary => warn!(
@@ -744,7 +773,9 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
                 accounts_failed = self.counts.failed,
                 rows_left = self.counts.rows_left,
                 no_such_row = self.counts.no_such_row,
-                contradictions = self.counts.contradictions
+                contradictions = self.counts.contradictions,
+                submission_keys_dropped = self.counts.keys_dropped,
+                submission_keys_unreadable = self.counts.keys_unreadable
             ),
         }
         true

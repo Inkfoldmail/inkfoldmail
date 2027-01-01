@@ -806,24 +806,30 @@ mod keys {
 
     use inkfold_config::Link;
 
+    use crate::http::tls::tests::{CLIENT_KEY, VALID, certificate as for_clients};
     use crate::start::fixtures::{
         DIRECTORY_SEED, SEED as LINK_SEED, certificate, input, pkcs8, unhex,
     };
-    use crate::unlock::{Locked, unlock};
+    use crate::unlock::{Locked, unlock_both};
 
     use super::*;
 
     fn given(items: &[&[u8]], directory_key: &[u8; 32]) -> Result<[u8; 32], Locked> {
         let (ours, mut other) = UnixStream::pair().unwrap();
-        other.write_all(&input(items)).unwrap();
+        // The key for clients stands second (card T20d3); the cases name the other two.
+        let mut items = items.to_vec();
+        items.insert(items.len().min(1), CLIENT_KEY);
+        other.write_all(&input(&items)).unwrap();
         drop(other);
         let link = Link {
             vault: ([127, 0, 0, 1], 0).into(),
             vault_certificate: unhex(&certificate()),
             edge_certificates: Vec::new(),
         };
-        unlock(File::from(OwnedFd::from(ours)), &link, directory_key)
-            .map(|(_, key)| key.public_half())
+        let certificate = for_clients(CLIENT_KEY, VALID);
+        let file = File::from(OwnedFd::from(ours));
+        unlock_both(file, &link, &certificate, directory_key)
+            .map(|keys| keys.directory.public_half())
     }
 
     #[test]

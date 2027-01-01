@@ -171,7 +171,7 @@ fn kind(question: &Q) -> &'static str {
     }
 }
 
-fn says(state: &Mutex<State>, question: &Q) -> Says {
+pub fn says(state: &Mutex<State>, question: &Q) -> Says {
     let mut state = state.lock().unwrap();
     state.asked.push(kind(question));
     let number = state.asked.len();
@@ -209,6 +209,7 @@ fn says(state: &Mutex<State>, question: &Q) -> Says {
             None => A::Refused(AuthRefusal::NotKnown),
         },
         Q::Use(_) => A::Done,
+        Q::FindRecovery(_) => A::Refused(AuthRefusal::NotKnown),
         Q::PasswordFinish(asked) => {
             state.new_record = Some(*asked.upload);
             A::Done
@@ -507,7 +508,7 @@ impl Client {
 #[derive(Clone, Copy)]
 pub struct Route<'a> {
     pub method: &'static str,
-    pub path: &'static str,
+    pub path: &'a str,
     pub kind: &'static str,
     pub body: &'a str,
 }
@@ -592,6 +593,44 @@ impl Drop for Vault {
     }
 }
 
+/// The store of the members in `data`, as [`Vault::new`] makes it but with nothing counted.
+pub fn plain_store(data: &std::path::Path) -> Arc<AccountStore> {
+    let (root, started) = (data.to_path_buf(), Instant::now());
+    let path = move |a: &AccountUuid| database_path(&root, *a);
+    let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
+    let (opened, busy, failing) = Default::default();
+    account_store(
+        data,
+        true,
+        Pooled {
+            pool,
+            opened,
+            busy,
+            failing,
+        },
+    )
+}
+
+/// The joining paths already served by the vault's enrolment router.
+pub const ENROLMENT_PATHS: [&str; 3] =
+    ["/enrol/password/start", "/enrol/account", "/enrol/activate"];
+
+/// The paths that `vault-auth` serves through the edge, as its gate lists them. A test of another crate may not
+/// name the private trait that holds them, so they are read from its source.
+pub fn paths_of_vault_auth() -> Vec<&'static str> {
+    let source = include_str!("../../../../inkfold-authsvc/src/gate/joining.rs");
+    let lists = source
+        .split("const PATHS: &'static [&'static str] = &[")
+        .skip(1);
+    let lists = lists.map(|list| list.split(']').next().unwrap());
+    let paths: Vec<_> = lists
+        .flat_map(|list| list.split('"').skip(1).step_by(2))
+        .collect();
+    // A source laid out in another way must not give a test with nothing in it.
+    assert_ne!(paths, [""; 0]);
+    paths
+}
+
 fn invite(account: [u8; 16], login: &str, role: tenancy::Role) -> NewInvite {
     NewInvite {
         account: tenancy::AccountId(account),
@@ -616,7 +655,7 @@ fn join(db: &SystemDb, account: [u8; 16], device: [u8; 16]) {
 }
 
 /// The owner and Anna, a member, each with one device.
-fn system_db(path: &std::path::Path) -> SystemDb {
+pub fn system_db(path: &std::path::Path) -> SystemDb {
     let founding = Founding::create(path, FOUNDED).unwrap();
     let owner = invite(OWNER, "o@example.org", tenancy::Role::Owner);
     // A fixed test key of 32 zero bytes: this module has no need to name its type.

@@ -6,12 +6,14 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use inkfold_jmap::{
-    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, push_get, push_set, store_failed,
+    AdminCall, AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, device_get, key_get,
+    push_get, push_set, store_failed,
 };
 use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
 use inkfold_tenancy::system::{self, AdminError, MemberScope, SystemDb};
 use inkfold_wire::{AccountId, Answer, Arguments, Budget, DeviceId, MethodErrorType};
 
+use crate::administration::Administration;
 use crate::http::api::{Member, Methods};
 
 /// The device could not be looked up.
@@ -37,6 +39,9 @@ pub struct StoreMethods<S, C> {
     /// [`HANDLERS`](inkfold_jmap::HANDLERS) in the program.
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
+    key_system: Option<Arc<SystemDb>>,
+    device_get_enabled: bool,
+    administration: Option<Administration>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -51,6 +56,9 @@ impl<S, C> StoreMethods<S, C> {
             standing,
             table,
             system: None,
+            key_system: None,
+            device_get_enabled: false,
+            administration: None,
             callers: PhantomData,
         }
     }
@@ -61,6 +69,30 @@ impl<S, C> StoreMethods<S, C> {
     #[must_use]
     pub fn with_push(mut self, system: Arc<SystemDb>, wall: fn() -> SystemTime) -> Self {
         self.system = Some((system, wall));
+        self
+    }
+
+    /// Enables read-only `Key/get` with the submission key from `system.db`.
+    /// Without this opt-in, the method answers `unknownMethod` with the standard table.
+    #[must_use]
+    pub fn with_key_get(mut self, system: Arc<SystemDb>) -> Self {
+        self.key_system = Some(system);
+        self
+    }
+
+    /// Also serves private-mode Device/get using the system database already
+    /// supplied by `with_key_get`.
+    #[must_use]
+    pub fn with_device_get(mut self) -> Self {
+        self.device_get_enabled = true;
+        self
+    }
+
+    /// Enables the install-scoped invite method.
+    #[cfg(any(test, feature = "test-install"))]
+    #[must_use]
+    pub fn with_invites(mut self, administration: Administration) -> Self {
+        self.administration = Some(administration);
         self
     }
 }
@@ -76,6 +108,9 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             standing: Arc::clone(&self.standing),
             table: self.table,
             system: self.system.clone(),
+            key_system: self.key_system.clone(),
+            device_get_enabled: self.device_get_enabled,
+            administration: self.administration.clone(),
             account,
             device: caller.device(),
             // `account` comes from a checked token only.
@@ -92,6 +127,9 @@ pub struct OfOne<S> {
     standing: Arc<S>,
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
+    key_system: Option<Arc<SystemDb>>,
+    device_get_enabled: bool,
+    administration: Option<Administration>,
     account: AccountId,
     device: DeviceId,
     auth: AuthContext,
@@ -100,6 +138,14 @@ pub struct OfOne<S> {
 }
 
 impl<S: Standing> OfOne<S> {
+    fn require_standing(&self) -> Result<(), MethodErrorType> {
+        match self.standing.stands(self.device, self.account) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(MethodErrorType::Forbidden),
+            Err(NotKnown) => Err(MethodErrorType::ServerFail),
+        }
+    }
+
     /// The account that the door has allowed. The store holds it against `auth`.
     fn open(&self, allowed: &str) -> Result<AccountHandle, MethodErrorType> {
         let mut budget = Budget {
@@ -141,15 +187,24 @@ fn standing_devices(
     account: AccountId,
     device: DeviceId,
 ) -> Result<Vec<[u8; 16]>, MethodErrorType> {
+    let devices = member_devices(db, account, device)?;
+    let standing = devices.into_iter().filter(|device| !device.revoked);
+    Ok(standing.map(|device| device.id.0).collect())
+}
+
+/// The current member device rows, including revoked devices, in id order.
+fn member_devices(
+    db: &SystemDb,
+    account: AccountId,
+    device: DeviceId,
+) -> Result<Vec<system::OwnDevice>, MethodErrorType> {
     let account = system::AccountId(account.0);
     let member = MemberScope::new(db, account, system::DeviceId(device.0));
-    let devices = member.devices().map_err(|error| match error {
+    member.devices().map_err(|error| match error {
         AdminError::Forbidden => MethodErrorType::Forbidden,
         // Never an empty list instead: it would take every row away.
         _ => MethodErrorType::ServerFail,
-    })?;
-    let standing = devices.into_iter().filter(|device| !device.revoked);
-    Ok(standing.map(|device| device.id.0).collect())
+    })
 }
 
 /// Stands in for the queue until card T26c2c: it binds nothing, forgets nothing and says that no device is gone.
@@ -180,20 +235,41 @@ impl<S: Standing> Handlers for OfOne<S> {
                 method,
                 Method::PushSubscriptionGet | Method::PushSubscriptionSet
             );
-        if row.is_none() && !push {
+        let key_system = self
+            .key_system
+            .as_ref()
+            .filter(|_| method == Method::KeyGet);
+        let device_system = self
+            .key_system
+            .as_ref()
+            .filter(|_| self.device_get_enabled && method == Method::DeviceGet);
+        if row.is_none() && !push && key_system.is_none() && device_system.is_none() {
             return Err(MethodErrorType::UnknownMethod);
         }
         // Before each call, and before its arguments (SCR-060, decision 3): a call before it may have revoked.
         if method.changes_state() {
-            match self.standing.stands(self.device, self.account) {
-                Ok(true) => {}
-                Ok(false) => return Err(MethodErrorType::Forbidden),
-                Err(NotKnown) => return Err(MethodErrorType::ServerFail),
-            }
+            self.require_standing()?;
         }
-        let ready = match row {
-            Some((_, handler)) => handler(arguments)?,
-            None => self.push(method, arguments)?,
+        let ready = if let Some((_, handler)) = row {
+            handler(arguments)?
+        } else if let Some(system) = key_system {
+            let system = Arc::clone(system);
+            key_get(arguments, move || {
+                system
+                    .newest_submission_key()
+                    .map_err(|_| MethodErrorType::ServerFail)
+            })?
+        } else if let Some(system) = device_system {
+            let system = Arc::clone(system);
+            let (account, device) = (self.account, self.device);
+            device_get(arguments, move || {
+                Ok(member_devices(&system, account, device)?
+                    .into_iter()
+                    .map(|device| (device.id.0, device.revoked))
+                    .collect())
+            })?
+        } else {
+            self.push(method, arguments)?
         };
         let handle = match self.handle.take() {
             Some(handle) => handle,
@@ -201,4 +277,29 @@ impl<S: Standing> Handlers for OfOne<S> {
         };
         ready(self.handle.insert(handle))
     }
+
+    fn administers(&self, name: &str) -> bool {
+        self.administration.is_some() && name == "Invite/set"
+    }
+
+    fn administer(
+        &mut self,
+        call: AdminCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        let administration = self
+            .administration
+            .as_ref()
+            .ok_or(MethodErrorType::UnknownMethod)?;
+        administration.run(
+            &call,
+            self.account,
+            self.device,
+            || self.require_standing(),
+            arguments,
+        )
+    }
 }
+
+#[cfg(test)]
+mod tests;

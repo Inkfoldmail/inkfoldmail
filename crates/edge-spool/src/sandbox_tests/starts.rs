@@ -27,6 +27,7 @@ pub fn behind_a_wall(place: &Place) {
         keys: &place.keys(),
         socket: &place.socket(),
         keyd: None,
+        out: None,
         vault_port: 1,
     };
     println!("\nresult: {}", confine_as_it_is(&view).unwrap_err().line());
@@ -101,6 +102,7 @@ fn a_path_that_is_missing_is_no_start() {
             keys: bundles,
             socket,
             keyd,
+            out: None,
             vault_port: 1,
         };
         assert_eq!(confine_as_it_is(&view), Err(Refused::PathMissing));
@@ -261,6 +263,7 @@ fn a_second_thread_is_no_start() {
         keys: &place.keys(),
         socket: &place.socket(),
         keyd: None,
+        out: None,
         vault_port: 1,
     };
     assert_eq!(crate::sandbox::confine(&view), Err(Refused::SecondThread));

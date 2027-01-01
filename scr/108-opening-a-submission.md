@@ -1,12 +1,12 @@
 # SCR-108: Opening a submission (SCR-004, part d)
 
-- Status: **proposed**, changed on 2026-12-30 after an independent check (Fable 5.2, on pull request 266: "approve after fixes"). A delta check is owed. **For disposable test keys only. Not reviewed by a cryptographer.** Nothing is released by this text. **It adds no words to an invariant. The readings of INV-2 (decision 3) and INV-11 (decision 8) are put to the CEO as questions and are not decided** ("For the CEO")
+- Status: **proposed**, changed on 2026-12-30 after an independent check (Fable 5.2, on pull request 266: "approve after fixes"). A delta check is owed. **For disposable test keys only. Not reviewed by a cryptographer.** Nothing is released by this text. **It adds no words to an invariant.** The readings of INV-2 (decision 3) and INV-11 (decision 8) received scoped answers on 2027-01-01 ([owner decision note](#for-the-ceo))
 - **A condition: `edge-out` locks its memory** (decision 10). Without that this request must not be accepted
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - **This is part d of SCR-004, kept in a file of its own**, because parts a and b were being changed in other pull requests when it was written. It answers rows 19 and 20 of the appendix of SCR-004, O-23, and "What this needs from other requests", points 1 and 2, of SCR-005
 - Spec sections changed, if accepted: B2.3 (two rows), B2.4, B3.4 and SCR-051 Part 3 (two pairs of frames), B3.1 (`edge-out`, `edge-spool`), B5.3 (one EVP frame), B5.4 (the submission), B6.12 (two labels), B10.1 (locked memory). The text is under "Text the spec gains"
-- Protected parts touched: **INV-2** and **INV-11** (a reading of each, open; no word of either changes), and in B0.9 the outbound path of B5.4. The outbound TLS table is not touched
+- Protected parts touched: **INV-2** and **INV-11** (the readings with scoped answers recorded under [For the CEO](#for-the-ceo)), and in B0.9 the outbound path of B5.4. The outbound TLS table is not touched
 - Accepted requests touched: SCR-005, 051, 057, 058, 059, 074, 075, 084 and 098, and SCR-004 part b ("Effects elsewhere"). Their files are not edited
 - Human review needed: the sealed form is a new use of two named ciphers, so it joins the review of B6.9, owed before real mail
 - Sources, accepted: SCR-004 parts a and b, SCR-005, 007, 036, 049, 051, 057, 058, 059, 061, 069, 071, 074, 075, 082, 084, 089, 097, 098; `spec/SPEC.md`
@@ -83,13 +83,13 @@ INV-2: "The edge holds no user private key. Its own keys (TLS, DKIM, edge-seal, 
 |---|---|---|
 | The weekly private key is made, kept, used and destroyed in `edge-keyd`; no frame gives it out | The letter of INV-2 | No |
 | `edge-out`, which faces the network, gets **the 32-byte key of one message**, for one attempt | The letter of B5.4: `edge-out` asks `edge-keyd` "to decapsulate" and "decrypts in RAM on each attempt". A decapsulation gives a secret of one message | No, for the act |
-| That key is no "user private key" and none of the edge's "own keys" | **A reading, the CTO's to make and to record. It is not the CEO's words.** The key belongs to nobody's key pair, a client made it for one message, and it opens nothing else | **Asked all the same** ("For the CEO", 1): INV-2 is absolute and names no exception |
+| That key is no "user private key" and none of the edge's "own keys" | **A reading, the CTO's to make and to record. It is not the CEO's words.** The key belongs to nobody's key pair, a client made it for one message, and it opens nothing else | **Delegated by the CEO to Astra, who ruled yes as CTO** ([question 1](#for-the-ceo), 2027-01-01) |
 | Words added below INV-2 | nothing | They would. **So this request adds none** |
 
 - The key is in **locked** memory only (decision 10), in a `Zeroizing`, and is wiped with the attempt. Whoever controls `edge-out` reads the message with or without it.
 - *The difference from SCR-107:* there a program that faces the network makes a key of its own outside `edge-keyd`. Here a client made the key, and `edge-keyd` opened it.
 
-**The question goes to the CEO with the recommendation yes. Until he answers, cards are built on this reading only if the CTO rules it a working reading, with test keys, and no real mail goes out.**
+**When proposed on 2026-12-30, this reading awaited the CEO and needed a CTO working ruling for any earlier work with test keys.** The [2027-01-01 decision](#for-the-ceo) covers one message key in memory, wiped after each attempt, with the long-lived key kept in the key service. SCR-108 still awaits acceptance.
 
 | Option | Judged |
 |---|---|
@@ -223,7 +223,7 @@ It changes the source that SCR-098 names, not its client.
 **One EVP frame, vault to edge: `0x8c` `DeviceList { signed }`,** 247 to 7,846 bytes in a byte string (SCR-069). `len` is 7,849 at most. No text gives the number a meaning. One test of `inkfold-evp` uses it as an unknown number (`tests/incoming.rs:103`), and `plan/status/T15h.md:31` offers it to tests for that; the card gives them another one.
 
 - *When:* directly before each `KeyBundle`, at the two occasions of SCR-004 part b, K2, and at no other: inside or beside a live session of that member, through `MessageStore::account(auth)`, and only that member's own list.
-- **INV-11: open.** Part b (accepted) reads the invariant this way for the KeyBundle alone, and the CEO has been told of that and has not agreed yet. The list is other data of the account: device ids, keys, kinds and dates. So it is **a second question to the CEO**, with the recommendation yes. Until he answers, it may be built with test keys only if the CTO rules a working reading.
+- **INV-11.** The 2026-12-30 proposal asked the CEO separately about the device list because the accepted part b reading covered the KeyBundle alone. On 2027-01-01 the CEO approved sending the member’s signed device list from vault to edge only while that member is signed in. The list contains device numbers, kinds, public keys and dates, with no names ([question 2](#for-the-ceo)). The separate KeyBundle question remains open.
 - *On the vault's side the two frames are one unit:* one place in part b's waiting place, both read together, one question to `still_allowed` before the first byte, and no frame between them on the link. If the question is answered with no, neither goes. At most 250 × 7,846 = 1,961,500 bytes more wait there.
 - **A `DeviceList` names no account, and nothing is taken from it before it is checked.** `edge-spool` keeps it in **one place for each link, at most 7,846 bytes. It belongs to the very next frame.** Any frame but a `KeyBundle` drops it, and so do another `DeviceList` and the end of the link. A `KeyBundle` takes it along into part b's waiting place for that account (again at most 1,961,500 bytes in all). A bundle that is not kept there takes its list with it; the same bytes again bring the newer list.
 - **The account comes from the KeyBundle, after its signature held** under the pin that part b, K3, chose. The list is then that account's list if all of this holds: its own signature under the same pin, this `install_id`, and SHA-256 of its signed part = the bundle's `device_list_hash`. (Q10)
@@ -380,11 +380,11 @@ The length of *P* that fills each bucket: 2,827; 15,115; 64,267; 260,827; 1,047,
 | | |
 |---|---|
 | INV-1 | The parcel stays ciphertext, and `edge-out` locks its memory (decision 10, a condition) |
-| INV-2 | No word changes. Decision 3 has what follows the letter and what is a reading; **the reading is a question to the CEO** |
+| INV-2 | Decision 3 records the scoped [2027-01-01 ruling](#for-the-ceo). The invariant keeps its wording |
 | INV-5 | Each reader takes a budget, and no length reserves memory before it is checked. A list that waits: 7,846 bytes for a link, 1,961,500 for all accounts |
 | INV-7 | No address, id of a message or key in a log |
 | INV-10 | The vault still sends only what a client sealed. The device's signature lets the edge see that |
-| INV-11 | Decision 8, **a question to the CEO** |
+| INV-11 | Decision 8 records the scoped [2027-01-01 answer](#for-the-ceo) on the signed device list |
 
 The others are not touched (*judgment*).
 
@@ -423,7 +423,7 @@ The others are not touched (*judgment*).
 | T24e4 | `edge-spool`: the list that waits, step 9, the folder `devices`; the record to the vault | T24e3, the card of part b that stores bundles |
 | T24e5 | `vault-core`: sends the list before the KeyBundle | T24e3, the card of part b that sends it |
 | T24e6 | `edge-out`: split `Question::read`, the client's source of pieces | nothing |
-| T24e7 | `edge-out`: the reader, the checks, the port, the first pass, locked memory. Lines in `xtask/layers.txt` for `inkfold-pgp`, `inkfold-signed`, `inkfold-keybundle`, `inkfold-config` | T24c, T24e1 to T24e6, T13c2; the CEO's answers or the CTO's working readings; the ruling on Q6 |
+| T24e7 | `edge-out`: the reader, the checks, the port, the first pass, locked memory. Lines in `xtask/layers.txt` for `inkfold-pgp`, `inkfold-signed`, `inkfold-keybundle`, `inkfold-config` | T24c, T24e1 to T24e6, T13c2; the scoped decisions of 2027-01-01 under [For the CEO](#for-the-ceo), and the ruling on CTO question Q6 |
 
 The second pass is T24f2's. The port's real answer comes with SCR-003 part b. T28 and T45 gain the folder.
 
@@ -448,7 +448,7 @@ The second pass is T24f2's. The port's real answer comes with SCR-003 part b. T2
 
 ## For the CTO
 
-All are open. The last column is the recommendation, and not a ruling.
+The table preserves the 2026-12-30 CTO questions and recommendations. Owner decisions on the readings in Q1 were recorded on [2027-01-01](#for-the-ceo).
 
 | # | Question | Recommended |
 |---|---|---|
@@ -484,7 +484,7 @@ All are open. The last column is the recommendation, and not a ruling.
 
 ## For the CEO
 
-**Two questions. Both are open; nothing here says that he agreed.**
+**2027-01-01 owner decision note.** The CEO delegated question 1 to Astra, who ruled yes as CTO. The CEO answered yes to question 2 within its stated scope. The [decision log](../docs/company/decisions.md) records the scope of both decisions. SCR-108 remains proposed and its delta check is still due.
 
 1. INV-2:
 
@@ -524,4 +524,4 @@ All are open. The last column is the recommendation, and not a ruling.
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| | SCR-108 accepted, for building with disposable test keys only. **The readings of INV-2 and INV-11 are open with the CEO; no invariant gains words.** `edge-out` locks its memory. A submission is a small head, sealed to the weekly key and opened by `edge-keyd`, and a body in chunks that `edge-out` reads in parts. The device signs what it asks for. The signed device list goes to the edge before each KeyBundle. | CTO, under the CEO's delegation | 50 MB must open within B1.3, and without the checks any member can send as another (AF-05). | HPKE over the whole message; the list inside each submission. | |
+| | SCR-108 accepted, for building with disposable test keys only. **The scoped decisions on INV-2 and INV-11 were recorded on 2027-01-01.** The invariants retain their wording. `edge-out` locks its memory. A submission is a small head, sealed to the weekly key and opened by `edge-keyd`, and a body in chunks that `edge-out` reads in parts. The device signs what it asks for. The signed device list goes to the edge before each KeyBundle while the member is signed in. | CTO, under the CEO's delegation | 50 MB must open within B1.3, and without the checks any member can send as another (AF-05). | HPKE over the whole message; the list inside each submission. | |

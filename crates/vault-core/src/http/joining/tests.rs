@@ -178,6 +178,19 @@ fn login_body() -> Vec<u8> {
 
 /// A `DPoP` value for `POST` on `path`, signed by `signer` under the key of `named`.
 fn proof_of(named: u8, signer: u8, path: &str, body: &[u8], nonce: &str, time: u64) -> String {
+    proof_for(named, signer, "POST", path, body, nonce, time)
+}
+
+/// Signs a fixture request for the given method and path.
+pub(crate) fn proof_for(
+    named: u8,
+    signer: u8,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    nonce: &str,
+    time: u64,
+) -> String {
     static JTI: AtomicUsize = AtomicUsize::new(0);
     let x = base64url(&public(named));
     let header = format!(
@@ -189,7 +202,7 @@ fn proof_of(named: u8, signer: u8, path: &str, body: &[u8], nonce: &str, time: u
         format!(r#""nonce":"{nonce}","#)
     };
     let claims = format!(
-        r#"{{"jti":"j{}","htm":"POST","htu":"{BASE}{path}","iat":{time},{nonce}"bh":"{}"}}"#,
+        r#"{{"jti":"j{}","htm":"{method}","htu":"{BASE}{path}","iat":{time},{nonce}"bh":"{}"}}"#,
         JTI.fetch_add(1, SeqCst),
         base64url(&sha256(body)),
     );

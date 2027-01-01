@@ -61,7 +61,7 @@ pub fn and_a_second(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Said {
+pub(super) enum Said {
     Welcome,
     Ack(u32),
     Nack(u32, u16),
@@ -73,7 +73,7 @@ enum Said {
 }
 
 /// One connection of a test edge.
-struct Edge {
+pub(super) struct Edge {
     stream: StreamOwned<ClientConnection, TcpStream>,
     unread: Vec<u8>,
 }
@@ -94,7 +94,7 @@ impl Edge {
         (edge.hear(ANSWER) == Said::Welcome).then_some(edge)
     }
 
-    fn up(port: u16) -> Self {
+    pub(super) fn up(port: u16) -> Self {
         Self::open(port, EDGE, &unhex(&certificate())).expect("no link")
     }
 
@@ -171,7 +171,7 @@ impl Edge {
         }
     }
 
-    fn deliver(&mut self, record: &Record) -> Said {
+    pub(super) fn deliver(&mut self, record: &Record) -> Said {
         self.send(record, true);
         self.hear(ANSWER)
     }
@@ -179,14 +179,14 @@ impl Edge {
 
 /// One record of mail. Its number makes its delivery id and its body.
 #[derive(Clone, Copy)]
-struct Record {
+pub(super) struct Record {
     number: u32,
     account: u8,
     length: usize,
 }
 
 impl Record {
-    fn new(number: u32, account: u8) -> Self {
+    pub(super) fn new(number: u32, account: u8) -> Self {
         // More than one piece.
         Self {
             number,
@@ -205,7 +205,7 @@ impl Record {
         [&[1][..], &[self.account; 16], &[0], &hour, &[2], &self.id()].concat()
     }
 
-    fn body(&self) -> Vec<u8> {
+    pub(super) fn body(&self) -> Vec<u8> {
         let first = self.number.to_le_bytes();
         (0..self.length)
             .map(|at| first[at % 4] ^ (at % 251).to_le_bytes()[0])
@@ -213,7 +213,7 @@ impl Record {
     }
 }
 
-fn store(home: &Home) -> (Arc<AccountStore>, PathBuf) {
+pub(super) fn store(home: &Home) -> (Arc<AccountStore>, PathBuf) {
     let data = fs::canonicalize(home.path("data")).unwrap();
     let databases = PoolDatabases::open(8192, &data, since_the_start).unwrap();
     (AccountStore::new(&data, databases).unwrap(), data)
@@ -233,7 +233,7 @@ fn mailboxes(home: &Home, account: u8) {
 }
 
 /// The two accounts of `home`, each with its row in `system.db`.
-fn accounts(home: &Home) {
+pub(super) fn accounts(home: &Home) {
     for account in ACCOUNTS {
         mailboxes(home, account);
         let hex = format!("{account:02x}").repeat(16);
@@ -277,7 +277,7 @@ fn holds(home: &Home, account: u8, records: &[Record]) {
 }
 
 /// A port that was free a moment ago: the same vault is started on it again after a kill.
-fn free_port() -> u16 {
+pub(super) fn free_port() -> u16 {
     let bound = TcpListener::bind("127.0.0.1:0").unwrap();
     bound.local_addr().unwrap().port()
 }
@@ -625,7 +625,16 @@ fn the_start_sends_its_directory_once_the_routes_are_confirmed() {
     let mark = home.path("data/routes-unconfirmed");
     fs::write(&mark, "").unwrap();
     let port = free_port();
-    let _vault = vault(&home, port, &[]);
+    let port_text = port.to_string();
+    let mut vault = start(&home, &[(PORT, &port_text)]);
+    let degraded = || {
+        home.health("GET /healthz")
+            .is_some_and(|answer| answer.ends_with(r#"{"state":"degraded"}"#))
+    };
+    until("degraded", || {
+        assert!(vault.child.try_wait().unwrap().is_none(), "{}", vault.log());
+        degraded()
+    });
     let mut edge = Edge::up(port);
     assert_eq!(edge.next(Duration::from_secs(3)), Said::Nothing);
     fs::remove_file(&mark).unwrap();
@@ -633,6 +642,10 @@ fn the_start_sends_its_directory_once_the_routes_are_confirmed() {
         panic!("no Directory");
     };
     taken(signed);
+    assert!(
+        degraded(),
+        "clearing the mark in flight did not restart the clients"
+    );
 }
 
 /// The clock of the start goes on: a day later the same content goes out again, with a higher version, and not before.
@@ -743,15 +756,31 @@ fn a_source_without_random_bytes_stores_nothing() {
     );
 }
 
+/// OP-31, as T20d3 has it: the start goes on, says `degraded`, and tries the bind again until it gets the port.
 #[test]
 fn a_link_that_cannot_listen_is_a_refusal() {
     let home = Home::new();
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = taken.local_addr().unwrap().port().to_string();
-    let mut started = start(&home, &[(PORT, &port)]);
-    assert_eq!(started.end(), Some(1), "{}", started.log());
-    let line = "message=\"refusing to start: the link cannot listen\"";
-    assert!(last_line(&started).ends_with(line), "{}", started.log());
+    let port = taken.local_addr().unwrap().port();
+    let number = port.to_string();
+    let mut started = start(&home, &[(PORT, &number)]);
+    until("the line", || {
+        started
+            .log()
+            .contains("message=\"the link cannot listen: it is tried again\"")
+    });
+    until("degraded", || {
+        let answer = home.health("GET /healthz");
+        answer.is_some_and(|answer| answer.ends_with("{\"state\":\"degraded\"}"))
+    });
+    assert!(
+        started.child.try_wait().unwrap().is_none(),
+        "{}",
+        started.log()
+    );
+    drop(taken);
+    serves(&home, &mut started);
+    assert!(Edge::open(port, EDGE, &unhex(&certificate())).is_some());
 }
 
 /// A refused record has its line, with the code and nothing that names it.

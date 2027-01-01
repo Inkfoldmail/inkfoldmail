@@ -15,11 +15,13 @@ const OPERATOR: u32 = 47_205;
 /// With the folder of the second round: the folder is not entered.
 const CLOSED: &str = "T28E_CLOSED";
 
-fn view_of<'a>(data: &'a Path, health: &'a Path) -> View<'a> {
+fn view_of<'a>(data: &'a Path, health: &'a Path, auth: &'a Path) -> View<'a> {
     View {
         data,
         health,
         link_port: 0,
+        auth,
+        client_port: None,
     }
 }
 
@@ -37,7 +39,7 @@ pub fn try_the_login_folder(root: &Path) {
     // Before the sandbox: the folder entered, and opened.
     let entered = (!closed).then(|| env::set_current_dir(&auth).unwrap());
     let opened = (!closed).then(|| File::open(&auth).unwrap());
-    confine(&view_of(&data, &health));
+    confine(&view_of(&data, &health, &root.join("auth-core")));
     let database = auth.join("auth.db");
     let mut tries: Vec<(&str, io::Result<()>)> = vec![
         ("list", fs::read_dir(&auth).map(drop)),
@@ -82,7 +84,7 @@ pub fn try_the_login_folder(root: &Path) {
 /// The program's side.
 pub fn hard_link(root: &Path) {
     let (data, health) = (root.join("data"), root.join("run"));
-    confine(&view_of(&data, &health));
+    confine(&view_of(&data, &health, &root.join("auth-core")));
     let linked = fs::hard_link(root.join("auth/auth.db"), data.join("moved"));
     println!("\nresult: {}", answer(linked));
 }
@@ -113,7 +115,13 @@ fn vault(second: bool) -> Place {
         chown(&auth, Some(AUTH), Some(AUTH)).unwrap();
     }
     symlink(auth.join("auth.db"), data.join("link")).unwrap();
-    for folder in ["data", "data/accounts", "data/snapshots", "run"] {
+    for folder in [
+        "data",
+        "data/accounts",
+        "data/snapshots",
+        "run",
+        "auth-core",
+    ] {
         chown(root.join(folder), Some(CORE), Some(CORE)).unwrap();
         mode(&root.join(folder), 0o700);
     }

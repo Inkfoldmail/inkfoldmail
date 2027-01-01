@@ -33,6 +33,8 @@ pub fn refusal(root: &Path) {
         data: &data,
         health: &health,
         link_port: 0,
+        auth: &root.join("auth-core"),
+        client_port: None,
     };
     let refused = linux::confine(&view, linux::ACCOUNTS, SeccompAction::KillProcess).unwrap_err();
     println!("\nresult: {}", refused.line());
@@ -91,11 +93,15 @@ fn each_version_of_landlock_has_its_line() {
 /// The level and the message of the line of this version. Below ABI 4 nothing limits a port.
 pub fn line_of(abi: i32) -> (&'static str, &'static str) {
     match abi {
-        1..=3 => ("WARN", "landlock does not enforce: tcp ports"),
-        4..=8 => (
-            "INFO",
-            "landlock lacks rights of a later version, and the filter of system calls covers them",
+        1..=3 => (
+            "WARN",
+            "landlock does not enforce: tcp ports, abstract sockets, unix sockets by path",
         ),
+        4..=5 => (
+            "WARN",
+            "landlock does not enforce: abstract sockets, unix sockets by path",
+        ),
+        6..=8 => ("WARN", "landlock does not enforce: unix sockets by path"),
         _ => ("INFO", "landlock enforces the whole view"),
     }
 }
@@ -139,7 +145,6 @@ fn the_list_has_no_call_twice_and_no_way_out() {
     for never in [
         libc::SYS_bpf,
         libc::SYS_clone3,
-        libc::SYS_connect,
         libc::SYS_execve,
         libc::SYS_execveat,
         libc::SYS_fallocate,
@@ -207,6 +212,7 @@ const THE_LIST: &[libc::c_long] = &[
     #[cfg(target_env = "gnu")]
     libc::SYS_clone3,
     libc::SYS_close,
+    libc::SYS_connect,
     libc::SYS_epoll_create1,
     libc::SYS_epoll_ctl,
     libc::SYS_epoll_pwait,
@@ -313,6 +319,8 @@ fn the_view_is_these_places_with_these_rights() {
         data: Path::new("/d"),
         health: Path::new("/h"),
         link_port: 1,
+        auth: Path::new("/a"),
+        client_port: Some(2),
     };
     let expected = [
         (
@@ -325,6 +333,8 @@ fn the_view_is_these_places_with_these_rights() {
     ];
     assert_eq!(linux::places(&view, linux::ACCOUNTS), expected);
     assert_eq!(linux::PORT, BitFlags::from(AccessNet::BindTcp));
+    // Below `/a`, and no other right there.
+    assert_eq!(linux::AUTH, BitFlags::from(AccessFs::ResolveUnix));
 }
 
 /// Most of these calls cannot be tried without `unsafe`, so the conditions themselves are held here: the place of the
@@ -404,6 +414,8 @@ fn a_second_thread_is_no_start() {
         data: here,
         health: here,
         link_port: 1,
+        auth: here,
+        client_port: None,
     };
     assert_eq!(crate::sandbox::confine(&view), Err(Refused::SecondThread));
     // It has confined nothing.

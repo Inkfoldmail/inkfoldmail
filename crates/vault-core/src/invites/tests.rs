@@ -127,7 +127,9 @@ impl Dir {
         let Call(name, arguments, id) = read(call.as_bytes(), &mut budget).unwrap();
         let actor = AccountId([who.0; 16]);
         let device = DeviceId([who.1; 16]);
-        match invite_set(&db, actor, device, &self.0, now, arguments) {
+        // The trusted request role can be older than the stored role. The transaction still judges the actor.
+        let allowed = inkfold_admin_api::judge(tenancy::Role::Owner, &name, 0).unwrap();
+        match invite_set(allowed, &db, actor, device, &self.0, now, arguments) {
             Ok(answer) => {
                 let mut response = Response::default();
                 response.push(&name, &answer, &id).unwrap();
@@ -499,4 +501,31 @@ fn inv_7_no_line_names_a_login() {
     let taken = create(&[entry(0x41, "m@example.org", "member")]);
     let said = dir.ask(BY_OWNER, NOW, &taken);
     assert_eq!(said, answered(&[], &[no(0x41, BAD_LOGIN)]));
+}
+
+#[test]
+fn a_judgment_for_another_method_stops_before_typed_arguments() {
+    let dir = Dir::new();
+    let Call(_, args, _) = read(
+        br#"["Invite/set",{"accountId":"install","destroy":true},"x"]"#,
+        &mut Budget {
+            bytes: 128,
+            items: 32,
+            depth: 8,
+        },
+    )
+    .unwrap();
+    let allowed = inkfold_admin_api::judge(tenancy::Role::Owner, "Account/get", 0).unwrap();
+    assert!(matches!(
+        invite_set(
+            allowed,
+            &dir.open(),
+            AccountId([OWNER; 16]),
+            DeviceId([OWNERS; 16]),
+            &dir.0,
+            NOW,
+            args
+        ),
+        Err(MethodErrorType::ServerFail)
+    ));
 }

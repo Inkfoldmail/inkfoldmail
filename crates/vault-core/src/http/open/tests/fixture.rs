@@ -113,6 +113,8 @@ pub struct State {
     /// The answer to a login start or finish comes after so long.
     pub slow_login: Duration,
     pub asked: Vec<&'static str>,
+    /// The KE3 of the last finish that was asked.
+    pub ke3: Option<[[u8; 32]; 2]>,
     pairs: u8,
 }
 
@@ -184,6 +186,9 @@ fn says(state: &Mutex<State>, clock: &AtomicU64, question: &Q) -> Says {
         _ => ("another", refused(AuthRefusal::Failed)),
     };
     state.asked.push(kind);
+    if let Q::LoginFinish(finish) = question {
+        state.ke3 = Some(*finish.ke3);
+    }
     let slow = match kind {
         "FindDevice" => state.slow_device,
         "LoginStart" | "LoginFinish" => state.slow_login,
@@ -398,6 +403,7 @@ impl Vault {
             slow_device: Duration::ZERO,
             slow_login: Duration::ZERO,
             asked: Vec::new(),
+            ke3: None,
             pairs: 0,
         }));
         let (script, ticking) = (Arc::clone(&state), Arc::clone(&clock));

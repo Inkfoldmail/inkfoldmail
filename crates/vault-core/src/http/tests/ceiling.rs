@@ -1010,3 +1010,28 @@ fn a_call_without_a_token_takes_twice_its_body() {
         }
     });
 }
+
+/// A head of a call without a token whose body does not come takes no share (CTO, on the review of card T22d4d).
+#[test]
+fn a_head_without_a_body_takes_no_share() {
+    on_loopback(async {
+        let vault = Vault::with(World::default(), limits(ONE_REQUEST, SHORT)).await;
+        let _open = vault.open_bodies("aaaabbbbccccddddeeeeffffgggghh").await;
+        let mut last = vault.connect().await;
+        vault.world.calls();
+        last.send(announced(of("i", api()), LARGEST - 99)).await;
+        let first_step = |call: &Call| matches!(call, Call::FirstStep(..));
+        vault.world.until(1, first_step).await;
+        sleep(Duration::from_millis(200)).await;
+        let call = Request::new("POST", "/auth/login/start")
+            .without("Authorization")
+            .with("Content-Type", "application/json");
+        // 198 bytes are free. A head that announces 99 bytes and sends none would hold them all.
+        let mut idle = vault.connect().await;
+        idle.send(announced(call.clone(), 99)).await;
+        sleep(Duration::from_millis(200)).await;
+        let whole = [announced(call, 99), vec![b'a'; 99]].concat();
+        let reply = vault.ask_bytes(&whole).await;
+        assert!(reply.body.contains("notJSON"), "{}", reply.body);
+    });
+}

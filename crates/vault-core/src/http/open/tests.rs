@@ -104,6 +104,17 @@ fn a_login_and_a_refresh_from_the_first_nonce_on() {
     });
 }
 
+/// The KE3 that the gate is asked with is the one the client sent.
+#[test]
+fn the_ke3_of_a_finish_reaches_the_gate_as_sent() {
+    run(async {
+        let vault = Vault::new().await;
+        let reply = vault.call(FINISH, &finish_body(PHONE)).await;
+        assert_eq!(reply.status, "200 OK");
+        assert_eq!(vault.state().ke3, Some([[2; 32]; 2]));
+    });
+}
+
 /// Test 15: the clock moves on between the question and the answer, and the number does not.
 #[test]
 fn expires_in_is_900() {
@@ -579,6 +590,8 @@ fn inv_5_a_stranger_has_a_bounded_number_of_places() {
         for path in [START, FINISH, REFRESHED] {
             let reply = vault.send(&request(path, "", &body)).await;
             assert_eq!(reply.said(), "503 serverUnavailable", "{path}");
+            // The body was read, so the connection goes on.
+            assert_eq!(reply.field("connection"), None, "{path}");
         }
         // The fields come before the place.
         let wrong = request(START, "Content-Encoding: gzip\r\n", &body);

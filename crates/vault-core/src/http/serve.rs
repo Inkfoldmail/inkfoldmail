@@ -90,8 +90,9 @@ pub struct Limits {
     /// Open at once.
     pub connections: usize,
     /// Bytes in all connections together, of bodies held in memory, of the values read from them and of unsent
-    /// answers of the API. A body takes twice its length before its first byte. A request of the API takes the rest of
-    /// its values and its answer in one share, before its JSON is read.
+    /// answers of the API. A body takes twice its length before its first byte, except that of a call without a token,
+    /// which takes it once the body is read (so each connection may hold up to 4,096 bytes outside the ceiling). A
+    /// request of the API takes the rest of its values and its answer in one share, before its JSON is read.
     pub ceiling: usize,
 }
 

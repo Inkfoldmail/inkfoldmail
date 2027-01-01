@@ -68,14 +68,21 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
     let share = server.ceiling.take(2 * most).ok_or(Refusal::NotServing)?;
     let request = match call {
         Open::LoginStart => read(&bytes, &mut { BODY }).map(Request::LoginStart),
-        Open::LoginFinish => read(&bytes, &mut { BODY }).map(|mut body: LoginFinish| {
-            let ke3 = Box::new(Zeroizing::new(body.ke3.0));
-            body.ke3.0.zeroize();
-            Request::LoginFinish(Finish {
-                device: body.device_id,
-                ke3,
+        Open::LoginFinish => {
+            let mut body = read::<LoginFinish>(&bytes, &mut { BODY });
+            // Filled and wiped where they stand: no copy of KE3 is made on the way to the heap.
+            let mut ke3 = Box::new(Zeroizing::new([0; 64]));
+            if let Ok(body) = &mut body {
+                ke3.copy_from_slice(&body.ke3.0);
+                body.ke3.0.zeroize();
+            }
+            body.map(|body| {
+                Request::LoginFinish(Finish {
+                    device: body.device_id,
+                    ke3,
+                })
             })
-        }),
+        }
         Open::Refresh => read(&bytes, &mut { BODY }).map(Request::Refresh),
     };
     drop(bytes);

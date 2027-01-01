@@ -355,7 +355,8 @@ against the running vault daemons in both Linux musl jobs.
 | [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | staged locally in train 27 at `d569031b` for native private test installs ([status](../plan/status/T37e4.md)); other administration methods await their joins |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g1](../plan/tasks/T37.md#t37g1-durable-recovery-completion-in-systemdb) | durable recovery completion in the existing system transaction | none | none | released for the SCR-192 flag, version 6 migration and own-account completion predicate only |
-| [T37g](../plan/tasks/T37.md#t37g-the-recovery-calls) | the recovery calls | none | none | waits for T37g1 and remaining SCR-192 review. T37e2 and T22b6 are recorded as merged. No real account before T37g merges |
+| [T37g2](../plan/tasks/T37.md#t37g2-committed-revocation-positions) | confirm revoked candidate positions in the recovery transaction | `639-t37g2` | none | released for the tenancy portion of SCR-192 OP-4 only |
+| [T37g](../plan/tasks/T37.md#t37g-the-recovery-calls) | the recovery calls | none | none | waits for T37g1, T37g2 and remaining SCR-192 review. T37e2 and T22b6 are recorded as merged. No real account before T37g merges |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |
 | [T39b](../plan/tasks/T39.md) | `edge-gate` starts | `310-t39b` | 223 | merged (223) ([status](../plan/status/T39b.md)) |

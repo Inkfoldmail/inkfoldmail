@@ -15,7 +15,16 @@ use inkfold_wire::{Bytes, FixedBytes};
 
 use super::*;
 use crate::databases::PoolDatabases;
+#[cfg(feature = "test-install")]
 use crate::standing::SystemStanding;
+
+// The private listener's standing reader still has to be exercised in default
+// dispatch tests, where the listener and its module are absent.
+#[cfg(not(feature = "test-install"))]
+#[path = "../standing.rs"]
+mod standing;
+#[cfg(not(feature = "test-install"))]
+use standing::SystemStanding;
 
 const ANNA: AccountId = AccountId([1; 16]);
 const BEN: AccountId = AccountId([2; 16]);

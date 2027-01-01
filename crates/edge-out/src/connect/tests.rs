@@ -54,7 +54,9 @@ async fn a_connect_ends_at_30_s_and_not_before() {
     advance(Duration::from_millis(29_999)).await;
     tokio::task::yield_now().await;
     assert!(!connect.is_finished());
-    assert_eq!(connect.await.unwrap(), Err(NoConnection::TimedOut));
+    // The second bound is the test's own: without one of ours it would not end.
+    let ended = timeout(Duration::from_secs(60), connect).await.unwrap();
+    assert_eq!(ended.unwrap(), Err(NoConnection::TimedOut));
     assert_eq!(began.elapsed(), Duration::from_secs(30));
 }
 

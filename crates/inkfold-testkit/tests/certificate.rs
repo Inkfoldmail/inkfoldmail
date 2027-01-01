@@ -73,7 +73,10 @@ fn a_signed_certificate_has_its_names_its_constraints_and_a_signature_of_its_iss
     assert_eq!(&made[..3], b"\x30\x81\xc3");
     let (signed, signature) = made[3..].split_at(LEAF.len());
     assert_eq!(signed, LEAF);
-    assert_eq!(&signature[..10], b"\x30\x05\x06\x03\x2b\x65\x70\x03\x41\x00");
+    assert_eq!(
+        &signature[..10],
+        b"\x30\x05\x06\x03\x2b\x65\x70\x03\x41\x00"
+    );
     let signature = Signature::from_slice(&signature[10..]).unwrap();
     let issuer = VerifyingKey::from_bytes(&PUBLIC).unwrap();
     issuer.verify_strict(signed, &signature).unwrap();

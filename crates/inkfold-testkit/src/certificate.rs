@@ -16,10 +16,7 @@ pub fn certificate(spki: &[u8], validity: [&str; 2]) -> Vec<u8> {
     let to_sign = to_be_signed(&name, validity, &name, spki, &[]);
     // A bit string starts with the number of its unused bits.
     let filler = der(0x03, &[0; 65]);
-    der(
-        0x30,
-        &[&to_sign, ED25519, &filler].concat(),
-    )
+    der(0x30, &[&to_sign, ED25519, &filler].concat())
 }
 
 /// What [`signed_certificate`] writes. Plain bytes in, so that a test needs no signing crate of its own.
@@ -52,7 +49,11 @@ pub fn signed_certificate(parts: &Signed<'_>) -> Vec<u8> {
     // An extension of `id-ce` (2.5.29): its number, whether it is critical, and its value in an octet string.
     let extension = |number: u8, critical: bool, value: &[u8]| {
         let critical: &[u8] = if critical { &[0x01, 1, 0xff] } else { &[] };
-        let parts = [&[0x06, 3, 0x55, 0x1d, number][..], critical, &der(0x04, value)];
+        let parts = [
+            &[0x06, 3, 0x55, 0x1d, number][..],
+            critical,
+            &der(0x04, value),
+        ];
         der(0x30, &parts.concat())
     };
     let constraints: &[u8] = if parts.ca { &[0x01, 1, 0xff] } else { &[] };

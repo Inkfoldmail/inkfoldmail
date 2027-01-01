@@ -8,7 +8,8 @@ use std::process::Command;
 use crate::cargo::{self, Package};
 use crate::gates::STAR_CRATES;
 use crate::git;
-use crate::rust::{group, tokens};
+use crate::layers::{Source, product_sources};
+use crate::rust::{group, product, tokens};
 
 /// Copied from the table in spec B4, with the rows that SCR-089 and SCR-067 add: crate, marked ★, workstream.
 const LIBRARIES: [(&str, bool, &str); 28] = [
@@ -251,6 +252,91 @@ fn inv_9_only_the_two_ends_of_the_link_turn_the_pins_on() {
     // Off unless somebody asks for it.
     let evp = packages.iter().find(|p| p.name == "inkfold-evp").unwrap();
     assert!(evp.features.contains_key("tls") && !evp.features.contains_key("default"));
+}
+
+/// The product code that builds a configuration of `rustls` with the versions that the library has by itself.
+fn takes_the_default_versions(sources: &[Source]) -> Vec<&str> {
+    let takes = |source: &&Source| {
+        let tokens = product(&tokens(&source.text));
+        tokens.contains(&"with_safe_default_protocol_versions")
+            || tokens.windows(4).any(|words| {
+                matches!(
+                    words,
+                    ["ClientConfig" | "ServerConfig", ":", ":", "builder"]
+                )
+            })
+    };
+    let found = sources.iter().filter(takes);
+    found.map(|source| source.path.as_str()).collect()
+}
+
+/// SCR-109, section 3: outgoing mail turns `tls12` of `rustls` on, and cargo then builds it into every program. What
+/// holds the link and the listeners at TLS 1.3 is the list of versions that each configuration names.
+#[test]
+fn inv_9_every_configuration_of_rustls_names_its_versions() {
+    let source = |text: &str| Source {
+        package: "made-up".into(),
+        path: "crates/made-up/src/lib.rs".into(),
+        text: text.into(),
+    };
+    for bad in [
+        "fn a() { ClientConfig::builder_with_provider(p).with_safe_default_protocol_versions(); }",
+        "fn a() { rustls::ClientConfig::builder().with_root_certificates(r); }",
+        "fn a() { ServerConfig :: builder () ; }",
+    ] {
+        let found = [source(bad)];
+        assert_eq!(
+            takes_the_default_versions(&found),
+            ["crates/made-up/src/lib.rs"],
+            "{bad}"
+        );
+    }
+    let fine = [source(
+        "// ClientConfig::builder()
+        fn a() { ClientConfig::builder_with_provider(p).with_protocol_versions(&[&TLS13]); }
+        #[cfg(test)] mod tests { fn b() { ClientConfig::builder(); } }",
+    )];
+    assert_eq!(takes_the_default_versions(&fine), [""; 0]);
+
+    let (product, doubts) = product_sources(root(), &packages()).unwrap();
+    assert_eq!(doubts, [""; 0]);
+    assert_eq!(takes_the_default_versions(&product), [""; 0]);
+    // A client of a test takes them, and its file is no product code.
+    let helper = "crates/vault-core/src/http/tls/tests.rs";
+    let text = fs::read_to_string(root().join(helper)).unwrap();
+    assert!(text.contains(".with_safe_default_protocol_versions()"));
+    assert!(product.iter().all(|source| source.path != helper));
+}
+
+/// The features that cargo resolves for `rustls` in a build of the whole workspace, over these kinds of edges.
+fn features_of_rustls(edges: &str) -> Vec<String> {
+    let output = Command::new("cargo")
+        .args(["tree", "--locked", "--workspace", "--all-features"])
+        .args(["--edges", edges, "--invert", "rustls", "--depth", "0"])
+        .args(["--format", "{f}"])
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "cargo tree");
+    let features = String::from_utf8(output.stdout).unwrap();
+    features.trim().split(',').map(str::to_owned).collect()
+}
+
+/// SCR-109, test 7. With `logging` the library writes log lines of its own (INV-7).
+#[test]
+fn rustls_has_tls12_and_not_logging() {
+    // What ships, and what the tests are built with.
+    for edges in ["normal", "normal,build,dev"] {
+        let features = features_of_rustls(edges);
+        assert!(
+            features.iter().any(|f| f == "tls12"),
+            "{edges}: {features:?}"
+        );
+        assert!(
+            features.iter().all(|f| f != "logging"),
+            "{edges}: {features:?}"
+        );
+    }
 }
 
 /// The packages but `vault-core` that turn on the feature `rand` of `rustix`.

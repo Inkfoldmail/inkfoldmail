@@ -14,6 +14,7 @@ use tokio::time::{Duration, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use super::*;
+use crate::connect::NoConnection::{Failed, NotPublic, TimedOut};
 
 const HOST: &str = "mx.example.org";
 /// The seeds of the keys.
@@ -529,6 +530,8 @@ fn inv_7_no_debug_text_shows_a_name_an_address_or_a_certificate() {
     assert_eq!(format!("{roots:?}"), "Roots(1)");
     assert_eq!(format!("{:?}", Client::new(&roots).unwrap()), "Client(..)");
     assert_eq!(format!("{Library:?}"), "Library");
+    let none = format!("{:?}", [NotPublic, Failed, TimedOut]);
+    assert_eq!(none, "[NotPublic, Failed, TimedOut]");
     for (refused, text) in [
         (RootsRefused::Missing, "Missing"),
         (RootsRefused::Unreadable, "Unreadable"),

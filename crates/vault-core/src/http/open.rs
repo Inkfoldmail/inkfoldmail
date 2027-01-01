@@ -1,6 +1,7 @@
 //! Login start, login finish and refresh: the calls without a token (card T22d4d). The order is that of SCR-060,
-//! decision 5, "The order for the three calls without a token", behind rows 1 to 4: the fields, a place and a share,
-//! the body, the JSON, and then one call of the gate, which has row 7 and all that is behind it.
+//! decision 5, "The order for the three calls without a token", behind rows 1 to 4: the fields, the body, a place and
+//! a share, the JSON, and then one call of the gate, which has row 7 and all that is behind it. The body comes before
+//! the place (CTO, on the review of card T22d4d): a connection that sends none holds no place.
 
 use std::sync::Arc;
 
@@ -53,11 +54,7 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
         MOST,
         wrong,
     )?;
-    // Nobody can be charged before a proof, so a stranger is bounded by the install's places (D4-8).
-    let place = Arc::clone(&server.strangers).try_acquire_owned();
-    let place = place.map_err(|_| Refusal::NotServing)?;
     let most = declared.unwrap_or(MOST);
-    let share = server.ceiling.take(2 * most).ok_or(Refusal::NotServing)?;
     let body = match gather(body, most, server.limits.piece, server.limits.body).await {
         Ok(body) => body,
         Err(Failure::TooLong) => return Err(wrong.into()),
@@ -65,6 +62,10 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
     };
     way.closes = false;
     let bytes = Zeroizing::new(body.bytes);
+    // Nobody can be charged before a proof, so a stranger is bounded by the install's places (D4-8).
+    let place = Arc::clone(&server.strangers).try_acquire_owned();
+    let place = place.map_err(|_| Refusal::NotServing)?;
+    let share = server.ceiling.take(2 * most).ok_or(Refusal::NotServing)?;
     let request = match call {
         Open::LoginStart => read(&bytes, &mut { BODY }).map(Request::LoginStart),
         Open::LoginFinish => read(&bytes, &mut { BODY }).map(Request::LoginFinish),

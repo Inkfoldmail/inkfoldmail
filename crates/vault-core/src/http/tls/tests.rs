@@ -12,9 +12,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use inkfold_authsvc::gate::Purpose;
+use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_config::{Access, Link};
 use inkfold_jmap::BaseAddress;
+use inkfold_wire::{LoginFinish, LoginStart, RefreshRequest};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::crypto::aws_lc_rs::sign::any_eddsa_type;
@@ -36,7 +37,8 @@ use super::{Refused, Tls, config, mode_allows};
 use crate::http::answer::{Answer, Refusal};
 use crate::http::path::Route;
 use crate::http::serve::{
-    Caller, Checks, Ended, FirstStep, Limits, Listener, Looked, Settings, Told, Work, listen,
+    Caller, Checks, Ended, FirstStep, Limits, Listener, Looked, Settings, Strangers, Told, Work,
+    listen,
 };
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 use crate::unlock::{Locked, client_certificate, unlock, unlock_both};
@@ -227,6 +229,18 @@ fn the_certificate_of_these_tests_is_that_of_a_test_install() {
 // ---- The server: the accept loop of T20c1 over `Tls`, with nothing behind it that a `404` does not reach.
 
 struct Nothing;
+
+impl Strangers for Nothing {
+    fn login_start(&self, _: LoginStart, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+    fn login_finish(&self, _: LoginFinish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+    fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
 
 impl Checks for Nothing {
     type Token = ();

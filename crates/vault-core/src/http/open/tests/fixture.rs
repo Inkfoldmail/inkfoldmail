@@ -110,6 +110,8 @@ pub struct State {
     pub slow: u64,
     /// The answer about a device comes after so long.
     pub slow_device: Duration,
+    /// The answer to a login start or finish comes after so long.
+    pub slow_login: Duration,
     pub asked: Vec<&'static str>,
     pairs: u8,
 }
@@ -182,10 +184,13 @@ fn says(state: &Mutex<State>, clock: &AtomicU64, question: &Q) -> Says {
         _ => ("another", refused(AuthRefusal::Failed)),
     };
     state.asked.push(kind);
+    let slow = match kind {
+        "FindDevice" => state.slow_device,
+        "LoginStart" | "LoginFinish" => state.slow_login,
+        _ => Duration::ZERO,
+    };
     match says {
-        Says::Bytes(answer) if kind == "FindDevice" && !state.slow_device.is_zero() => {
-            Says::Parts(vec![(state.slow_device, answer)])
-        }
+        Says::Bytes(answer) if !slow.is_zero() => Says::Parts(vec![(slow, answer)]),
         other => other,
     }
 }
@@ -317,7 +322,7 @@ impl Client {
         Some(String::from_utf8(head).unwrap())
     }
 
-    /// The server waits for the body: its place and its share are taken.
+    /// The server waits for the body.
     pub async fn expect_continue(&mut self) {
         let head = self.head().await.unwrap();
         assert_eq!(head, "HTTP/1.1 100 Continue\r\n\r\n");
@@ -391,6 +396,7 @@ impl Vault {
             finishes: true,
             slow: 0,
             slow_device: Duration::ZERO,
+            slow_login: Duration::ZERO,
             asked: Vec::new(),
             pairs: 0,
         }));

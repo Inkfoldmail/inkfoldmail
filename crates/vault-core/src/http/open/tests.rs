@@ -566,14 +566,15 @@ fn inv_5_a_stranger_has_a_bounded_number_of_places() {
         };
         let vault = Vault::with(limits).await;
         let body = start_body(PHONE);
-        let whole = request(START, "Expect: 100-continue\r\n", &body);
-        let head = &whole[..whole.len() - body.len()];
+        vault.state().slow_device = Duration::from_millis(1_500);
         let mut waiting = Vec::new();
         for _ in 0..2 {
             let mut client = vault.connect().await;
-            client.send(head).await;
-            client.expect_continue().await;
+            client.send(&vault.signed(SEED, START, &body, None)).await;
             waiting.push(client);
+        }
+        while vault.state().asked.len() < 2 {
+            sleep(Duration::from_millis(5)).await;
         }
         for path in [START, FINISH, REFRESHED] {
             let reply = vault.send(&request(path, "", &body)).await;
@@ -591,13 +592,110 @@ fn inv_5_a_stranger_has_a_bounded_number_of_places() {
         );
         // A place that is given back is taken again.
         let mut client = waiting.pop().unwrap();
-        client.send(body.as_bytes()).await;
         assert_eq!(
             client.reply().await.unwrap().said(),
-            "401 invalid_dpop_proof"
+            "401 use_dpop_nonce nonce"
         );
         let reply = vault.send(&request(START, "", &body)).await;
         assert_eq!(reply.said(), "401 invalid_dpop_proof");
+    });
+}
+
+/// A connection that sends a head and no body holds none of the places.
+#[test]
+fn inv_5_heads_without_a_body_do_not_stop_a_login() {
+    run(async {
+        let vault = Vault::new().await;
+        let body = start_body(PHONE);
+        let whole = request(START, "Expect: 100-continue\r\n", &body);
+        let head = &whole[..whole.len() - body.len()];
+        let mut waiting = Vec::new();
+        for _ in 0..Limits::START.strangers {
+            let mut client = vault.connect().await;
+            client.send(head).await;
+            client.expect_continue().await;
+            waiting.push(client);
+        }
+        let reply = vault.call(START, &body).await;
+        assert_eq!(reply.status, "200 OK");
+    });
+}
+
+/// A place is held until the gate has answered (deliverable 6).
+#[test]
+fn inv_5_a_place_is_held_until_the_gate_has_answered() {
+    run(async {
+        let limits = Limits {
+            strangers: 1,
+            ..Limits::START
+        };
+        let vault = Vault::with(limits).await;
+        let body = start_body(PHONE);
+        vault.state().slow_device = Duration::from_millis(1_500);
+        vault.asked();
+        let mut first = vault.connect().await;
+        first.send(&vault.signed(SEED, START, &body, None)).await;
+        while !vault.state().asked.contains(&"FindDevice") {
+            sleep(Duration::from_millis(5)).await;
+        }
+        let reply = vault.send(&request(START, "", &body)).await;
+        assert_eq!(reply.said(), "503 serverUnavailable");
+        let reply = first.reply().await.unwrap();
+        assert_eq!(reply.said(), "401 use_dpop_nonce nonce");
+    });
+}
+
+/// A login start and a login finish have the deadline of a check.
+#[test]
+fn inv_5_a_login_that_hangs_ends_at_the_deadline() {
+    run(async {
+        let limits = Limits {
+            check: Duration::from_millis(500),
+            ..Limits::START
+        };
+        let vault = Vault::with(limits).await;
+        let nonce = vault.nonce().await;
+        vault.state().slow_login = Duration::from_secs(3);
+        for (path, body) in [(START, start_body(PHONE)), (FINISH, finish_body(PHONE))] {
+            let reply = vault
+                .send(&vault.signed(SEED, path, &body, Some(&nonce)))
+                .await;
+            assert_eq!(reply.said(), "500 serverFail", "{path}");
+        }
+    });
+}
+
+#[test]
+fn two_authorization_fields_are_refused() {
+    run(async {
+        let vault = Vault::new().await;
+        let fields = "Authorization: DPoP x\r\nAuthorization: DPoP x\r\n";
+        for path in [START, FINISH, REFRESHED] {
+            let reply = vault.send(&request(path, fields, "{}")).await;
+            assert_eq!(reply.said(), "400 notRequest", "{path}");
+            assert_eq!(reply.field("connection"), Some("close"), "{path}");
+        }
+    });
+}
+
+/// The audit entry of a revocation has the time of the vault's clock.
+#[test]
+fn a_revocation_for_a_reuse_has_its_time_in_the_audit() {
+    run(async {
+        let vault = Vault::new().await;
+        vault.state().token = Token::Reused;
+        let reply = vault.call(REFRESHED, &refresh_body(REFRESH)).await;
+        assert_eq!(reply.said(), "403 deviceRevoked nonce");
+        let connection = inkfold_tenancy::open_database(&vault.data.join("system.db")).unwrap();
+        // The entry: one byte of its form, and then the time.
+        let at: Vec<u8> = connection
+            .query_row(
+                "SELECT substr(entry,2,8) FROM audit WHERE action='reuseRevoked'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(at, vault.now().to_be_bytes());
     });
 }
 

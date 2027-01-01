@@ -980,3 +980,33 @@ fn each_answer_of_a_connection_has_a_deadline_of_its_own() {
         }
     });
 }
+
+/// A call without a token takes twice its body from the ceiling, like every other body (card T22d4d, deliverables 2
+/// and 6).
+#[test]
+fn a_call_without_a_token_takes_twice_its_body() {
+    on_loopback(async {
+        let vault = Vault::with(World::default(), limits(ONE_REQUEST, SHORT)).await;
+        // 30 times twice the largest body, and one body that leaves twice 99 bytes.
+        let _open = vault.open_bodies("aaaabbbbccccddddeeeeffffgggghh").await;
+        let mut last = vault.connect().await;
+        vault.world.calls();
+        last.send(announced(of("i", api()), LARGEST - 99)).await;
+        let first_step = |call: &Call| matches!(call, Call::FirstStep(..));
+        vault.world.until(1, first_step).await;
+        sleep(Duration::from_millis(200)).await;
+        for path in ["/auth/login/start", "/auth/login/finish", "/auth/refresh"] {
+            let call = Request::new("POST", path)
+                .without("Authorization")
+                .with("Content-Type", "application/json");
+            // 198 bytes are free, and a body of 100 needs 200.
+            let whole = [announced(call.clone(), 100), vec![b'a'; 100]].concat();
+            let reply = vault.ask_bytes(&whole).await;
+            assert_eq!(reply.status, "HTTP/1.1 503 Service Unavailable", "{path}");
+            // A body of 99 gets its share: it is read, and it is no JSON.
+            let whole = [announced(call, 99), vec![b'a'; 99]].concat();
+            let reply = vault.ask_bytes(&whole).await;
+            assert!(reply.body.contains("notJSON"), "{path}: {}", reply.body);
+        }
+    });
+}

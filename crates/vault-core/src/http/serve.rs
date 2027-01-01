@@ -39,7 +39,7 @@ use crate::places::Places;
 use crate::ports::{AccountId, Store};
 use crate::upload::PER_ACCOUNT;
 
-pub const DPOP: HeaderName = HeaderName::from_static("dpop");
+pub(super) const DPOP: HeaderName = HeaderName::from_static("dpop");
 
 /// The wait after an `accept` that failed, unless the error is about one connection only, as in `edge-smtpd`.
 const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
@@ -358,16 +358,16 @@ impl From<Refusal> for Stop {
 /// What the fields of an answer say about the way to it.
 pub struct Way {
     /// There once the first step has passed.
-    pub nonce: Option<Nonce>,
+    pub(super) nonce: Option<Nonce>,
     /// Nobody will read the rest of the request.
     pub closes: bool,
 }
 
 pub struct Server<C, W, S> {
     /// The text of the address, for the URL that a proof is compared with.
-    pub base: String,
+    pub(super) base: String,
     pub limits: Limits,
-    pub checks: C,
+    pub(super) checks: C,
     work: W,
     pub store: S,
     /// The requests of the API that run now.
@@ -382,7 +382,7 @@ pub struct Server<C, W, S> {
     downloading: Arc<Semaphore>,
     pub(super) ceiling: Arc<Ceiling>,
     /// The calls without a token of the install.
-    pub strangers: Arc<Semaphore>,
+    pub(super) strangers: Arc<Semaphore>,
 }
 
 /// Accepts connections and serves each in a task of its own. If this is dropped, the open ones go on.
@@ -723,7 +723,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
     }
 
     /// The answer of a check. One that does not come in time is a fault of ours (SCR-064, decision 4).
-    pub async fn in_time<T>(&self, check: impl Future<Output = T>) -> Result<T, Refusal> {
+    pub(super) async fn in_time<T>(&self, check: impl Future<Output = T>) -> Result<T, Refusal> {
         let answer = timeout(self.limits.check, check).await;
         answer.map_err(|_| Refusal::Fault)
     }
@@ -745,7 +745,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
 }
 
 /// The declared length of a body, 0 for a request without one, and `None` for a chunked one.
-pub fn length(body: &Incoming) -> Option<usize> {
+pub(super) fn length(body: &Incoming) -> Option<usize> {
     let bytes = body.size_hint().exact()?;
     Some(usize::try_from(bytes).unwrap_or(usize::MAX))
 }
@@ -795,7 +795,7 @@ fn after_the_proof(
 }
 
 /// Row 11 where a body belongs, and the declared length of row 12.
-pub fn fields_of_a_body(
+pub(super) fn fields_of_a_body(
     headers: &HeaderMap,
     kind: &str,
     wrong_kind: Refusal,
@@ -821,7 +821,7 @@ pub fn fields_of_a_body(
 }
 
 /// The value of a field that is there exactly once.
-pub fn only(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
+pub(super) fn only(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?;
     values.next().is_none().then_some(value)

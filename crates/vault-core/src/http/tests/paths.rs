@@ -107,6 +107,9 @@ fn any_other_target_is_unknown() {
         "//jmap",
         // A target that is more than a path. `uri().path()` is `/jmap` for the first two.
         "http://other/jmap",
+        "http://other/auth/login/start",
+        "http://other/auth/login/finish",
+        "http://other/auth/refresh",
         "https://vault.example.org/jmap",
         "*",
     ];

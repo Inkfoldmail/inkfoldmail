@@ -127,15 +127,20 @@ impl Client {
             TlsRequirement::Unauthenticated | TlsRequirement::Opportunistic => &self.unchecked,
             TlsRequirement::Dane | TlsRequirement::DaneAndPkix => return None,
         };
-        let host = host.strip_suffix('.').unwrap_or(host);
-        // A name and never an address (SCR-109, section 5, (b)).
-        let name = DnsName::try_from(host.to_owned()).ok()?;
+        let name = server_name(host)?;
         let connector = TlsConnector::from(Arc::clone(config));
         connector
             .connect(ServerName::DnsName(name), stream)
             .await
             .ok()
     }
+}
+
+/// `host` as the name of a server, one final dot dropped. A name and never an address (SCR-109, section 5, (b)).
+/// The fetch asks this before it looks a name up.
+pub(crate) fn server_name(host: &str) -> Option<DnsName<'static>> {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    DnsName::try_from(host.to_owned()).ok()
 }
 
 /// All that the two configurations share.

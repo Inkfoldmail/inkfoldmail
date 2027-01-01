@@ -36,6 +36,7 @@ mod tests {
     const SMTPD: u32 = 47_101;
     const KEYD: u32 = 47_104;
     const SPOOLER: u32 = 47_105;
+    const OUT: u32 = 47_102;
 
     const ETC: &str = "/etc/inkfoldmail";
     const VAR: &str = "/var/lib/inkfoldmail";
@@ -45,6 +46,7 @@ mod tests {
     const KEYS: &str = "/var/lib/inkfoldmail/keys";
     const SOCKETS: &str = "/run/inkfoldmail/spool-smtpd";
     const KEYD_DIR: &str = "/run/inkfoldmail/keyd-spool";
+    const OUT_SOCKETS: &str = "/run/inkfoldmail/spool-out";
     /// The vault of `DisposableKeys::configuration`.
     const VAULT_PORT: u16 = 7443;
 
@@ -120,6 +122,7 @@ mod tests {
             }
             folder(RUN, 0, 0, 0o755);
             folder(SOCKETS, SPOOLER, SMTPD, 0o710);
+            folder(OUT_SOCKETS, SPOOLER, OUT, 0o710);
             folder(KEYD_DIR, KEYD, KEYD, 0o755);
             let id = install_id();
             put(
@@ -461,6 +464,8 @@ mod tests {
         let socket = fs::metadata(format!("{SOCKETS}/socket")).unwrap();
         // Its group is the daemon's, as `socket::bind` leaves it; who may reach it is the directory's matter.
         assert_eq!((socket.uid(), socket.mode() & 0o777), (SPOOLER, 0o666));
+        let out = fs::metadata(format!("{OUT_SOCKETS}/socket")).unwrap();
+        assert_eq!((out.uid(), out.mode() & 0o7777), (SPOOLER, 0o666));
         // Through the sandbox: TCP to the vault, and the signature from `edge-keyd`. The edge's first certificate is
         // the one that the vault pins.
         assert_eq!(delivered.recv_timeout(GUARD), Ok(DELIVERY), "{}", said());

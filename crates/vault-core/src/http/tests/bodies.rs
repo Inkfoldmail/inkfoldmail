@@ -2,13 +2,20 @@
 
 use std::sync::{Condvar, Mutex};
 
+use hyper::body::Incoming;
+use hyper::server::conn::http1::Builder;
+use hyper::service::service_fn;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
 use super::fakes::{Call, Hangs, ME, NONCE, World};
 use super::transfers::{DOWNLOAD, blob, stored};
 use super::*;
 use crate::fakes::FakeStore;
-use crate::http::answer::Refusal;
+use crate::http::answer::{Content, Refusal};
+use crate::http::body::{FILLED, Failure, Gathered, WIPED, gather};
+use crate::http::io::Io;
 use crate::http::serve::Ended;
 
 /// Short enough to wait for. Nothing is asserted to be faster than the clock, only slower.
@@ -656,5 +663,130 @@ fn a_check_or_an_upload_that_hangs_gives_the_connections_place_back() {
             }
             gate.open();
         }
+    });
+}
+
+/// Drive the real HTTP body separately from the connection so that the test can observe the read error or abort it.
+async fn start_gathering(
+    piece: Duration,
+    whole: Duration,
+) -> (Client, JoinHandle<Result<Gathered, Failure>>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let peer = TcpStream::connect(listener.local_addr().unwrap());
+    let mut client = Client(peer.await.unwrap());
+    let (stream, _) = listener.accept().await.unwrap();
+    let (send, mut receive) = mpsc::channel(1);
+    let service = service_fn(move |request: hyper::Request<Incoming>| {
+        assert!(send.try_send(request.into_body()).is_ok());
+        std::future::pending::<Result<hyper::Response<Content>, std::convert::Infallible>>()
+    });
+    let connection = Builder::new()
+        .header_read_timeout(None)
+        .serve_connection(Io::new(stream, piece, whole), service);
+    drop(tokio::spawn(connection));
+    client.send(chunked(api())).await;
+    let body = receive.recv().await.unwrap();
+    (client, tokio::spawn(gather(body, 4_096, piece, whole)))
+}
+
+/// An address to compare on the success path, never dereferenced. Run on the connection's current-thread runtime.
+async fn filled(len: usize) -> *const u8 {
+    timeout(Duration::from_secs(3), async {
+        loop {
+            let (address, size) = FILLED.get();
+            if size == len {
+                return address;
+            }
+            sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("gather did not read the expected bytes")
+}
+
+#[test]
+fn gather_wipes_every_piece_before_refusing_one_byte_over_the_limit() {
+    on_loopback(async {
+        let vault = Vault::start(World::default()).await;
+        let mut client = vault.connect().await;
+        client.send(chunked(password())).await;
+        client.send(chunk(2_048)).await;
+        filled(2_048).await;
+        client.send(chunk(2_048)).await;
+        filled(4_096).await;
+        client.send("1\r\na\r\n0\r\n\r\n").await;
+        assert_eq!(
+            client.reply().await,
+            not_request().with("connection", "close")
+        );
+        client.expect_end().await;
+        assert_eq!(WIPED.take(), [vec![0; 4_096]]);
+    });
+}
+
+#[test]
+fn gather_wipes_when_either_read_deadline_ends() {
+    on_loopback(async {
+        let short = Duration::from_secs(2);
+        let long = Duration::from_secs(30);
+        for (piece, whole) in [(short, long), (long, short)] {
+            let (mut client, reading) = start_gathering(piece, whole).await;
+            client.send(chunk(5)).await;
+            filled(5).await;
+            tokio::time::pause();
+            tokio::time::advance(short / 2).await;
+            assert!(!reading.is_finished());
+            let result = timeout(short + Duration::from_secs(1), reading).await;
+            tokio::time::resume();
+            assert!(matches!(result, Ok(Ok(Err(Failure::Gone)))));
+            assert_eq!(WIPED.take(), [vec![0; 5]]);
+            FILLED.set((std::ptr::null(), 0));
+        }
+    });
+}
+
+#[test]
+fn gather_wipes_when_the_connection_ends_mid_body() {
+    on_loopback(async {
+        let long = Duration::from_secs(30);
+        let (mut client, reading) = start_gathering(long, long).await;
+        client.send(chunk(5)).await;
+        filled(5).await;
+        client.0.shutdown().await.unwrap();
+        let result = timeout(Duration::from_secs(3), reading).await;
+        assert!(matches!(result, Ok(Ok(Err(Failure::Gone)))));
+        assert_eq!(WIPED.take(), [vec![0; 5]]);
+    });
+}
+
+#[test]
+fn gather_wipes_when_its_task_is_cancelled() {
+    on_loopback(async {
+        let long = Duration::from_secs(30);
+        let (mut client, reading) = start_gathering(long, long).await;
+        client.send(chunk(5)).await;
+        filled(5).await;
+        reading.abort();
+        assert!(matches!(reading.await, Err(error) if error.is_cancelled()));
+        assert_eq!(WIPED.take(), [vec![0; 5]]);
+    });
+}
+
+#[test]
+fn gather_moves_its_complete_body_and_keeps_its_hash() {
+    on_loopback(async {
+        let long = Duration::from_secs(30);
+        let (mut client, reading) = start_gathering(long, long).await;
+        client.send("5\r\nhello\r\n6\r\n world\r\n").await;
+        let allocation = filled(11).await;
+        client.send("0\r\n\r\n").await;
+        let result = reading.await.unwrap().ok().unwrap();
+        assert_eq!(result.bytes, b"hello world");
+        assert_eq!(result.bytes.as_ptr(), allocation);
+        assert_eq!(
+            hex(result.sha256),
+            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+        );
+        assert_eq!(WIPED.take(), [Vec::<u8>::new()]);
     });
 }

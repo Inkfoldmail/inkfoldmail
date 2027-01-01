@@ -205,4 +205,4 @@ impl AsyncWrite for Lazy {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

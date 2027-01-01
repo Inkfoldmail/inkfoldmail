@@ -134,7 +134,7 @@ card's own branch and arrives here when that card merges.
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory | `410-t15j` | 286 | merged (286) |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | `476-t15k` | 344 | merged (344, in train 14); released by the CTO on 2026-12-31; T15j (merged, 286) and T15g3b (merged, 284, in train 5) are done; merges before T17d2; T15g4 (merged, 329, in train 11) only for a real start; test installs only ([status](../plan/status/T15k.md)) |
-| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | not released: waits for a full card; T15g3a (merged, 231), T15g3b (merged, 284) and T25e (merged, 324, in train 8) are done |
+| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | `568-t15i` | 417 | review fixes built, [held for checks and review](../plan/status/T15i.md); in train 25, checks pending |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
@@ -170,6 +170,7 @@ card's own branch and arrives here when that card merges.
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | merged (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
+| [T18b2d](../plan/tasks/T18.md) | `a_method_that_is_not_built_is_unknown` fails with a sentence when every method has a handler | `584-t18b2d` | 425 | open ([status](../plan/status/T18b2d.md)); SCR-177 accepted; in train 25, checks pending |
 | [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | `532-t18a4` | 391 | merged (391, in train 21) ([status](../plan/status/T18a4.md)); it is merged before T20d3, as SCR-143 asks |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
 | [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | merged (383, in train 20) ([status](../plan/status/T19a2.md)); the change to SCR-060 that its merge waited for is accepted (SCR-143), and T18a4 is merged (391, in train 21), before T20d3; the measuring program is in draft 379, not merged |
@@ -182,10 +183,11 @@ card's own branch and arrives here when that card merges.
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | merged (110) |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
 | [T20c5](../plan/tasks/T20.md) | TLS in front of the API | `480-t20c5` | 348 | merged (348, in train 16); not wired: the program starts no listener and takes one item until the joining card does ([status](../plan/status/T20c5.md)). SCR-112 is accepted (2026-12-30). Released by the CTO on 2026-12-31; T27c4 is merged (342, in train 12) |
+| [T20c6](../plan/tasks/T20.md#t20c6-a-body-that-is-dropped-is-wiped-2026-12-31) | wipe partial HTTP request bodies when gathering ends | `586-t20c6` | 427 | open ([status](../plan/status/T20c6.md)); in train 25, checks pending |
 | [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | `392-t20d1a` | 278 | merged (278); the operator's group is 47205 (T20, OP-33) |
 | [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | `461-t20d1b` | 330 | merged (330, in train 10); released by the CTO on 2026-12-30 ([status](../plan/status/T20d1b.md)) |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | `474-t20d2` | 343 | merged (343, in train 15); T20d1b is merged (330, in train 10); T32b2 (merged, 273) and T32f (merged, 297) are done; SCR-110 is accepted (T20, OP-34) |
-| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | none | none | written out against the code on 2026-12-31; released by the CTO on 2027-01-01 after his read, being built (branch `562-t20d3`); T28e3 is built in this card's pull request; it calls `with_push` only after the store call of SCR-159, point 2, has merged (SCR-159, point 3); T18a4 (391, in train 21), T20d1b (330, in train 10), T20d2 (343, in train 15), T32b2 (273), T20d3a (336, in train 11), T22d4a to T22d4d (300, 318, 367 in train 19, 386 in train 21), T18b2c (293), T20c5 (348), T27c4 (342, in train 12) and T30g (364, in train 18) are merged; SCR-110 and SCR-112 are accepted |
+| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | `562-t20d3` | 413 | open (join under review) ([status](../plan/status/T20d3.md)); it calls `with_push` only after the store call of SCR-159, point 2, has merged (SCR-159, point 3); in train 25, checks pending |
 | [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | `470-t20d3a` | 336 | merged (336, in train 11); released by the CTO on 2026-12-31 ([status](../plan/status/T20d3a.md)) |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
@@ -224,7 +226,7 @@ card's own branch and arrives here when that card merges.
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
 | [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | merged (416, in train 23) |
-| [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | none | being built; waits for T24c1 and T15i |
+| [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | in review, waiting for T15i. T24c1 is merged ([status](../plan/status/T24c2.md)); in train 25, checks pending |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal, the text of RFC 3464 and 6522, T12c4d and T13c2 (T13c3 is merged (314, in train 6)); not on the first-delivery path |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
@@ -249,6 +251,7 @@ card's own branch and arrives here when that card merges.
 | [T26c2a](../plan/tasks/T26.md) | push: the handles past ingest to a sink | `509-t26c2a` | 375 | merged (375, in train 19) |
 | [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` | `552-t26c2b` | 401 | merged (401, in train 22) ([status](../plan/status/T26c2b.md)); SCR-159 is accepted (2027-01-01); not reachable before T20d3 and the store call of SCR-159, point 2 |
 | [T26c2c](../plan/tasks/T26.md) | push: the sink, the loop and the registration (outline) | none | none | waits for T26b, T26c2a, T20d2 (merged, 343, in train 15); O-31 for a real install; T27c for the relay's address |
+| [T26c2d](../plan/tasks/T26.md#t26c2d-the-create-and-the-destroy-of-a-push-subscription-in-one-transaction-store) | push: create and destroy in one store transaction | `581-t26c2d` | 422 | open ([status](../plan/status/T26c2d.md)); SCR-159 and SCR-179 accepted and T26c2b merged; in train 25, checks pending |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
@@ -264,7 +267,7 @@ card's own branch and arrives here when that card merges.
 | [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | `492-t28d` | 368 | merged (368, in train 21) ([status](../plan/status/T28d.md)). Its view is `/auth` (SCR-104). |
 | [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | `504-t28e1` | 370 | merged (370, in train 20) ([status](../plan/status/T28e1.md)); built with T28e2 |
 | [T28e2](../plan/tasks/T28.md) | the same for the link and the migration (outline) | `504-t28e1` | 370 | merged (370, in train 20) ([status](../plan/status/T28e1.md)), built with T28e1 |
-| [T28e3](../plan/tasks/T28.md) | the sandbox of `vault-core`: the clients | none | none | written, not released; goes with T20d3; waits for the CTO's read, T28e1 and T28e2's files, which come with T20d2 (merged, 343, in train 15) |
+| [T28e3](../plan/tasks/T28.md) | the sandbox of `vault-core`: the clients | `562-t20d3` | 413 | open (join under review) ([status](../plan/status/T28e3.md)); in train 25, checks pending |
 | [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | `431-t28f` | 305 | merged (305); [status](../plan/status/T28f.md) |
 | [T30a](../plan/tasks/T30.md) | make a backup set, and check one | none | none | card written, not released; waits for the CTO's release, T45f (SCR-104) and the amendment of SCR-033's list of commands without `load()`, owed by the CTO; also for the text change to SCR-078 and SCR-086 that SCR-104, change 7, promises (owed by the CTO) |
 | [T30b](../plan/tasks/T30.md) | restore and rollback | none | none | card written, not released; waits for the CTO's release, T30a, T45f and the same amendment; also for the text change to SCR-078 and SCR-086 that SCR-104, change 7, promises (owed by the CTO) |
@@ -330,6 +333,7 @@ card's own branch and arrives here when that card merges.
 | [T44d1](../plan/tasks/T44.md) | `doctor` on the vault's files | `156-t44d1-doctor-vault` | 132 | merged (132); the lines on space and backups are a follow-up part |
 | [T44d1a](../plan/tasks/T44.md) | `doctor --vault` in place of `--data`, the ids, and the checks of the three folders (SCR-104) | `494-t44d1a` | 365 | merged (365, in train 17) |
 | [T44d1c](../plan/tasks/T44.md) | `doctor`: the free space and the backup sets | `507-t44d1c` | 381 | merged (381, in train 19) |
+| [T44d1d](../plan/tasks/T44.md) | `doctor` reports whether the vault's ancestors meet `init vault`'s rules | `587-t44d1d` | 424 | open ([status](../plan/status/T44d1d.md)); SCR-178 accepted; in train 25, checks pending |
 | [T44d2](../plan/tasks/T44.md) | clock and WireGuard (outline) | none | none | waits for the CEO (G5): real output of the two tools from a host |
 | [T44d3](../plan/tasks/T44.md) | the EVP round trip and port 25 out (outline) | none | none | waits for T20d2 (merged, 343, in train 15) (T15g3b is merged (284, in train 5)), and for the CEO (G5): a real host |
 | [T44d4a](../plan/tasks/T44.md) | `doctor`: the four command lines, the sets and `WARN` | none | none | written, not released; waits for the CTO's release, T44d1a, T44d1c and SCR-086's status edit (it comes with this text); T44c1 is merged (309, in train 6) |
@@ -431,7 +435,7 @@ here, so the heading stands for every split.
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4d. The card on `main` still
   has T22b and T22d as one row each. T22c was closed after T22c1: nothing was left for it.
-- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b and T26c2c by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
+- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b, T26c2c and T26c2d by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) is
   split into T27c1 to T27c3 by its card. T27d (the audit record) is named in T27b's card and has no card yet. T27e (a log on

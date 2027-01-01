@@ -30,7 +30,7 @@ pub use database::{
 };
 pub use doors::{
     AccountHandle, AuthContext, CreateAccount, InsertDelivery, MessageStore, OutboundQueue,
-    SetQuotaLimit, SweepAccount,
+    PushChanged, SetQuotaLimit, SweepAccount,
 };
 pub use error::StoreError;
 pub use names::{AccountUuid, BlobId, database_path};

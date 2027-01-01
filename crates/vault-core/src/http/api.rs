@@ -43,7 +43,7 @@ pub trait Methods: Send + Sync + 'static {
 }
 
 /// The [`Work`] of the vault. Logout and the password never come here: they are calls of
-/// [`Checks`](super::serve::Checks). The route of card T20c4 is a fault until then, and nothing may listen before.
+/// [`Checks`](super::serve::Checks). There is no WebSocket until card T20c4: its path is not known (OP-45).
 // No `Debug`: the address must not reach a log (INV-7).
 pub struct Api<L, M> {
     base: BaseAddress,
@@ -109,12 +109,12 @@ impl<L: Logins, M: Methods> Work for Api<L, M> {
         let done = match (route, request) {
             (Route::Api, Some(request)) => self.call(caller, request),
             (Route::Session, _) => self.session(&caller).map(|session| session.bytes),
+            (Route::WebSocket, _) => Err(Refusal::UnknownPath),
             // An upload and a download never come here.
             (
                 Route::Api
                 | Route::Upload { .. }
                 | Route::Download { .. }
-                | Route::WebSocket
                 | Route::Logout
                 | Route::PasswordStart
                 | Route::PasswordFinish,

@@ -32,10 +32,12 @@ pub const ACCOUNTS: BitFlags<AccessFs> = make_bitflags!(AccessFs::{MakeDir | Rem
 const SNAPSHOTS: BitFlags<AccessFs> = make_bitflags!(AccessFs::{MakeDir | RemoveDir});
 /// The lock on the directory, a dead socket that goes, and the new one.
 const HEALTH: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ReadDir | RemoveFile | MakeSock});
-/// The right on the one port of the view, the link's.
+/// The socket of `vault-auth` may be connected to, from ABI 9 on; below it nothing in the process limits that.
+pub const AUTH: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ResolveUnix});
+/// The right on each port of the view: the link's, and the clients'.
 pub const PORT: BitFlags<AccessNet> = make_bitflags!(AccessNet::{BindTcp});
 
-/// The places of the view with the rights below each. No other place has a rule.
+/// The places of the view with the rights below each. The one other rule is [`AUTH`] below `view.auth`.
 pub fn places(view: &View<'_>, accounts: BitFlags<AccessFs>) -> [(PathBuf, BitFlags<AccessFs>); 4] {
     [
         (view.data.to_owned(), DATA),
@@ -83,6 +85,7 @@ fn restrict(view: &View<'_>, accounts_rights: BitFlags<AccessFs>) -> Result<Abi,
             folder.map(|folder| PathBeneath::new(folder, rights))
         });
     let (data, accounts, snapshots, health) = (data?, accounts?, snapshots?, health?);
+    let auth = PathFd::new(view.auth).map_err(|_| Refused::PathMissing)?;
 
     let hard = CompatLevel::HardRequirement;
     let status = ruleset.create().and_then(|rules| {
@@ -92,8 +95,14 @@ fn restrict(view: &View<'_>, accounts_rights: BitFlags<AccessFs>) -> Result<Abi,
             .add_rule(accounts.set_compatibility(hard))?
             .add_rule(snapshots.set_compatibility(hard))?
             .add_rule(health.set_compatibility(hard))?
-            // Left out by a kernel that has no ports.
+            // Both left out by a kernel that has no such right.
+            .set_compatibility(CompatLevel::BestEffort)
+            .add_rule(PathBeneath::new(auth, AUTH))?
             .add_rule(NetPort::new(view.link_port, PORT))?;
+        let rules = match view.client_port {
+            Some(port) => rules.add_rule(NetPort::new(port, PORT))?,
+            None => rules,
+        };
         // A second wall for a second thread, where the kernel has it (ABI 8).
         rules
             .set_compatibility(CompatLevel::BestEffort)
@@ -162,7 +171,7 @@ pub const UNKNOWN: &[c_long] = &[
 /// `target_env = "gnu"` marks what glibc asks for in the development builds. The program that ships is musl.
 #[rustfmt::skip]
 pub const CALLS: &[(c_long, &[Way])] = &[
-    // The health socket and the link: a new connection.
+    // The health socket, the link and the clients: a new connection.
     (libc::SYS_accept4, ANY),
     // The databases: whether a file is there.
     #[cfg(target_arch = "x86_64")]
@@ -170,7 +179,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The same, which aarch64 has only so.
     #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_faccessat, ANY),
-    // The health socket and the link. Landlock limits the port of the link, from ABI 4 on.
+    // The health socket, the link and the clients. Landlock limits the two ports, from ABI 4 on.
     (libc::SYS_bind, ANY),
     // The allocator.
     (libc::SYS_brk, ANY),
@@ -184,6 +193,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The log, the disk work and the commits of mail: threads, and never a process.
     (libc::SYS_clone, &[&[(0, libc::CLONE_THREAD, libc::CLONE_THREAD)]]),
     (libc::SYS_close, ANY),
+    // The socket of `vault-auth`. The filter cannot read an address, so a TCP `connect` is not ended by it: Landlock
+    // refuses it from ABI 4 on (card T28e3, G-2).
+    (libc::SYS_connect, ANY),
     // tokio's driver.
     (libc::SYS_epoll_create1, ANY),
     (libc::SYS_epoll_ctl, ANY),
@@ -299,7 +311,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_sched_getaffinity, ANY),
     // A channel of `std` that is waited for.
     (libc::SYS_sched_yield, ANY),
-    // Every socket. Never the flag for a fast open, with which a send on a new TCP socket connects it.
+    // Every socket. Never the flag for a fast open, with which a send on a new TCP socket connects it without
+    // `connect`.
     (libc::SYS_sendto, &[&[(3, libc::MSG_FASTOPEN, 0)]]),
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
@@ -310,8 +323,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_shutdown, ANY),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // The health socket (a Unix stream) and the link (TCP over IPv4 and IPv6). No UDP. Nothing is connected to:
-    // `connect` is not on the list, and `sendto` may not open a connection.
+    // The health socket and `vault-auth` (Unix streams), and the link and the clients (TCP over IPv4 and IPv6). No
+    // UDP.
     (libc::SYS_socket, &[
         &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],

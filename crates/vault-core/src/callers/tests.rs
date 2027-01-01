@@ -1,6 +1,6 @@
 //! The tests of card T22d4c, by their numbers there.
 
-mod fixture;
+pub(crate) mod fixture;
 
 use std::process::Command;
 use std::sync::atomic::Ordering;

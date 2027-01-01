@@ -895,7 +895,7 @@ fn a_daemon_that_never_answers_holds_up_the_listener_for_s_and_no_longer() {
         service::run(
             settings,
             &inkfold_obs::Registry::default(),
-            bind,
+            || bind().map(|socket| (socket, None)),
             connector,
             async { drop(told.await) },
         )

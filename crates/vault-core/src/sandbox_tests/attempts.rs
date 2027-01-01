@@ -19,6 +19,7 @@ use crate::health::{self, SOCKET};
 /// The port that the view has, and another one.
 const PORT: &str = "T28E_PORT";
 const OTHER_PORT: &str = "T28E_OTHER_PORT";
+const CLIENTS_PORT: &str = "T28E_CLIENTS_PORT";
 /// Without the move between folders in `data/accounts`.
 const NO_REFER: &str = "T28E_NO_REFER";
 
@@ -103,11 +104,16 @@ fn attempt(what: &str, root: &Path) -> Attempt {
         }),
 
         "bind the port of the link" => did(|| TcpListener::bind(local(PORT))),
+        "bind the port of the clients" => did(|| TcpListener::bind(local(CLIENTS_PORT))),
         "bind another port" => did(|| TcpListener::bind(local(OTHER_PORT))),
         "connect over tcp" => did(|| TcpStream::connect(local(OTHER_PORT))),
         "connect over tcp to the port of the link" => did(|| TcpStream::connect(local(PORT))),
         "connect to a unix socket" => {
             let socket = root.join("run/other");
+            did(move || UnixStream::connect(socket))
+        }
+        "connect to the socket of vault-auth" => {
+            let socket = root.join("auth-core/socket");
             did(move || UnixStream::connect(socket))
         }
         "make a udp socket" => did(|| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))),
@@ -178,11 +184,13 @@ fn earlier<T: 'static>(call: impl FnOnce() -> io::Result<T> + Send + 'static) ->
     })
 }
 
-fn view<'a>(data: &'a Path, health: &'a Path) -> View<'a> {
+fn view<'a>(data: &'a Path, health: &'a Path, auth: &'a Path) -> View<'a> {
     View {
         data,
         health,
         link_port: port(PORT),
+        auth,
+        client_port: Some(port(CLIENTS_PORT)),
     }
 }
 
@@ -202,7 +210,7 @@ pub fn try_it(what: &str, root: &Path) {
     } else {
         linux::ACCOUNTS
     };
-    confine_with(&view(&data, &health), accounts);
+    confine_with(&view(&data, &health, &root.join("auth-core")), accounts);
     say(attempt());
 }
 
@@ -222,7 +230,7 @@ pub fn every_account(root: &Path) {
         fs::create_dir(path.parent().unwrap()).unwrap();
         drop(create_database(&path).unwrap());
     }
-    confine(&view(&data, &health));
+    confine(&view(&data, &health, &root.join("auth-core")));
     let path = {
         let data = data.clone();
         move |a: &AccountUuid| database_path(&data, *a)
@@ -245,7 +253,7 @@ pub fn every_account(root: &Path) {
 pub fn health_socket(root: &Path) {
     let (data, health) = (root.join("data"), root.join("run"));
     drop(UnixListener::bind(health.join(SOCKET)).unwrap());
-    confine(&view(&data, &health));
+    confine(&view(&data, &health, &root.join("auth-core")));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -264,15 +272,19 @@ fn outcome(what: &str, with: &[&str]) -> String {
     // Both are free when the program binds them.
     let listen = || TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let number = |listener: &TcpListener| listener.local_addr().unwrap().port().to_string();
-    let (link, other) = (listen(), listen());
+    let (link, other, clients) = (listen(), listen(), listen());
     let (link_port, other_port) = (number(&link), number(&other));
+    let clients_port = number(&clients);
+    drop(clients);
     let connects = what.starts_with("connect over") || what == "send with a fast open";
     let held = connects.then_some((link, other));
     let _socket = UnixListener::bind(place.root().join("run/other")).unwrap();
+    let _auth = UnixListener::bind(place.root().join("auth-core/socket")).unwrap();
     let output = place
         .program(what)
         .env(PORT, link_port)
         .env(OTHER_PORT, other_port)
+        .env(CLIENTS_PORT, clients_port)
         .envs(with.iter().map(|name| (name, "1")))
         .output()
         .unwrap();
@@ -342,9 +354,6 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
     for what in [
         "make a file with a special bit",
         "make a folder with a special bit",
-        "connect over tcp",
-        "connect over tcp to the port of the link",
-        "connect to a unix socket",
         "make a udp socket",
         "make a unix datagram socket",
         "make a unix datagram socket on an earlier thread",
@@ -357,8 +366,8 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
     }
 }
 
-/// `bind` is on the list, and its address lies in memory: only Landlock limits the port, from ABI 4 on. So it does
-/// `connect`, which the filter ends before (card T28e2).
+/// `bind` and `connect` are on the list, and an address lies in memory: only Landlock limits a TCP port, from ABI 4 on.
+/// The link's and the clients' may be bound, and nothing is connected to over TCP (cards T28e2 and T28e3).
 #[test]
 fn only_the_port_of_the_link_is_bound() {
     let abi = abi();
@@ -366,19 +375,35 @@ fn only_the_port_of_the_link_is_bound() {
     let expected = if abi >= 4 {
         EACCES
     } else {
-        println!("below ABI 4 the rule on the port is not there");
+        println!("below ABI 4 nothing refuses another port or a TCP connect");
         "done"
     };
     assert_eq!(outcome("bind another port", &[]), expected);
     assert_eq!(outcome("bind another port", &[FREE]), "done");
-    if abi >= 4 {
-        for what in [
-            "connect over tcp",
-            "connect over tcp to the port of the link",
-        ] {
-            assert_eq!(outcome(what, &[TRACE]), EACCES, "Landlock alone: {what}");
-        }
+    assert_eq!(outcome("bind the port of the clients", &[]), "done");
+    for what in [
+        "connect over tcp",
+        "connect over tcp to the port of the link",
+    ] {
+        assert_eq!(outcome(what, &[]), expected, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
+}
+
+/// A Unix `connect` by path is limited from ABI 9 on, to the directory of the socket of `vault-auth`.
+#[test]
+fn only_the_socket_of_vault_auth_is_connected_to() {
+    let abi = abi();
+    println!("Landlock ABI {abi}");
+    let expected = if abi >= 9 {
+        EACCES
+    } else {
+        println!("below ABI 9 nothing in the process refuses another Unix socket");
+        "done"
+    };
+    assert_eq!(outcome("connect to the socket of vault-auth", &[]), "done");
+    assert_eq!(outcome("connect to a unix socket", &[]), expected);
+    assert_eq!(outcome("connect to a unix socket", &[FREE]), "done");
 }
 
 /// `sendto` is on the list, and with the flag for a fast open it connects a new TCP socket. Below ABI 4 only the filter
@@ -451,7 +476,13 @@ fn the_health_socket_is_made_where_a_dead_one_lies() {
 /// Every path of the view has to be there.
 #[test]
 fn a_missing_folder_is_no_start() {
-    for missing in ["data", "data/accounts", "data/snapshots", "run"] {
+    for missing in [
+        "data",
+        "data/accounts",
+        "data/snapshots",
+        "run",
+        "auth-core",
+    ] {
         let place = Place::new();
         fs::remove_dir_all(place.root().join(missing)).unwrap();
         let output = place.program("a start that is refused").output().unwrap();

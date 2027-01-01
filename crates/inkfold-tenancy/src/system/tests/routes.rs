@@ -202,6 +202,26 @@ fn another_signer_starts_the_version_again() {
     assert_eq!(stored(), (0, Some(OTHER)));
 }
 
+/// SCR-122: "another" is a comparison of all the bytes.
+#[test]
+fn a_signer_that_differs_in_one_byte_is_another_signer() {
+    let dir = Dir::new();
+    let db = founded(&dir);
+    activate(&db, 1);
+    let routes = Routes::new(&db);
+    let stored = || {
+        let routing = routing(&db);
+        (routing.last_version, routing.signer)
+    };
+    for byte in [31, 0] {
+        let mut near = SIGNER;
+        near[byte] ^= 1;
+        assert_eq!(routes.raise(9, &SIGNER), Ok(true));
+        assert_eq!(routes.raise(8, &near), Ok(true), "byte {byte}");
+        assert_eq!(stored(), (8, Some(near)), "byte {byte}");
+    }
+}
+
 /// From an empty signer, any version is taken, 0 too.
 #[test]
 fn the_first_raise_sets_the_signer() {

@@ -391,7 +391,10 @@ async fn one_hello_with_both_versions_and_the_hybrid_group_first() {
     ]
     .map(u16::from);
     let provider = default_provider();
-    let offered = provider.cipher_suites.iter().map(|suite| suite.suite());
+    let offered = provider
+        .cipher_suites
+        .iter()
+        .map(rustls::SupportedCipherSuite::suite);
     // With TLS 1.2 in the hello, `rustls` adds `TLS_EMPTY_RENEGOTIATION_INFO_SCSV` (RFC 5746).
     let suites: Vec<u16> = offered.map(u16::from).chain([0x00ff]).collect();
     let schemes = provider

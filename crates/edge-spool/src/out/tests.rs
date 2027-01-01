@@ -1117,10 +1117,14 @@ fn connection_events_log_once_per_second_and_count_the_rest() {
                 drop(stream);
                 pipe.until(|state| state.caller.is_none().then_some(()))
                     .await;
-                tokio::task::yield_now().await;
+                // The listener reaps the completed caller before accepting this silent probe.
+                pipe.link(false);
+                closed(&mut UnixStream::connect(&at).await.unwrap()).await;
+                pipe.link(true);
             }
         });
         fs::remove_dir_all(path).unwrap();
+        assert!(inkfold_obs::log_written_within(seconds(10)));
         return;
     }
     let (_, module) = module_path!().split_once("::").unwrap();
@@ -1131,7 +1135,10 @@ fn connection_events_log_once_per_second_and_count_the_rest() {
         .output()
         .unwrap();
     let log = String::from_utf8(output.stderr).unwrap();
-    assert!(output.status.success(), "{log}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{stdout}\n{log}");
+    let passed = format!("test {test} ... ok");
+    assert!(stdout.lines().any(|line| line == passed), "{stdout}");
     // The directory's owner is this user, which need not own the source checkout.
     let (path, uid, _) = directory("log-owner");
     fs::remove_dir_all(path).unwrap();

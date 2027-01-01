@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, UdpSocket};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::Duration;
 use std::{env, fs, thread};
 
 mod sandbox;
@@ -68,6 +69,11 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
     if does == "make a udp socket" {
         UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     }
+    if does == "make a udp socket on a later thread" {
+        thread::spawn(|| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)));
+        // Long after the filter has ended the process. No `join`: a thread that the filter ends alone may not answer it.
+        thread::sleep(Duration::from_secs(5));
+    }
     let _again = (does == "panic in a panic").then_some(PanicsAgain);
     assert!(!does.starts_with("panic"), "the panic that was asked for");
     Ok(())
@@ -106,6 +112,10 @@ fn cases(place: &Path) -> Result<(), Box<dyn Error>> {
     let ended = run("make a udp socket", "0")?;
     assert_eq!(ended.status.signal(), Some(SIGSYS), "{ended:?}");
     println!("a udp socket after confine ends with signal {SIGSYS} ... ok");
+
+    // The whole process ends, and not the one thread that made the call.
+    let later = run("make a udp socket on a later thread", "0")?;
+    assert_eq!(later.status.signal(), Some(SIGSYS), "{later:?}");
 
     // It ends as it would without the sandbox. It says where, and not the message (INV-7).
     let panic = run("panic", "0")?;

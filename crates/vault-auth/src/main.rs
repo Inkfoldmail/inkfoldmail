@@ -64,7 +64,11 @@ const COUNTED: [&str; 5] = [
 fn main() -> ExitCode {
     let abi = match start() {
         Ok(abi) => abi,
-        Err(line) => return refuse(NAME, line),
+        // The lines of the sandbox have the words of `refuse` already.
+        Err(line) => {
+            let line = line.strip_prefix("refusing to start: ").unwrap_or(line);
+            return refuse(NAME, line);
+        }
     };
     if log_to_stderr(NAME).is_err() {
         return refuse(NAME, "the log did not start");
@@ -82,12 +86,16 @@ fn start() -> Result<Abi, &'static str> {
     lock()?;
     // No setting of this process is in the file yet: it has to be good, and of this install.
     installed(Program::VaultAuth, |_| Ok(())).map_err(Error::line)?;
-    let view = View {
+    // Before any thread starts: what is confined is the only thread there is.
+    sandbox::confine(&view()).map_err(sandbox::Refused::line)
+}
+
+/// What the process may reach: its folder and the directory of its socket (SCR-104).
+fn view() -> View<'static> {
+    View {
         folder: Path::new(FOLDER),
         socket: Path::new(SOCKETS),
-    };
-    // Before any thread starts: what is confined is the only thread there is.
-    sandbox::confine(&view).map_err(sandbox::Refused::line)
+    }
 }
 
 /// No core file and no dump (SCR-058, steps 1 and 2): this process holds the login secret.
@@ -251,6 +259,14 @@ mod tests {
             "vault-auth: refusing to start: only Linux can keep this process from leaving a core file or a dump\n"
         };
         assert_eq!(String::from_utf8_lossy(&output.stderr), said);
+    }
+
+    /// Taken apart without `..`, so that a third place of the view has to come here.
+    #[test]
+    fn the_view_is_the_folder_and_the_directory_of_the_socket() {
+        let View { folder, socket } = view();
+        assert_eq!(folder.to_str(), Some("/auth"));
+        assert_eq!(socket.to_str(), Some("/run/inkfoldmail/auth-core"));
     }
 
     #[test]

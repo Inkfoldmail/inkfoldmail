@@ -55,6 +55,10 @@ pub enum Refusal {
     Wait(u64),
     /// A login that did not work, also a finish without a start.
     LoginFailed,
+    /// The invite was used with another body (SCR-070, decision 6).
+    InviteUsed,
+    DeviceExists,
+    EdgeUnreachable,
     Fault,
 }
 
@@ -134,6 +138,18 @@ impl Refusal {
                 StatusCode::FORBIDDEN,
                 r#"{"type":"urn:x-inkfoldmail:error:loginFailed","status":403}"#,
             ),
+            Self::InviteUsed => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:inviteUsed","status":403}"#,
+            ),
+            Self::DeviceExists => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:deviceExists","status":403}"#,
+            ),
+            Self::EdgeUnreachable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                r#"{"type":"urn:x-inkfoldmail:error:edgeUnreachable","status":503}"#,
+            ),
             Self::Fault => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"type":"urn:ietf:params:jmap:error:serverFail","status":500}"#,
@@ -163,6 +179,8 @@ pub enum Answer {
     Secret(Secret),
     /// `200` with a blob.
     Blob(Pieces),
+    /// `200` with bytes of this content type that are the same for everybody.
+    File(&'static str, Bytes),
     /// `204`.
     Nothing,
 }
@@ -175,6 +193,7 @@ impl fmt::Debug for Answer {
             Self::Done(bytes) => write!(f, "Done({} bytes)", bytes.len()),
             Self::Secret(secret) => write!(f, "Secret({} bytes)", secret.0.len()),
             Self::Blob(blob) => write!(f, "Blob({} bytes)", blob.left),
+            Self::File(_, bytes) => write!(f, "File({} bytes)", bytes.len()),
             Self::Nothing => f.write_str("Nothing"),
         }
     }
@@ -264,6 +283,13 @@ pub(super) fn respond(
             fields.insert(CONTENT_DISPOSITION, BLOB);
             return response;
         }
+        Answer::File(kind, bytes) => {
+            let body = Content::Whole(Some(bytes));
+            let mut response = finish(StatusCode::OK, body, nonce);
+            let kind = HeaderValue::from_static(kind);
+            response.headers_mut().insert(CONTENT_TYPE, kind);
+            return response;
+        }
         Answer::Nothing => return finish(StatusCode::NO_CONTENT, Content::Whole(None), nonce),
         Answer::Refused(refusal) => refusal,
     };
@@ -286,6 +312,12 @@ pub(super) fn respond(
         fields.insert(WWW_AUTHENTICATE, HeaderValue::from_static(challenge));
     }
     response
+}
+
+/// An answer as it is written, for the tests outside `http`.
+#[cfg(test)]
+pub(crate) fn written(answer: Answer) -> Response<Content> {
+    respond(answer, None, None, false)
 }
 
 /// The fields that every answer of ours has.

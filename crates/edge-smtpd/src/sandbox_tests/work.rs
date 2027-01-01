@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 use std::marker::PhantomData;
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Child;
@@ -165,7 +165,7 @@ struct Arriving {
 impl Store for ToSpool {
     type Message = Arriving;
 
-    async fn begin(&mut self, envelope: Envelope) -> Arriving {
+    async fn begin(&mut self, envelope: Envelope, _: IpAddr) -> Arriving {
         Arriving {
             store: self.clone(),
             to_postmaster: envelope.recipients == [b"Postmaster"],
@@ -176,14 +176,15 @@ impl Store for ToSpool {
 }
 
 impl Stored for Arriving {
-    async fn piece(&mut self, bytes: &[u8]) {
+    async fn piece(&mut self, bytes: &[u8]) -> Option<Outcome> {
         self.length += u32::try_from(bytes.len()).unwrap();
         if self.store.judges.is_some() {
             self.kept.extend_from_slice(bytes);
         }
+        None
     }
 
-    async fn end(self, authentication: Authentication) -> Outcome {
+    async fn end(self, authentication: Authentication, _: tokio::time::Instant) -> Outcome {
         if let Some(slot) = &self.store.judges {
             let held = Held {
                 message: Zeroizing::new(self.kept),
@@ -208,6 +209,7 @@ impl Stored for Arriving {
         let deadlines = Deadlines {
             answer: MINUTE,
             room: MINUTE,
+            commit_by: None,
         };
         let part = |len: u32| repeat(b'a').take(len.into());
         let record = Opaque {

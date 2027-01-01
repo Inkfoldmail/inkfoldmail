@@ -273,7 +273,9 @@ impl Messages for Sealing {
 }
 
 impl Message for SealingMessage {
-    async fn piece(&mut self, _: &[u8]) {}
+    async fn piece(&mut self, _: &[u8]) -> Option<Outcome> {
+        None
+    }
 
     async fn end(self) -> Outcome {
         let Self(store, envelope, stored) = self;

@@ -1,6 +1,6 @@
 # SCR-176: The merged start test that card T15n changes
 
-- Status: proposed, with the merged test call granted by the CTO on 2027-01-01
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01
 - Date: 2027-01-01
 - Spec sections changed: none
 - Protected parts touched: none

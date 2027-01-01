@@ -1176,27 +1176,24 @@ async fn no_answer_for_60_seconds_is_451() {
         .with(&[ALICE], no_points, async |mut delivery| {
             assert_eq!(delivery.piece(MARKED).await, None);
             let end = delivery.end(checked_as_failed(), Instant::now());
-            let pass = async {
+            let short = async {
                 until(&rig.had, |had| had.commits == 1).await;
                 sleep(Duration::from_millis(50)).await;
                 pause();
-                let from = Instant::now();
                 advance(Duration::from_secs(59)).await;
                 resume();
                 sleep(Duration::from_millis(50)).await;
-                pause();
-                advance(Duration::from_secs(2)).await;
-                resume();
-                from
             };
             tokio::pin!(end);
-            let from = tokio::select! {
+            tokio::select! {
+                biased;
                 outcome = &mut end => panic!("early: {outcome:?}"),
-                from = pass => from,
-            };
-            let outcome = timeout(Duration::from_secs(5), end).await.unwrap();
-            assert!(from.elapsed() >= Duration::from_mins(1));
-            outcome
+                () = short => {}
+            }
+            pause();
+            advance(Duration::from_secs(2)).await;
+            resume();
+            timeout(Duration::from_secs(5), end).await.unwrap()
         })
         .await;
     assert_eq!(got, Outcome::Failed);

@@ -681,6 +681,7 @@ impl Vault {
         Self::with(Options::default()).await
     }
 
+    #[expect(clippy::too_many_lines, reason = "one fixture, set up in order")]
     pub async fn with(options: Options) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);

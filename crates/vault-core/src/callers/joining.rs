@@ -59,7 +59,7 @@ pub(super) fn descriptor(data: &Path) -> Option<Bytes> {
     };
     let found = read();
     if found.is_none() {
-        warn!("the install's descriptor is not served");
+        warn!("no signed descriptor is served");
     }
     found
 }
@@ -227,3 +227,6 @@ fn refusal(refused: Refused) -> Answer {
         Refused::Failed => Refusal::Fault,
     })
 }
+
+#[cfg(test)]
+mod tests;

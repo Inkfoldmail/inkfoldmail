@@ -314,6 +314,12 @@ pub(super) fn respond(
     response
 }
 
+/// An answer as it is written, for the tests outside `http`.
+#[cfg(test)]
+pub(crate) fn written(answer: Answer) -> Response<Content> {
+    respond(answer, None, None, false)
+}
+
 /// The fields that every answer of ours has.
 fn finish(status: StatusCode, body: Content, nonce: Option<Nonce>) -> Response<Content> {
     let mut response = Response::new(body);

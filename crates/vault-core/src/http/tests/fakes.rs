@@ -74,6 +74,10 @@ pub enum Hangs {
 
 type Reading = Box<dyn Fn(&[u8]) + Send + Sync>;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one switch of a fake"
+)]
 pub struct World {
     pub serving: bool,
     pub token_lives: bool,
@@ -101,6 +105,8 @@ pub struct World {
     pub looked_up_again: Mutex<Vec<bool>>,
     pub store: FakeStore,
     pub calls: Mutex<Vec<Call>>,
+    /// Whether the first step of a call of an enrolment passes. Otherwise it is a fault.
+    pub enrolment_passes: bool,
 }
 
 impl Default for World {
@@ -126,6 +132,7 @@ impl Default for World {
                 ..FakeStore::default()
             },
             calls: Mutex::default(),
+            enrolment_passes: false,
         }
     }
 }
@@ -176,7 +183,7 @@ impl Strangers for Arc<World> {
     }
 }
 
-// No test of this file calls an enrolment.
+// For the test of the share in `ceiling.rs`. The order is `http/joining.rs`.
 impl Joins for Arc<World> {
     type Joining = ();
 
@@ -185,7 +192,17 @@ impl Joins for Arc<World> {
         _: EnrolCall,
         _: Head<'_>,
     ) -> impl Future<Output = Result<Begun<()>, Told>> + Send {
-        ready(Err((Answer::Refused(Refusal::Fault), None)))
+        let passed = Begun {
+            step: (),
+            account: AccountId(*b"an invited one.."),
+            nonce: Nonce::new(NONCE),
+        };
+        let refused = (Answer::Refused(Refusal::Fault), None);
+        ready(if self.enrolment_passes {
+            Ok(passed)
+        } else {
+            Err(refused)
+        })
     }
 
     fn after_body(

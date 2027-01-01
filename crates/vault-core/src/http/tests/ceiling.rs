@@ -1038,3 +1038,28 @@ fn a_head_without_a_body_takes_no_share() {
         assert!(reply.body.contains("notJSON"), "{}", reply.body);
     });
 }
+
+/// Card T37e2, test 3: a call of an enrolment is asked for its proof before it takes a share, and with no share its
+/// body is not asked for.
+#[test]
+fn an_enrolment_takes_no_share_before_its_proof() {
+    on_loopback(async {
+        let request = "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
+                       Content-Type: application/json\r\nContent-Length: 2\r\n\
+                       Expect: 100-continue\r\n\r\n";
+        for (passes, status) in [(false, "500"), (true, "503")] {
+            let world = World {
+                enrolment_passes: passes,
+                ..World::default()
+            };
+            let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
+            // Every byte of the ceiling is taken, by bodies that do not come: four for each account.
+            let mut held = Vec::new();
+            for body in 0..ONE_REQUEST / (2 * LARGEST) {
+                held.push(vault.enter(&format!("full{}", body / 4), LARGEST).await);
+            }
+            let reply = vault.ask_bytes(request.as_bytes()).await;
+            assert_eq!(&reply.status[9..12], status, "{passes}");
+        }
+    });
+}

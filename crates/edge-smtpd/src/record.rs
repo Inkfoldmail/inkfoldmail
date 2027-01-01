@@ -70,6 +70,10 @@ pub(crate) struct Sealing<'a> {
 
 /// What one message has when the check is over.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the card's name: the hour of the routing record"
+)]
 pub(crate) struct Received<'a> {
     pub envelope: &'a Envelope,
     pub authentication: &'a Authentication,

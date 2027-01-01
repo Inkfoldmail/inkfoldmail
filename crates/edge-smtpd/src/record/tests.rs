@@ -805,6 +805,7 @@ async fn a_thread_that_is_refused_is_a_failure_and_nothing_goes_out() {
 
 /// P6 in literal numbers, for each result that the checks give.
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table")]
 fn each_result_of_the_checks_has_its_number() {
     use inkfold_authcheck::{
         Arc as A, Dkim, DkimResult as K, Dmarc, DmarcResult as M, Name, Policy as P, Results, Spf,

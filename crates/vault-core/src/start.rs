@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use inkfold_config::Link;
 use inkfold_obs::{error, log_to_stderr, refuse, warn};
 use inkfold_store::{AccountStore, AccountUuid, InsertDelivery, SweepAccount, database_path};
-use inkfold_tenancy::system::{AccountId, SystemDb, SystemError};
+use inkfold_tenancy::system::{AccountId, SystemAfterRestore, SystemDb, SystemError};
 use inkfold_tenancy::{Error, Migration, UpgradeError, remove_old_sets, upgrade_all};
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinSet;
@@ -118,8 +118,15 @@ fn after_the_keys(setup: &Setup, key: Key) -> ExitCode {
     if there(&setup.data.join("restoring")) {
         return Refusal::RestoreUnfinished.end();
     }
-    if there(&setup.data.join("closing")) {
+    // The other marks of a restore: a plain file or nothing. `closing` is closed in `Opening::open`.
+    if !absent_or_plain(&setup.data.join("closing")) {
         return Refusal::RestoreNotClosed.end();
+    }
+    if ["restored", "routes-unconfirmed"]
+        .iter()
+        .any(|mark| !absent_or_plain(&setup.data.join(mark)))
+    {
+        return Refusal::MarkNotPlain.end();
     }
     if reserve::not_plain(&setup.data) {
         return Refusal::ReserveNotPlain.end();
@@ -167,9 +174,10 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
             store,
             sweep,
             insert,
+            ..
         } = opened;
-        // Step 8: only here, after every account is migrated, does the link listen. After a restore the order stays:
-        // migrate, close (card T30g, which goes into `Opening::open` after `system.db`), then listen.
+        // Step 8: only here, after every account is migrated and a restore is closed, does the link listen. The order
+        // of `Opening::open` stays: migrate, close, then listen here.
         let socket = match Socket::bind(&setup.link, key, Lines::new(setup.clock)) {
             Ok(socket) => socket,
             Err(Unbound::Refused) => return Refusal::LinkRefused.log(),
@@ -243,6 +251,12 @@ struct Opened {
     databases: PoolDatabases,
     store: Arc<AccountStore>,
     sweep: SweepAccount,
+    /// The mark `restored` is there. Nothing reads it yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "a later card of T30 reads it"))]
+    restored: bool,
+    /// The mark `routes-unconfirmed` is there. Nothing reads it yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "a later card of T30 reads it"))]
+    routes_unconfirmed: bool,
 }
 
 /// Why a start ends, from step 7 on. Each has its own line, which is a constant.
@@ -256,6 +270,7 @@ enum Refusal {
     SocketDirectoryLock,
     RestoreUnfinished,
     RestoreNotClosed,
+    MarkNotPlain,
     ReserveNotPlain,
     Runtime,
     HealthSocket,
@@ -308,6 +323,7 @@ impl Refusal {
             Self::SocketDirectoryLock => "the socket's directory cannot be locked";
             Self::RestoreUnfinished => "a restore is not finished";
             Self::RestoreNotClosed => "a restore is not closed";
+            Self::MarkNotPlain => "a mark of a restore is not a plain file";
             Self::ReserveNotPlain => "the reserve is not a plain file";
             Self::Runtime => "the system gives no runtime";
             Self::HealthSocket => "the health socket cannot be made";
@@ -368,6 +384,8 @@ impl Opening {
         self.upgrade(&data)?;
         step("system");
         let system = system_database(&data.join("system.db"), self.pause)?;
+        // SCR-078, R1 and R6: after the migration and before anybody is listened to.
+        close_after_restore(&data, &system)?;
         step("damaged");
         let damaged = system.damaged().map_err(|error| system_refusal(&error))?;
         if damaged.ids > 0 || damaged.intents > 0 {
@@ -395,6 +413,8 @@ impl Opening {
             store,
             sweep,
             insert,
+            restored: there(&self.data.join("restored")),
+            routes_unconfirmed: there(&self.data.join("routes-unconfirmed")),
         })
     }
 
@@ -481,6 +501,20 @@ fn seam(databases: PoolDatabases, _: &Path) -> impl inkfold_store::Databases + '
 #[cfg(test)]
 use tests::seam;
 
+/// Closes what a restore has brought back, if `data` has the mark `closing`. The mark goes only after the closing is on
+/// disk, so a stop in between leads to the same closing again, which changes nothing.
+fn close_after_restore(data: &Path, system: &SystemDb) -> Result<(), Refusal> {
+    let refused = |_| Refusal::RestoreNotClosed;
+    let Some(mark) = SystemAfterRestore::found(data).map_err(refused)? else {
+        return Ok(());
+    };
+    system
+        .close_all(&mark)
+        .map_err(|_| Refusal::RestoreNotClosed)?;
+    step("closed");
+    mark.finish().map_err(refused)
+}
+
 /// Opens `system.db`, which must be there, and tries again while it is busy (T32c1's handoff).
 fn system_database(path: &Path, pause: Duration) -> Result<SystemDb, Refusal> {
     let mut tries = 1;
@@ -562,6 +596,14 @@ fn locked(path: &Path) -> Result<File, TryLockError> {
     }
     directory.try_lock()?;
     Ok(directory)
+}
+
+/// Whether the name is free or that of a plain file. No link is followed, and what cannot be looked at is neither.
+fn absent_or_plain(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(found) => found.is_file(),
+        Err(error) => error.kind() == ErrorKind::NotFound,
+    }
 }
 
 /// Whether something has this name. What cannot be looked at counts as there.

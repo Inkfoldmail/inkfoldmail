@@ -9,6 +9,8 @@
 #[cfg(test)]
 mod answers;
 #[cfg(test)]
+mod directory;
+#[cfg(test)]
 mod life;
 #[cfg(test)]
 mod migration;
@@ -38,6 +40,7 @@ use tokio::sync::Notify;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, yield_now};
 use tokio::time::sleep;
+use zeroize::Zeroizing;
 
 const REAL: Times = Times {
     silent: SILENT,
@@ -171,6 +174,8 @@ enum Said {
     Pong,
     /// A `KeyBundle`, by the first of its bytes.
     Own(u8),
+    /// A `Directory`, by the first of its bytes.
+    Directory(u8),
 }
 
 /// The edge's end of a link.
@@ -213,8 +218,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Edge<S> {
                     }
                     VaultToEdge::Pong => Said::Pong,
                     VaultToEdge::KeyBundle(bundle) => Said::Own(bundle.signed[0]),
+                    VaultToEdge::Directory(directory) => Said::Directory(directory.signed[0]),
                     VaultToEdge::Welcome(_)
-                    | VaultToEdge::Directory(_)
                     | VaultToEdge::Submit(_)
                     | VaultToEdge::SubmitPiece(_)
                     | VaultToEdge::SubmitStop
@@ -248,6 +253,8 @@ struct Says {
 #[derive(Default)]
 struct Saying {
     bytes: Option<Vec<u8>>,
+    /// The bytes are a `Directory`, not a `KeyBundle`.
+    directory: bool,
     /// The answer is no, and then there is nothing.
     no: bool,
     /// The bytes stay after they were written.
@@ -270,7 +277,18 @@ impl Says {
 
     /// There is something to say from now on.
     fn has(&self, bytes: &[u8]) {
-        self.set(|state| state.bytes = Some(bytes.to_vec()));
+        self.give(bytes, false);
+    }
+
+    fn has_directory(&self, bytes: &[u8]) {
+        self.give(bytes, true);
+    }
+
+    fn give(&self, bytes: &[u8], directory: bool) {
+        self.set(|state| {
+            state.bytes = Some(bytes.to_vec());
+            state.directory = directory;
+        });
     }
 
     fn asked(&self) -> usize {
@@ -292,15 +310,21 @@ impl OwnLink for Says {
 
     async fn ask(&self) -> Option<OwnFrame> {
         // What it will say is fixed when it is asked.
-        let (answer, takes) = self.set(|state| {
+        let (answer, directory, takes) = self.set(|state| {
             state.asked += 1;
             if state.no {
                 state.bytes = None;
             }
-            (state.bytes.clone(), state.takes)
+            (state.bytes.clone(), state.directory, state.takes)
         });
         sleep(takes).await;
-        answer.map(OwnFrame::KeyBundle)
+        answer.map(|bytes| {
+            if directory {
+                OwnFrame::Directory(Zeroizing::new(bytes))
+            } else {
+                OwnFrame::KeyBundle(bytes)
+            }
+        })
     }
 
     fn heard(&self, _: OutSaid) -> bool {

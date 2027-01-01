@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 inkfold-crypto = { path = "../inkfold-crypto" }
+inkfold-wire = { path = "../inkfold-wire" }
 postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
 serde = { version = "1.0.230", default-features = false, features = ["derive"] }
 

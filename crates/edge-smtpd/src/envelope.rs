@@ -3,6 +3,7 @@
 use inkfold_smtp_codec::Envelope as Argument;
 
 use crate::order::{Hello, State};
+use crate::ports::Account;
 use crate::reply::{self, Reply};
 
 /// `SIZE 52428800` (B5.1).
@@ -20,8 +21,10 @@ pub struct Envelope {
     pub smtputf8: bool,
     pub require_tls: bool,
     /// The accepted ones, without a source route. `Postmaster` may be one, without a domain and in any case
-    /// of letters, and nobody has looked it up.
+    /// of letters.
     pub recipients: Vec<Vec<u8>>,
+    /// One for each of `recipients`, in their order. `None`: `<Postmaster>` without an account now.
+    pub accounts: Vec<Option<Account>>,
 }
 
 /// Reads the argument of `MAIL`, or gives the reply that refuses it.

@@ -17,7 +17,8 @@ jobs:
     # A standard Linux runner: the free tier covers it. The iOS build needs no Mac, because a library
     # is compiled but not linked.
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 60 since train 16: a run took 44 of the 45 minutes before it.
+    timeout-minutes: 60
     env:
       # The key of the cache holds this text, so a new version here builds the tools again.
       TOOLS: cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5 cargo-mutants@27.1.0
@@ -60,7 +61,7 @@ jobs:
       - name: Build inkfold-evp without its feature tls
         run: cargo build --locked --package inkfold-evp --no-default-features
 
-      - run: cargo test --locked --doc --package inkfold-config --package inkfold-authsvc # nextest runs no compile-fail example (card T27c1)
+      - run: cargo test --locked --doc --package inkfold-config --package inkfold-authsvc --package inkfold-store # nextest runs no compile-fail example (card T27c1)
 
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.
@@ -200,7 +201,7 @@ jobs:
           binary=$(cargo test --profile test-install --features test-install --locked --package edge-keyd --bin edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
             | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
           "$binary" unlock:: | tee unlocked.txt
-          grep --quiet '^test result: ok\. 10 passed; 0 failed; 0 ignored;' unlocked.txt
+          grep --quiet '^test result: ok\. 16 passed; 0 failed; 0 ignored;' unlocked.txt
           grep --quiet --text --fixed-strings "$marker" "$binary"
 
       # The finished program, and with the program of the first step its tests and callers. Root writes the files of a host.
@@ -242,6 +243,8 @@ jobs:
             test_install::inv_1_the_program_is_locked_and_confined_and_a_full_load_stays_inside_the_limit \
             test_install::a_standard_input_that_is_not_closed_holds_the_start_up \
             test_install::a_configuration_with_seal_keys_does_not_start \
+            test_install::a_test_install_gives_a_seal_that_checks_for_this_install \
+            test_install::inv_2_a_seal_key_that_is_not_the_last_entry_does_not_start \
             inv_8_a_configuration_that_is_refused_touches_no_directory \
             inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
             test_install::inv_1_the_program_leaves_no_core; do
@@ -270,6 +273,9 @@ jobs:
             sudo /tmp/edge-spool-tests --ignored --exact "socket::tests::$test" | tee root.txt
             grep --quiet "^test socket::tests::$test \.\.\. ok\$" root.txt
           done
+          test=keys::tests::a_folder_of_the_keys_that_really_has_another_owner_or_group_is_no_start
+          sudo /tmp/edge-spool-tests --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
           test=vault::tests::the_daemon_with_a_real_other_uid_gets_no_byte
           sudo /tmp/edge-spool-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
@@ -286,7 +292,7 @@ jobs:
           /tmp/edge-spool-one-thread | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-spool-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 26 passed; 0 failed; 2 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 27 passed; 0 failed; 2 ignored;' sandbox.txt
           mkdir /tmp/small-disk
           sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/small-disk
           test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on
@@ -434,11 +440,20 @@ jobs:
           "$(program one_thread)" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 22 passed; 0 failed; 0 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 23 passed; 0 failed; 0 ignored;' sandbox.txt
           test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             "$(program start)" --ignored --exact --show-output "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+          # Card T12c4c, test 13: root raises the limit on locked memory, the test runs as the runner's user.
+          test=check::tests::linux::a_reservation_above_the_limit_on_locked_memory
+          sudo bash -c 'ulimit -l unlimited && exec setpriv --reuid="$1" --regid="$2" --clear-groups "${@:3}"' _ "$(id -u)" "$(id -g)" \
+            /tmp/edge-smtpd-tests --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet '^test result: ok\. 1 passed; 0 failed;' root.txt
+          # Card T12c4c, test 15: the measurement.
+          test=check::tests::linux::the_measurement
+          /tmp/edge-smtpd-tests --ignored --exact --nocapture "$test" | tee measure.txt
+          grep --quiet '^test result: ok\. 1 passed; 0 failed;' measure.txt
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
       - name: Read the deepest configuration (card T27c1)
@@ -619,3 +634,241 @@ jobs:
           XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_A: ${{ needs.release.outputs.aarch64-a }}
           XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_B: ${{ needs.release.outputs.aarch64-b }}
         run: cargo xtask ci reproducible-builds
+
+  # Card T45f (SCR-104, change 9): five questions about the container engine, before the vault's Compose
+  # file is built (card T45c). It runs none of our programs and stays until T45c's tests replace it.
+  engine-mounts:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Ask the engine about one folder and its parts
+        shell: bash
+        run: |
+          export IMAGE=busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+          work=$(mktemp -d)
+          export VAULT="$work/vault"
+          compose="$work/compose.yaml"
+
+          # One service for each part of T45c that mounts the vault's folder, with its user and capabilities.
+          cat > "$compose" <<'EOF'
+          name: t45f
+          x-part: &part
+            image: ${IMAGE}
+            network_mode: none
+            read_only: true
+            cap_drop: [ALL]
+            security_opt: ["no-new-privileges:true"]
+          services:
+            vault-core:
+              <<: *part
+              user: "47201:47201"
+              volumes:
+                - {type: bind, source: "${VAULT}/data", target: /data, bind: {create_host_path: false}}
+            vault-auth:
+              <<: *part
+              user: "47202:47202"
+              volumes:
+                - {type: bind, source: "${VAULT}/auth", target: /auth, bind: {create_host_path: false}}
+            admin:
+              <<: *part
+              user: "0:0"
+              cap_add: [DAC_OVERRIDE, FOWNER, CHOWN]
+              volumes:
+                - {type: bind, source: "${VAULT}", target: /vault, bind: {create_host_path: false}}
+            doctor:
+              <<: *part
+              user: "0:0"
+              cap_add: [DAC_READ_SEARCH]
+              volumes:
+                - {type: bind, source: "${VAULT}", target: /vault, read_only: true, bind: {create_host_path: false}}
+          EOF
+
+          # A command in a new container of one service. What the engine says goes to a file, not to the log.
+          part() {
+            docker compose --file "$compose" run --rm --no-TTY --no-deps "$1" sh -c "$2" 2> "$work/engine.txt"
+          }
+          # Work on the host's side of the folder, as root.
+          host() {
+            docker run --rm --network none --volume "$work:/work" "$IMAGE" sh -ec "cd /work; $1"
+          }
+          cleanup() {
+            docker rm --force t45f-held > /dev/null 2>&1 || true
+            host 'rm -rf vault' || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+
+          failed=0
+          answer() { # label, what was seen, what a yes is
+            if [ "$2" = "$3" ]; then echo "$1: yes"; else echo "$1: no"; failed=1; fi
+          }
+
+          docker pull --quiet "$IMAGE" > /dev/null
+          echo "engine $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short)"
+
+          # The owners and modes that T45c and T44e3 give.
+          host 'umask 077
+            mkdir vault
+            cd vault
+            mkdir data data/accounts data/snapshots data/tls auth backup
+            touch data/in-data auth/in-auth backup/in-backup
+            chmod 755 . data
+            chown -R 47201:47201 data
+            chown -R 47202:47202 auth'
+          expected='. 0:0 755
+          data 47201:47201 755
+          data/accounts 47201:47201 700
+          data/snapshots 47201:47201 700
+          data/tls 47201:47201 700
+          auth 47202:47202 700
+          backup 0:0 700'
+          if [ "$(host 'cd vault && stat -c "%n %u:%g %a" . data data/accounts data/snapshots data/tls auth backup')" != "$expected" ]; then
+            echo "setup: an owner or a mode is not as T45c and T44e3 give it"; failed=1
+          fi
+
+          # Where owner and mode would let doctor write, so that only the mount can refuse it.
+          refusal() {
+            part doctor 'said=$(touch /vault/backup/written 2>&1) || echo "$said"' | grep --only-matching 'Read-only file system' || true
+          }
+
+          # Question 1. Each container prints its user, its capabilities and what it sees.
+          seen() { # service, mounted path, paths that must not be there
+            part "$1" "echo \$(id -u):\$(id -g) \$(grep CapEff /proc/self/status | cut -f2)
+              for path in $3; do [ ! -e \$path ] || echo also \$path; done
+              echo \$(ls -A $2)" | tr '\n' ' ' || true
+          }
+          answer '1 vault-core (47201:47201, no capability) mounts data alone' \
+            "$(seen vault-core /data '/auth /vault /backup')" '47201:47201 0000000000000000 accounts in-data snapshots tls '
+          answer '1 vault-auth (47202:47202, no capability) mounts auth alone' \
+            "$(seen vault-auth /auth '/data /vault /backup')" '47202:47202 0000000000000000 in-auth '
+          answer '1 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) mounts the whole' \
+            "$(seen admin /vault '/data /auth')" '0:0 000000000000000b auth backup data '
+          answer '1 doctor (0:0, DAC_READ_SEARCH) mounts the whole, read-only' \
+            "$(seen doctor /vault '/data /auth')$(refusal)" '0:0 0000000000000004 auth backup data Read-only file system'
+
+          # The two faults. Each must be refused for the folder's sake, and must not make the folder.
+          fault() { # label, service, subfolder
+            if part "$2" true; then
+              echo "1 control, $1: started"; failed=1
+            elif grep --quiet --fixed-strings "vault/$3" "$work/engine.txt" && host "[ ! -e vault/$3 ]"; then
+              echo "1 control, $1: refused, no folder made"
+            else
+              echo "1 control, $1: failed otherwise"; failed=1
+            fi
+          }
+          host 'mv vault/auth vault/away'
+          fault 'subfolder missing' vault-auth auth
+          host 'mv vault/away vault/auth'
+          sed 's|{VAULT}/data"|{VAULT}/dtaa"|' "$compose" > "$work/misspelt.yaml"
+          compose="$work/misspelt.yaml"
+          fault 'subfolder misspelt' vault-core dtaa
+          compose="$work/compose.yaml"
+
+          # Question 2. File::try_lock is flock(2) on the opened directory, exclusive and without waiting.
+          ask() { # service, directory
+            part "$1" "exec 9< $2 || exit 0
+              if said=\$(flock -n 9 2>&1); then echo granted
+              elif [ \$? = 1 ] && [ -z \"\$said\" ]; then echo refused
+              fi" || true
+          }
+          who() { # service
+            case "$1" in
+              vault-core) echo "$1 (47201:47201, no capability)" ;;
+              vault-auth) echo "$1 (47202:47202, no capability)" ;;
+              admin) echo "$1 (0:0, DAC_OVERRIDE FOWNER CHOWN)" ;;
+            esac
+          }
+          through() { # holder, its path, asker, its path
+            local label="2 $(who "$3") asks $4" got
+            got=$(ask "$3" "$4")
+            echo "$label, no holder (control): ${got:-no answer}"
+            [ "$got" = granted ] || failed=1
+            docker compose --file "$compose" run --detach --no-deps --name t45f-held "$1" \
+              sh -c "exec 9< $2 && flock -n 9 && echo held && sleep 300" > /dev/null 2> "$work/engine.txt"
+            for _ in $(seq 60); do
+              if docker logs t45f-held 2> /dev/null | grep --quiet --line-regexp held; then break; fi
+              sleep 0.5
+            done
+            if docker logs t45f-held 2> /dev/null | grep --quiet --line-regexp held; then
+              answer "$label, while $(who "$1") holds $2, is refused" "$(ask "$3" "$4")" refused
+            else
+              echo "$label: the holder did not get the lock"; failed=1
+            fi
+            docker rm --force t45f-held > /dev/null
+          }
+          through vault-auth /auth admin /vault/auth
+          through admin /vault/auth vault-auth /auth
+          through vault-core /data admin /vault/data
+          through admin /vault/data vault-core /data
+
+          # Question 3. The same device and inode afterwards: mv would copy where rename(2) refuses.
+          part vault-core 'umask 077; echo mail > /data/blob; echo mail > /data/move-me' || { echo "3 setup: vault-core could not write its files"; failed=1; }
+          part vault-auth 'umask 077; echo record > /auth/move-me-too' ||
+            { echo "3 setup: vault-auth could not write its file"; failed=1; }
+          renamed() { # from, to
+            part admin "was=\$(stat -c %d:%i $1) && mv $1 $2 && [ ! -e $1 ] && [ \$(stat -c %d:%i $2) = \$was ] && echo done" || true
+          }
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from data to backup' \
+            "$(renamed /vault/data/move-me /vault/backup/moved)" 'done'
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) hard-links from data to backup' \
+            "$(part admin 'ln /vault/data/blob /vault/backup/blob &&
+              [ "$(stat -c %d:%i:%h /vault/data/blob)" = "$(stat -c %d:%i:%h /vault/backup/blob)" ] &&
+              stat -c %h /vault/backup/blob' || true)" 2
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from auth to backup' \
+            "$(renamed /vault/auth/move-me-too /vault/backup/moved-too)" 'done'
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from backup to data' \
+            "$(renamed /vault/backup/moved /vault/data/move-me)" 'done'
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) hard-links from backup to data' \
+            "$(part admin 'ln /vault/backup/blob /vault/data/blob-back &&
+              [ "$(stat -c %d:%i /vault/backup/blob)" = "$(stat -c %d:%i /vault/data/blob-back)" ] &&
+              stat -c %h /vault/data/blob-back' || true)" 3
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from backup to auth' \
+            "$(renamed /vault/backup/moved-too /vault/auth/move-me-too)" 'done'
+
+          # Question 5, before question 4 replaces a folder. The job does not fail on this answer: the card
+          # stops T45c on a no to 1, 2 or 3.
+          decided=$failed
+          files=$(host 'find vault -type f | wc -l')
+          answer "5 doctor (0:0, DAC_READ_SEARCH) reads all $files files through the read-only mount" \
+            "$(part doctor 'list=$(find /vault -type f) && cat $list > /dev/null && echo "$list" | wc -l' || true)" "$files"
+          answer '5 doctor (0:0, DAC_READ_SEARCH) is refused a write by the read-only mount' \
+            "$(refusal)" \
+            'Read-only file system'
+          failed=$decided
+
+          # Question 4. An answer of either kind passes: the design does not rest on it.
+          docker compose --file "$compose" run --detach --no-deps --name t45f-held vault-core sleep 300 \
+            > /dev/null 2> "$work/engine.txt"
+          host 'mv vault/data vault/replaced; mkdir vault/data; touch vault/data/in-new; chmod 755 vault/data'
+          case "$(docker exec t45f-held ls /data 2> /dev/null | tr '\n' ' ' || true)" in
+            *in-data*) shows='the old folder' ;;
+            *in-new*) shows='the new folder' ;;
+            *) shows='neither folder' ;;
+          esac
+          echo "4 vault-core (47201:47201, no capability), running while data is replaced, shows: $shows"
+
+          exit "$failed"
+
+  # The check of an image (card T01h3). Its tests make small images from nothing with the engine of the runner.
+  image-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      # A missing engine fails the tests. The count refuses a filter that matches nothing.
+      - name: Search made images layer by layer
+        shell: bash
+        run: |
+          docker version --format 'container engine {{.Server.Version}}'
+          cargo test --locked --package xtask image:: -- --ignored | tee images.txt
+          grep --quiet '^test result: ok\. 4 passed; 0 failed;' images.txt

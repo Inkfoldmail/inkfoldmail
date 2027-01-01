@@ -17,7 +17,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use inkfold_authsvc::database::{
-    AuthDb, DeviceKey, Enrolled, Error, PasswordChange, Recovered, RefreshAnswer,
+    AuthAfterRestore, AuthDb, DeviceKey, Enrolled, Error, PasswordChange, Recovered, RefreshAnswer,
 };
 use inkfold_authsvc::login::{self, Record, password_finish};
 use inkfold_authsvc::tokens::{InvalidToken, Judgment, Origin, Pair, Rules, TokenHash};
@@ -173,6 +173,11 @@ impl Answers {
             counters,
             faults: std::sync::Mutex::default(),
         })
+    }
+
+    /// SCR-078, R2. Blocks: for the start, before anybody is answered.
+    pub fn close_all(&self, mark: &AuthAfterRestore) -> Result<(), Error> {
+        self.writer.blocking_lock().close_all(mark)
     }
 
     /// The whole frame of the answer. None only if even a refusal cannot be written.

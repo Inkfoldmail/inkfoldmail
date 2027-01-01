@@ -64,6 +64,12 @@ impl Budget {
         })
     }
 
+    /// What the budget was made with.
+    #[must_use]
+    pub fn given(&self) -> Amounts {
+        self.given
+    }
+
     /// What has been charged so far. It never exceeds what the budget was given.
     #[must_use]
     pub fn used(&self) -> Amounts {

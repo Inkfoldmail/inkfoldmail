@@ -248,7 +248,11 @@ impl Vault {
             now: SystemTime::now(),
         };
         let a = AccountUuid([account; 16]);
-        assert_eq!(self.insert.insert(a, delivery), Inserted::Committed);
+        // The push handles that a commit gives back are not this helper's to name (card T26c1).
+        assert!(matches!(
+            self.insert.insert(a, delivery),
+            Inserted::Committed(_)
+        ));
         // The id of a new message is the state that its creation raised.
         let listed = self
             .handle(account)

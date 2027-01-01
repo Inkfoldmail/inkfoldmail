@@ -2,10 +2,13 @@
 
 What a client app needs from the server: how it connects, signs in, and reads and sends mail. For developers who have not read the
 specification. Implementation status as of 2027-01-01. The listener first merged at `b1e6bce4`. This
-guide also covers the local integration through Train 29.
+guide also covers the local Train 29 candidate at `21f48556`. The candidate is held for the
+real-daemon login, Session and Inbox test (#449) and the first-device enrolment test (#457)
+on both Linux musl x86-64 and arm64. [Train status](../plan.md)
 
 > **Private test-install HTTPS is available.** With `test-install` and disposable keys, `vault-core` serves the routes marked **Test HTTPS**
-> below on the private network. Use an already enrolled test device. Public mode binds no client listener, and ordinary release startup
+> below on the private network. Authenticated routes require an enrolled test device. First-device enrolment has its own prerequisites in
+> [section 6.5](#65-adding-a-device). Public mode binds no client listener, and ordinary release startup
 > still refuses to start. [Merged server train #431](https://github.com/Inkfoldmail/inkfoldmail/pull/431) ·
 > [Startup wiring](../../crates/vault-core/src/clients.rs) · [TLS tests](../../crates/vault-core/src/start/tests/with_keys/clients.rs)
 
@@ -153,6 +156,10 @@ The check of a proof is **Built**, with a token and without one.
 The access token lives 15 minutes, a refresh token 30 days from its own making. Read nothing in them. Store them safely.
 
 ### 6.1 Login
+
+The native login, Session and Inbox test in #449 uses a provisioned disposable device and real
+`vault-core` and `vault-auth` daemons. Its required runs on both Linux musl architectures are pending
+for this candidate. First-device enrolment is covered separately in section 6.5. [T31a4](../../plan/status/T31a4.md)
 
 The password never leaves the client. The method is OPAQUE (RFC 9807) with ristretto255-SHA512, 3DH and Argon2id (64 MiB, 3 passes,
 1 lane), the context `inkfoldmail/opaque/v1`, and no identities. **Set the Argon2id values yourself, at login and at a
@@ -336,15 +343,16 @@ compatible `Welcome`. A disconnect or replacement clears that authority until a 
 is ready again. If the authority check is reached while unavailable, the server returns `503`
 (`urn:x-inkfoldmail:error:edgeUnreachable`). Public mode and restored or unconfirmed routes keep the
 private listener closed. The positive first-device flow through the real daemons still awaits its
-Linux verification. [T37e5](../../plan/status/T37e5.md) · [SCR-195](../../scr/195-private-test-install-enrolment.md)
+root-only runs in both Linux musl jobs. [T37e5](../../plan/status/T37e5.md) · [SCR-195](../../scr/195-private-test-install-enrolment.md)
 
 `GET /.well-known/inkfoldmail/enrol` returns a plain-text instruction to install the app and scan the code.
 `GET /.well-known/inkfoldmail/install` returns the stored descriptor bytes when available and `404` otherwise.
 The server leaves signature verification to the client.
 Operators still need to supply the descriptor. T44e1a exercises first-owner founding only in a disposable fixture.
-The operator founding command (T44e1), device linking and recovery remain pending. The shared HTTP
-`409 stateMismatch` response is implemented for future linking and recovery calls, separate from
-JMAP method errors. [Joining response contract](../../scr/205-joining-state-mismatch-response.md)
+The operator founding command (T44e1), device linking and recovery remain pending. The shared HTTP response for future `/link/approve` and `/recovery/device` precondition failures is implemented
+with status `409` and content type `application/problem+json`. The response body is
+`{"type":"urn:ietf:params:jmap:error:stateMismatch","status":409}`. The routes remain pending,
+and the JMAP method error still uses the short name `stateMismatch`. [Joining response contract](../../scr/205-joining-state-mismatch-response.md)
 
 The listener serves [`Invite/set` and `Account/query`](#128-administration) for authorized
 callers under the install scope.
@@ -708,10 +716,12 @@ The private test listener serves these methods for the caller's own account:
 - `Mailbox/get`, `Mailbox/set`, `Mailbox/changes`
 - `EncryptedEmail/get`, `EncryptedEmail/set`, `EncryptedEmail/query`, `EncryptedEmail/changes`
 - `Thread/get`, `Quota/get`, `EmailSubmission/get`, `EmailSubmission/set`
-- `Key/get` and `Device/get` with the crypto capability, on the caller's own account
+- `Key/get`, `Device/get` and `Device/set` with the crypto capability, on the caller's own account
 
 For installation administration it also serves [`Invite/set` and `Account/query`](#128-administration)
-with the admin capability and `accountId: "install"`. An otherwise valid call to an unserved method returns `unknownMethod`.
+with the admin capability and `accountId: "install"`. An authorized own-account call to an unserved method returns `unknownMethod`.
+`Key/set` and `Device/revoke` have entries in routing tables and appear in account-isolation tests. The private listener
+has no handlers for these methods in this candidate.
 [Startup wiring](../../crates/vault-core/src/clients.rs) · [Method dispatch](../../crates/vault-core/src/methods.rs)
 
 ## 10. Reading mail
@@ -924,7 +934,7 @@ submissions awaits the sender startup join. [T25c4](../../plan/tasks/T25.md)
 
 1. Read the submission key, just before you encrypt. Check its signature with the pinned edge key, and its dates. If it is `null` or out of
    date, keep the message on the device and say so.
-   **Open:** the layout of these bytes, so neither the signature nor the dates can be read yet.
+   The signed record format is defined by [SCR-149](../../scr/149-the-signed-record-of-a-submission-key.md) for disposable test keys. Client edge-key provisioning remains open.
 
    ```json
    ["Key/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["submissionKey"]},"c0"]
@@ -1056,14 +1066,14 @@ message sizes beside it, because the two will not agree.
 | Member | Type | Client sets | Null | Meaning |
 |---|---|---|---|---|
 | `id` | `singleton` | no | no | |
-| `submissionKey` | bytes, up to 1,048,572 | no | yes | see 11.1. **Open:** its layout |
+| `submissionKey` | bytes, up to 1,048,572 | no | yes | see 11.1 for the signed record defined by SCR-149 |
 | `keyBundle` | bytes, 1 to 16,384 | yes | until the first | the account's public keys, signed by the client |
 | `signedDeviceList` | bytes, 1 to 16,384 | yes | until the first | **Open:** its layout |
 | `wrappedArks` | bytes 213 | yes | yes | the account key, wrapped with the recovery words |
 
 **`Key/get`**: `ids` may be `null`; the example is in 11.1.
 
-**`Key/set`**: `update` with the id `singleton`, and `ifUnchanged`, which is required. The new value of a member is never
+**`Key/set` (contract example, pending listener wiring)** uses `update` with the id `singleton`, and `ifUnchanged`, which is required. The new value of a member is never
 `null`. For each member that you write, and no other,
 `ifUnchanged` has the SHA-256 (bytes 32) of the bytes that you read, or `null` if there were none. If another device was faster, the answer is
 `stateMismatch` and nothing is written. If `ifUnchanged` does not name exactly the members that `update` sets, the whole call is refused
@@ -1117,8 +1127,9 @@ An id without a device row in the caller's account database returns `notFound`. 
 ["Device/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","updated":{"dddab0c5fe1ec70989d926c1d6e988d2":null},"notUpdated":{}},"c1"]
 ```
 
-**`Device/revoke`**: `ids`, 1 to 16. Errors, in `notRevoked`: `notFound`, `forbidden` (no device would be left). It works at once. The client then
-signs a new device list and sends it with `Key/set`.
+**`Device/revoke` (contract example, pending listener wiring)** takes `ids`, 1 to 16. Errors in `notRevoked` are `notFound` and
+`forbidden` (no device would be left). The design applies the revocation immediately and then has the client sign a new device list
+and send it with `Key/set`.
 
 ```json
 ["Device/revoke",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":["dddab0c5fe1ec70989d926c1d6e988d2"]},"c2"]
@@ -1220,7 +1231,8 @@ look up only when the person asks for it. Too many calls: `rateLimit` for the ca
 
 ### 12.7 Methods that answer `unknownMethod`
 
-`EncryptedEmail/import` (11.4) and `Feedback/set`. For "This is spam", move the message to the mailbox with the role `junk`.
+`Key/set` and `Device/revoke` are unserved for authenticated own-account calls on the private test listener.
+`EncryptedEmail/import` (11.4) and `Feedback/set` are also unserved. For "This is spam", move the message to the mailbox with the role `junk`.
 
 ```json
 ["EncryptedEmail/import",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","emails":{}},"c0"]
@@ -1245,9 +1257,10 @@ cookie alone receives the HTTP 401 DPoP challenge. Issuing an invite and using i
 [Section 6.5](#65-adding-a-device) gives the live-edge requirement for the recipient.
 
 Private test installs also serve `Account/query` with the same capability and install scope.
-The optional `position` (default 0) and `limit` (1–256, default 256) page ordered account IDs.
+The optional `position` (default 0) and `limit` (1–256, default 256) page account IDs in UUID order.
 The result contains `accountId`, `position`, `ids` and `total`. Owners and administrators
-see the installation's IDs and total. Members see only their own ID and a total of one.
+see the installation's account page and total. Members see their own ID at position 0 and an empty page at later
+positions. Their total stays one. [T34d](../../plan/status/T34d.md)
 
 `Account/get`, `Account/set`, `Account/offboard`, `Domain/*`, `Address/*`, `Device/revoke` for
 other accounts, `AuditLog/query`, `OrgRecovery/*` and `Install/*` await their runtime joins.
@@ -1315,7 +1328,7 @@ Use mocks for the remaining flows and for screens that need unimplemented client
 
 | Screen | Against a mock |
 |---|---|
-| Sign in on a known device, sign out, new password | yes. The calls are complete; the password mathematics needs an OPAQUE library |
+| Sign in on a known device, sign out, new password | The private test listener has these routes. The real-daemon login test still awaits both Linux musl runs (6.1) |
 | Token refresh and the proof, as a layer under everything | yes. Test the lost answer, the late answer and `deviceRevoked` first |
 | Mailbox list, unread numbers, create, sort and delete folders | yes, with test names |
 | Message list, paging, move, mark, Trash, live updates | yes |
@@ -1323,7 +1336,7 @@ Use mocks for the remaining flows and for screens that need unimplemented client
 | Conversations | yes, with test hints |
 | Compose, undo, scheduled send, outbox with every state | yes, with a made-up sealed message |
 | Storage used | yes |
-| Devices: list, rename, revoke | Use `Device/get` to list devices on the test listener. Mock rename and revoke. The reset after a theft is Open |
+| Devices: list, rename, revoke | Test listing with `Device/get` and renaming or clearing a name with `Device/set`. Mock revocation and recovery. |
 | Aliases: list, label, switch off | yes, with test labels |
 | "Revoked", "suspended", "server unavailable" and "failed its check" | yes. Build these early |
 | Create or withdraw an invite | Use `Invite/set` on the test listener with an owner or administrator |
@@ -1365,7 +1378,7 @@ without which they do not open. On a shared computer the member chooses that not
 | **The next visits** | The browser stays signed in, across reloads, tabs and restarts. A new login after a logout, after 30 days without a visit, after a new password or new reading keys (once a year), when an app device was revoked, or when the browser threw the data away | **Proposed** |
 | **A shared computer** | At the first login the page asks: "Stay signed in on this browser" or "Shared or public computer: forget me". With the second nothing is kept: closing, logging out, a reload or 12 hours ends it | **Proposed** |
 | **A lost computer with a signed-in browser** | In any app: Devices, revoke that browser. What is stored in it can then no longer be opened. Say the same for a computer that is sold or given away: logging out is not enough there | **Proposed** |
-| **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** (12.3). That it also revokes every browser, so that each has to be confirmed once more, and makes the web words void: **Proposed**. New keys and recovery: **Open** |
+| **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** in the contract and pending on the listener (12.3). That it also revokes every browser, so that each has to be confirmed once more, and makes the web words void: **Proposed**. New keys and recovery: **Open** |
 | **A page left open on a shared computer** | It logs itself out after 15 minutes without a key or mouse (a bad computer can stop that timer). If the page was closed, the server ends the session after 30 minutes, and in any case after 12 hours. Any app, and the page itself, shows the open sessions and can end them | **Proposed** |
 | **A lost password** | An app and the 24 words. No administrator and no web page can set a new one | the rule: planned (6.5); the calls **Open** |
 | **A member who has only a browser** | Makes the account once on a borrowed device with the app. There the member can make **twelve web words** on paper. The first login in a browser is then the password and those words. The borrowed device is needed again for a recovery and once a year for new keys | **Proposed** |

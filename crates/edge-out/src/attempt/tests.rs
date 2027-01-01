@@ -748,6 +748,13 @@ async fn a_failed_connect_is_an_entry_and_is_counted() {
         let counted = (tally.connect_failed, tally.connect_timed_out);
         assert_eq!(counted, (failed, timed_out));
     }
+    // The entry of the host that was not reached stands before that of the one behind it, at the same preference.
+    let mut case = Case::new(
+        hosts(&[10, 10]),
+        vec![(1, Serve::Refuse), (2, smtp("greeting", "451 later\r\n"))],
+    );
+    case.run().await;
+    assert_eq!(case.outcomes(), [(3, Deferred(None))]);
     // The walk gives no address that `mail` refuses, so the third count has no way through `attempt`.
     let mut tally = Tally::default();
     tally.count(NoConnection::NotPublic);
@@ -969,6 +976,7 @@ async fn no_connect_after_ten_minutes() {
     let servers = (1..=5).map(|number| (number, silent())).collect();
     let mut case = Case::new(hosts(&[10, 20, 30, 40, 50]), servers);
     case.held = seconds(100);
+    let began = Instant::now();
     let (ended, tally) = case.run().await;
     assert_eq!(ended, Ended::Done);
     assert!(tally.hosts_out_of_time);
@@ -982,6 +990,8 @@ async fn no_connect_after_ten_minutes() {
         .collect();
     // From the first `connecting`, at 100 s, and not from the start of the attempt.
     assert_eq!(opens, [seconds(100), seconds(400)]);
+    // The second greeting has the 300 s that are left, so the attempt ends at 700 s.
+    assert_eq!(began.elapsed(), seconds(700));
     assert_eq!(case.outcomes(), [(3, Deferred(None))]);
 }
 

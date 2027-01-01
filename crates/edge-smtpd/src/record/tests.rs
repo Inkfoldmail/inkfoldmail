@@ -942,14 +942,14 @@ async fn the_bucket_changes_between_4004_and_4005_bytes() {
 struct Dns;
 
 impl Resolver for Dns {
-    async fn resolve(&self, question: Question<'_>, _: Duration) -> Answer {
-        match question {
+    fn resolve(&self, question: Question<'_>, _: Duration) -> impl Future<Output = Answer> + Send {
+        std::future::ready(match question {
             Question::Txt(name) if name.trim_end_matches('.') == "example.net" => {
                 let spf = b"v=spf1 ip4:192.0.2.7 -all".to_vec();
                 Answer::Records(Records::Txt(vec![spf]))
             }
             _ => Answer::NoSuchName,
-        }
+        })
     }
 }
 

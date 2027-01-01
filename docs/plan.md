@@ -137,6 +137,7 @@ card's own branch and arrives here when that card merges.
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
+| [T15n](../plan/tasks/T15.md#t15n-a-directory-through-the-real-main-of-edge-spool-2027-01-01) | A Directory through the real `main` of `edge-spool` | `582-t15n` | none | released on 2027-01-01 and stacked on the held T15i candidate (417). Runs before the first joint start of `vault-core` and `edge-spool` ([status](../plan/status/T15n.md)) |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |

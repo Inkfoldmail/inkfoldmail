@@ -88,6 +88,9 @@ fn handle_within(
         AdminMethod::AccountOffboard => {
             account_offboard(scope, now, arguments.into_type().map_err(invalid)?)
         }
+        // This crate may not name `InviteScope` (`xtask/layers.txt`), so the join card sends `Invite/set` to
+        // `vault-core` before it calls `handle`. To be here is a fault of that join (card T37e3, OP-2).
+        AdminMethod::InviteSet => Err(MethodErrorType::ServerFail),
     }
 }
 

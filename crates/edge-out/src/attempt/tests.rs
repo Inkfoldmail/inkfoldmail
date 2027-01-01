@@ -1,7 +1,6 @@
 //! Each test of card T24f2a. The lookups go to `FakeDns`, the mail servers are the fake of the client's tests, and
 //! the opener of the socket gives streams in memory: the public-range addresses here are keys of that opener and
-//! nothing else. One test calls `attempt`, with its real opener, over a zone without a record, so that neither it nor
-//! the fetch is ever given an address.
+//! nothing else. One test calls `attempt`, with its real opener, over a resolver that cannot name an address.
 
 #[path = "../client/tests/fake.rs"]
 #[expect(dead_code, reason = "the client's tests use the rest")]
@@ -161,7 +160,7 @@ impl Resolver for Zone {
     }
 
     async fn txt(&self, _: &str) -> Answer<Txt> {
-        Answer::NoRecords
+        unreachable!("the test settles the state")
     }
 }
 
@@ -812,7 +811,13 @@ async fn after_go_the_next_journal_call_has_every_named_place() {
         let mut case = Case::new(hosts(&[10, 20]), vec![(1, Serve::Smtp(wire)), (2, good())]);
         case.recipients = TWO;
         case.book.stray = stray.then(|| Rc::clone(&case.net.wires));
-        case.run().await;
+        let (_, tally) = case.run().await;
+        // No answer, and an answer before it was asked for, are faults of the dialogue.
+        assert_eq!(
+            tally.faults,
+            usize::from(stray || outcome == Unanswered),
+            "{outcome:?}"
+        );
         assert_eq!(
             case.net.log.borrow()[1..],
             [
@@ -936,12 +941,15 @@ async fn what_is_unfit_is_found_before_any_lookup() {
 
 #[tokio::test(start_paused = true)]
 async fn three_minutes_before_the_first_connect() {
-    for (hang, held_for_ever) in [
-        (Some(DOMAIN.to_owned()), false),
-        (None, true),
-        (Some(host(1)), false),
+    for (hang, held_for_ever, held) in [
+        (Some(DOMAIN.to_owned()), false, 0),
+        (None, true, 0),
+        (Some(host(1)), false, 0),
+        // One bound for all of it: what the settling took is gone for the lookups.
+        (Some(host(1)), false, 100),
     ] {
         let mut case = Case::new(hosts(&[10]), vec![(1, good())]);
+        case.held = seconds(held);
         case.zone.hang = hang.clone();
         if held_for_ever {
             case.state = None;
@@ -1044,6 +1052,38 @@ async fn the_waits_of_the_opening_are_cut_to_what_is_left() {
     case.run().await;
     assert_eq!(began.elapsed(), seconds(600));
     assert_eq!(case.net.opened().len(), 3);
+}
+
+/// The first call ends behind the 10 minutes: no second connection, also for the places that were to be asked again.
+#[tokio::test(start_paused = true)]
+async fn no_second_call_after_ten_minutes() {
+    let closes = || {
+        let acts = vec![Act::Wait(seconds(285)), Act::Close];
+        Serve::Smtp(script(&[("greeting", acts)]))
+    };
+    // The answer to `EHLO` comes at 590 s, and the one to `QUIT` at 610 s.
+    let slow = script(&[
+        ("ehlo", vec![Act::Wait(seconds(20)), say("250 hi\r\n")]),
+        ("quit", vec![Act::Wait(seconds(20)), say("221 bye\r\n")]),
+    ]);
+    let mut case = Case::new(
+        hosts(&[10, 20, 30]),
+        vec![(1, closes()), (2, closes()), (3, Serve::Smtp(slow))],
+    );
+    case.recipients = THREE;
+    let began = Instant::now();
+    let (_, tally) = case.run().await;
+    assert_eq!(began.elapsed(), seconds(610));
+    assert_eq!(case.net.opened(), [ip(1), ip(2), ip(3)]);
+    assert_eq!(tally.second_calls, 0);
+    assert_eq!(
+        case.outcomes(),
+        [
+            (3, Deferred(None)),
+            (5, Deferred(None)),
+            (7, Deferred(None))
+        ]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -1149,7 +1189,7 @@ async fn a_failed_handshake_is_followed_by_the_next_host_and_no_second_connectio
 
 #[tokio::test(start_paused = true)]
 async fn the_tally_counts_and_names_nothing() {
-    let mut records = hosts(&[10, 20, 30]);
+    let mut records = hosts(&[10, 20, 30, 40]);
     records.push((
         DOMAIN.to_owned(),
         Record::Mx(5, "private.example.org".to_owned()),
@@ -1162,7 +1202,7 @@ async fn the_tally_counts_and_names_nothing() {
         records,
         vec![(2, Serve::Smtp(script(&[("mail", vec![Act::Fail])])))],
     );
-    case.zone.alias.push(host(1));
+    case.zone.alias.extend([host(1), host(4)]);
     case.counted = Counted {
         not_fetched: true,
         refresh_failed: true,
@@ -1173,7 +1213,7 @@ async fn the_tally_counts_and_names_nothing() {
         tally,
         Tally {
             policy: case.counted,
-            aliases: 1,
+            aliases: 2,
             without_public_address: 1,
             connect_failed: 1,
             faults: 1,
@@ -1346,17 +1386,41 @@ proptest! {
     }
 }
 
-/// The one test of the product's `attempt`, whose opener is a real one: the zone has no record at all, so no fault
-/// of the code under test can give it an address.
+/// A resolver that has no record and no address of any kind, whatever is asked: only a TXT `id`, so that the product
+/// fetches.
+struct Nowhere;
+
+#[expect(clippy::unused_async_trait_impl, reason = "a fake answers at once")]
+impl Resolver for Nowhere {
+    async fn mx(&self, _: &str) -> Answer<Mx> {
+        Answer::NoSuchName
+    }
+
+    async fn a(&self, _: &str) -> Answer<Ipv4Addr> {
+        Answer::NoSuchName
+    }
+
+    async fn aaaa(&self, _: &str) -> Answer<Ipv6Addr> {
+        Answer::NoSuchName
+    }
+
+    async fn txt(&self, _: &str) -> Answer<Txt> {
+        Answer::Records(vec![vec![b"v=STSv1; id=1;".to_vec()]])
+    }
+}
+
+// The one test with the product's opener: nothing it is given can name an address.
 #[tokio::test]
 async fn attempt_settles_with_the_product_and_bounces_a_domain_that_is_not_there() {
-    let zone = Zone::new(Vec::new());
     let client = client();
     let cache = Mutex::new(Cache::default());
     let clock = || Duration::ZERO;
     let outside = Outside {
-        resolver: &zone,
-        own: OWN,
+        resolver: &Nowhere,
+        own: Own {
+            names: &[],
+            addresses: &[],
+        },
         name: NAME,
         tls: &client,
         cache: &cache,
@@ -1370,8 +1434,12 @@ async fn attempt_settles_with_the_product_and_bounces_a_domain_that_is_not_there
         needs_smtputf8: false,
     };
     let mut book = Book::default();
-    let (ended, _) = attempt(&outside, &mailing, &mut book, || 0).await;
+    let (ended, tally) = attempt(&outside, &mailing, &mut book, || 0).await;
     assert_eq!(ended, Ended::Done);
+    assert!(
+        tally.policy.not_fetched,
+        "the product's settling did not fetch"
+    );
     assert_eq!(
         *book.log.borrow(),
         [Event::Attempted(vec![(3, Failed(None))])]

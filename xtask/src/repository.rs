@@ -351,9 +351,15 @@ fn port_25_outside_attempt(sources: &[Source]) -> Vec<&str> {
             return false;
         }
         let tokens = product(&tokens(&source.text));
+        // A glob or another name for the module would hide the call.
         let imported = (0..tokens.len()).any(|at| match tokens[at..] {
-            ["connect", ":", ":", "mail", ..] => true,
-            ["connect", ":", ":", "{", ..] => group(&tokens[at + 3..]).contains(&"mail"),
+            ["connect", ":", ":", "mail" | "*", ..] | ["connect", "as", ..] => true,
+            ["connect", ":", ":", "{", ..] => {
+                let group = group(&tokens[at + 3..]);
+                group.contains(&"mail")
+                    || group.contains(&"*")
+                    || group.windows(2).any(|two| two == ["self", "as"])
+            }
             _ => false,
         });
         (path != "crates/edge-out/src/client.rs" && tokens.contains(&"transact"))
@@ -385,6 +391,12 @@ fn only_attempt_rs_of_edge_out_begins_a_conversation_on_port_25() {
             "crates/edge-out/src/b.rs",
             "fn a() { connect::mail_by(a, o, s, f); }",
         ),
+        source("crates/edge-out/src/e.rs", "use crate::connect::*;"),
+        source("crates/edge-out/src/f.rs", "use crate::connect as c;"),
+        source(
+            "crates/edge-out/src/g.rs",
+            "use crate::connect::{self as c};",
+        ),
         source("crates/edge-out/src/client.rs", connects),
         source("crates/edge-out/src/connect.rs", transacts),
         source("crates/edge-out/src/attempt.rs", transacts),
@@ -404,6 +416,9 @@ fn only_attempt_rs_of_edge_out_begins_a_conversation_on_port_25() {
             "crates/edge-out/src/steps.rs",
             "crates/edge-out/src/a.rs",
             "crates/edge-out/src/b.rs",
+            "crates/edge-out/src/e.rs",
+            "crates/edge-out/src/f.rs",
+            "crates/edge-out/src/g.rs",
             "crates/edge-out/src/client.rs",
             "crates/edge-out/src/connect.rs",
         ]

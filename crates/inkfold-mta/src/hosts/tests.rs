@@ -1055,4 +1055,10 @@ fn the_walk_tells_the_preference_of_the_open_host_and_the_best_delay() {
     }
     assert!(matches!(walk.next_step(), Step::End(NoHost::NoneLeft)));
     assert_eq!(both(&walk), (None, Some(10)));
+
+    // The end comes while a host is open: it has no preference to tell any more.
+    let mut walk = start(&fake, DOMAIN, None).unwrap();
+    assert!(matches!(walk.next_step(), Step::LookUp(_)));
+    walk.out_of_time();
+    assert_eq!(both(&walk), (None, Some(10)));
 }

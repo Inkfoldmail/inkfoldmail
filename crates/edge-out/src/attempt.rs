@@ -99,7 +99,8 @@ pub enum Ended {
     Stopped,
     /// Our own name is unfit for `EHLO`. Nothing was recorded: tell the operator.
     Install,
-    /// A call without a place, or with a domain that is not ASCII. Nothing was recorded.
+    /// A call without a place or with a domain that is not ASCII, and nothing was recorded; or an `Unfit` behind the
+    /// early check, which cannot occur.
     Caller,
 }
 
@@ -359,14 +360,12 @@ impl<'a, R: Resolver, J: Journal> Run<'_, 'a, R, J> {
     ) -> Result<(), Ended> {
         let own = self.outside.own.addresses;
         let mut call = std::mem::take(&mut self.open);
-        let mut second = false;
-        loop {
+        // Two calls at an address and no third.
+        for second in [false, true] {
             let stream = match connect::mail_by(hosts.address, own, hosts.state, open).await {
                 Ok(stream) => stream,
                 Err(error) => {
                     self.tally.count(error);
-                    skip(&mut call, hosts.preference);
-                    self.open.append(&mut call);
                     break;
                 }
             };
@@ -375,19 +374,16 @@ impl<'a, R: Resolver, J: Journal> Run<'_, 'a, R, J> {
             let mut judged = results_of(&sent, &named, second, hosts.preference, hosts.best, call);
             self.finals.append(&mut judged.finals);
             self.open.append(&mut judged.open);
-            if judged.again.is_empty() {
-                break;
-            }
             call = judged.again;
             // No connect is started once the 10 minutes are over.
-            if Instant::now() >= hosts.end {
-                skip(&mut call, hosts.preference);
-                self.open.append(&mut call);
+            if call.is_empty() || second || Instant::now() >= hosts.end {
                 break;
             }
-            second = true;
             self.tally.second_calls += 1;
         }
+        // What is left got no connection, or no further one.
+        skip(&mut call, hosts.preference);
+        self.open.append(&mut call);
         self.open.sort_unstable_by_key(|place| place.at);
         self.record().await
     }

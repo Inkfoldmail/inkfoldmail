@@ -468,4 +468,22 @@ mod startup {
         assert!(listen_after_watcher(watch, port, 1).is_none());
         drop(std::net::TcpListener::bind(address).unwrap());
     }
+
+    #[tokio::test]
+    async fn a_started_watcher_returns_its_result_and_the_bound_port_listens() {
+        let port = port::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = port.local_addr().unwrap();
+        let watch = Ok(std::future::ready("watcher ended"));
+        let (listener, watched) = listen_after_watcher(watch, port, 1).unwrap();
+        assert_eq!(listener.local_addr().unwrap(), address);
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let client = tokio::net::TcpStream::connect(address).await.unwrap();
+            let (_stream, peer) = listener.accept().await.unwrap();
+            assert_eq!(peer, client.local_addr().unwrap());
+            assert_eq!(watched.await.unwrap(), "watcher ended");
+        })
+        .await
+        .unwrap();
+    }
 }

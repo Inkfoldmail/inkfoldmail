@@ -166,7 +166,7 @@ card's own branch and arrives here when that card merges.
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | merged (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
-| [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | none | none | released by the CTO on 2026-12-31 (SCR-143 accepted); must be merged before T20d3 |
+| [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | `532-t18a4` | 391 | in review (pull request 391); must be merged before T20d3 |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
 | [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | in review (pull request 383); the change to SCR-060 that its merge waited for is accepted (SCR-143), on the condition that T18a4 is merged before T20d3 |
 | [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 |

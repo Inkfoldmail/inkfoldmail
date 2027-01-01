@@ -82,7 +82,7 @@ const AMPLE: Budget = Budget {
 };
 
 /// SCR-060, decision 2.
-const MAX_ANSWERED: usize = 8_388_608;
+const MAX_ANSWERED: usize = 7_339_008;
 
 /// A store that only notes which account each call touched, and answers `{}`.
 #[derive(Default)]
@@ -1076,7 +1076,7 @@ fn a_refused_call_does_not_stop_the_next() {
     }
 }
 
-/// SCR-060, decisions 2 and 3: a call behind more than 8,388,608 bytes of answers is not run, and whatever else
+/// SCR-060, decisions 2 and 3: a call behind more than 7,339,008 bytes of answers is not run, and whatever else
 /// is wrong with it is not said.
 #[test]
 fn no_call_runs_behind_too_many_bytes_of_answers() {

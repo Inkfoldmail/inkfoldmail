@@ -3,9 +3,10 @@
 - Status: proposed
 - Date: 2027-01-01
 - Author: the engineer of card T26c2b, from the Fable 5.2 review of pull request 401 (head `06f13e7b`)
-- Spec sections changed: none. It departs from one sentence of SCR-061 (an accepted request on B5.6), section 1.5
+- Spec sections changed: B5.6 (through SCR-061, section 1.5): `PushSubscription/set` is not one write transaction until the call of the decision below exists
 - Protected parts touched (B0.9): "The commit ordering and `/changes` design (B5.5)": SCR-061 names "one write transaction for a `/set`" under it
-- Human review needed: none for this request
+- Invariants: none changed
+- Human review needed: none beyond the CTO. Nothing here is cryptographic
 - Sources: [SCR-061](061-jmap-methods.md), 1.5 and 11; [the status file of T18b2c](../plan/status/T18b2c.md); `crates/inkfold-jmap/src/push.rs`; `crates/vault-core/src/methods.rs`; the review of pull request 401
 
 ## What the texts say

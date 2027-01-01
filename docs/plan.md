@@ -44,7 +44,7 @@ Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM pa
 and #445 (five additional pinned DSN references). See [the integration status](../plan/status/train-27-extension.md)
 for combined verification.
 
-Train 28 stages #446, #447, #448, #450 and #451. It includes #449 provisionally.
+Train 28 stages #446, #447, #448 and #450 through #454. It includes #449 provisionally.
 The candidate is held until the disposable login, Session and Inbox witness succeeds
 against the running vault daemons in both Linux musl jobs.
 
@@ -342,7 +342,7 @@ against the running vault daemons in both Linux musl jobs.
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | `178-t34a-admin-table` | 145 | merged (145) |
 | [T34b](../plan/tasks/T34.md) | the handlers of administration | `402-t34b` | 289 | merged (289); T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | `179-t34c-install-door` | 144 | merged (144) |
-| [T34d](../plan/tasks/T34.md#t34d-accountquery-on-the-private-test-install-listener) | Serve `Account/query` on the private test listener | `633-t37e-next` | pending | reviewed and staged locally in train 28 under [SCR-201](../scr/201-account-query-test-install.md) ([status](../plan/status/T34d.md)). Hosted PR pending the Train 27 branch |
+| [T34d](../plan/tasks/T34.md#t34d-accountquery-on-the-private-test-install-listener) | Serve `Account/query` on the private test listener | `633-t37e-next` | 453 | review approved and staged locally in train 28 under [SCR-201](../scr/201-account-query-test-install.md) ([status](../plan/status/T34d.md)). Joined private-client checks passed locally |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | `420-t35a` | 299 | merged (299); T34b, which it waited for, is merged (289) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | not built now; whether V1 may be without it is open with the CEO (FR-20) |
 | [T35c](../plan/tasks/T35.md) | an invite counts only while its maker may still make it (outline) | none | none | outline, not released: waits for SCR-115 to be accepted, which waits for the CEO's answer (the account-data rule) |
@@ -385,7 +385,7 @@ against the running vault daemons in both Linux musl jobs.
 | [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208). Restart requires T32c9 and T32c10. T44e1a covers disposable founding only. The operator command and SCR-070 test 8 remain open. |
 | [T44e1a](../plan/tasks/T44.md#t44e1a--disposable-first-foundation) | Disposable first-owner foundation fixture | `610-t44e1a` | 442 | staged locally in train 27 at `b12a45de` under SCR-184, after T32c9 and T32c10 ([status](../plan/status/T44e1a.md)) |
 | [T44e1a2](../plan/tasks/T44.md#t44e1a2--shared-bootstrap-descriptor-fixture) | Share the existing signed descriptor fixture between restart and HTTP tests | `628-descriptor-test` | 447 | staged locally in train 28 under SCR-193, stacked on #442 ([status](../plan/status/T44e1a2.md)) |
-| [T44e1a3](../plan/tasks/T44.md#t44e1a3--offline-founding-input-handoff) | Join offline domain answers and a reserved ID to disposable first foundation | `634-t44e-next` | pending | reviewed and staged locally in train 28 under SCR-202, after #447 and T44e2a ([status](../plan/status/T44e1a3.md)). Hosted PR pending the Train 27 branch |
+| [T44e1a3](../plan/tasks/T44.md#t44e1a3--offline-founding-input-handoff) | Join offline domain answers and a reserved ID to disposable first foundation | `634-t44e-next` | 452 | reviewed and staged locally in train 28 under SCR-202, after #447 and T44e2a ([status](../plan/status/T44e1a3.md)) |
 | [T44e2a](../plan/tasks/T44.md) | `init`, round 1: the questions and the first DNS records | `596-t44e2a` | 433 | open ([status](../plan/status/T44e2a.md)); in train 26, train checks pending; offline DNS planning |
 | [T44e2b](../plan/tasks/T44.md) | `init`, the rest (outline) | none | none | waits for T44e2a, T44e1, T13d2a, T13d2b, T48a2, T45b, the request of T13, D-9, and the CEO (H6, WB-09); T44e3 is merged (378, in train 21) |
 | [T44e3](../plan/tasks/T44.md) | `init vault`: the folders `data`, `auth`, `backup` and the two databases | `508-t44e3` | 378 | merged (378, in train 21) ([status](../plan/status/T44e3.md)) |
@@ -399,7 +399,7 @@ against the running vault daemons in both Linux musl jobs.
 | [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | open ([status](../plan/status/T47b1.md)); in train 26, train checks pending; disposable data only |
 | [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | open ([status](../plan/status/T47b1a.md)); in train 26, train checks pending; private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
 | [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | staged locally in train 27 at `13932d97` for disposable data ([status](../plan/status/T47b4a.md)); hosted checks pending |
-| [T47b4b](../plan/tasks/T47.md#t47b4b-deviceset-on-the-private-test-install-listener) | `Device/set` on the private test-install TLS listener | `632-t47b-next` | pending | reviewed and staged locally in train 28 for disposable data under SCR-200 ([status](../plan/status/T47b4b.md)). Hosted PR pending the Train 27 branch |
+| [T47b4b](../plan/tasks/T47.md#t47b4b-deviceset-on-the-private-test-install-listener) | `Device/set` on the private test-install TLS listener | `632-t47b-next` | 454 | reviewed and staged locally in train 28 for disposable data under SCR-200 ([status](../plan/status/T47b4b.md)). Joined private-client checks passed locally |
 | [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set`, `Device/revoke`, and doctor diagnostics | none | none | unreleased; writes wait for T47b1 and the account lock in T37 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |

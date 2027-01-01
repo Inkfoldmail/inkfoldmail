@@ -8,7 +8,7 @@ use std::sync::Arc;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{AUTHORIZATION, CONTENT_ENCODING, HeaderValue};
 use hyper::http::request::Parts;
-use inkfold_authsvc::gate::joining::Head;
+use inkfold_authsvc::gate::joining::{Head, peer_group};
 use inkfold_wire::{ENROL_ACCOUNT_BODY, SMALL_BODY};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
@@ -57,16 +57,33 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
     let kind = "application/json";
     fields_of_a_body(&head.headers, kind, wrong, declared, limit, wrong)?;
 
-    let proof = only(&head.headers, DPOP).map(HeaderValue::as_bytes);
-    let signed = Head {
-        proof,
-        method: head.method.as_str(),
-        base: &server.base,
-        path: head.uri.path(),
-        address: peer,
-    };
-    let first = server.checks.before_body(call, signed);
-    let begun = match server.in_time(first).await? {
+    let install = Arc::clone(&server.strangers)
+        .try_acquire_owned()
+        .map_err(|_| Refusal::NotServing)?;
+    let peer_place = server
+        .joining_peers
+        .take(peer_group(peer))
+        .ok_or(Refusal::NotServing)?;
+
+    let proof = only(&head.headers, DPOP).cloned();
+    let method = head.method.clone();
+    let path = head.uri.path().to_owned();
+    let checking = Arc::clone(server);
+    // The request may stop waiting while a lookup still runs, including work in a blocking thread.
+    let first = tokio::spawn(async move {
+        let signed = Head {
+            proof: proof.as_ref().map(HeaderValue::as_bytes),
+            method: method.as_str(),
+            base: &checking.base,
+            path: &path,
+            address: peer,
+        };
+        let result = checking.checks.before_body(call, signed).await;
+        drop((install, peer_place));
+        result
+    });
+    let first = server.in_time(first).await?.map_err(|_| Refusal::Fault)?;
+    let begun = match first {
         Ok(begun) => begun,
         Err((answer, nonce)) => {
             way.nonce = nonce;

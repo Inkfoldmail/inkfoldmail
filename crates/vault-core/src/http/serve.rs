@@ -425,6 +425,8 @@ pub struct Server<C, W, S> {
     pub(super) ceiling: Arc<Ceiling>,
     /// The calls without a token of the install.
     pub(super) strangers: Arc<Semaphore>,
+    /// One joining proof lookup per normalized transport peer.
+    pub(super) joining_peers: Places<IpAddr>,
     /// One `/enrol/account` body of one account at once.
     pub(super) enrolments: Places<AccountId>,
 }
@@ -460,6 +462,7 @@ pub async fn listen<L: Listener, C: Checks>(
         downloading: Arc::new(Semaphore::new(limits.downloads)),
         ceiling: Ceiling::new(limits.ceiling),
         strangers: Arc::new(Semaphore::new(limits.strangers)),
+        joining_peers: Places::new(1),
         enrolments: Places::new(1),
     });
     let mut said_full: Option<Instant> = None;

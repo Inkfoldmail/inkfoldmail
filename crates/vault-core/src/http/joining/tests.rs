@@ -1474,3 +1474,172 @@ fn the_process_whose_log_is_read() {
     a_body_that_stops_gets_no_answer();
     a_time_past_the_store_is_our_fault();
 }
+
+fn lookup_count(vault: &Vault) -> usize {
+    vault
+        .auth
+        .asked
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|&&name| name == "FindRecovery")
+        .count()
+}
+
+fn lookup_head(vault: &Vault) -> Vec<u8> {
+    let proof = vault.field(RECOVERY, ACTIVATE, b"{}", "");
+    head(
+        "POST",
+        ACTIVATE,
+        &format!("{JSON}Content-Length: 2\r\n{proof}"),
+    )
+}
+
+async fn parked_lookup(vault: &Vault) -> (Client, Sender<()>) {
+    let go = vault.park("FindRecovery");
+    let mut client = vault.connect().await;
+    client.send(&lookup_head(vault)).await;
+    vault.asked("FindRecovery").await;
+    (client, go)
+}
+
+async fn joining_is_saturated(vault: &Vault) {
+    let reply = vault.send(&lookup_head(vault)).await;
+    assert_ours(
+        reply,
+        "503 Service Unavailable",
+        &[PROBLEM, ("connection", "close")],
+        r#"{"type":"urn:ietf:params:jmap:error:serverUnavailable","status":503}"#,
+    );
+    assert_eq!(lookup_count(vault), 1);
+}
+
+/// No body is needed for this first-step refusal. An admitted second check
+/// increments the fake's count only after the parked check has finished.
+async fn lookup_slot_returns(vault: &Vault) {
+    loop {
+        let reply = vault.send(&lookup_head(vault)).await;
+        if reply.said() == "503 serverUnavailable" {
+            sleep(Duration::from_millis(5)).await;
+            continue;
+        }
+        assert_eq!(reply.said(), "401 invalid_dpop_proof");
+        assert_eq!(lookup_count(vault), 2);
+        break;
+    }
+}
+
+#[test]
+fn joining_first_step_groups_peers_and_admits_another_group() {
+    run(async {
+        for (peer, same, different) in [
+            (HOME, "::ffff:192.0.2.1".parse().unwrap(), AWAY),
+            (
+                "2001:db8:1:2::1".parse().unwrap(),
+                "2001:db8:1:2::2".parse().unwrap(),
+                "2001:db8:1:3::1".parse().unwrap(),
+            ),
+        ] {
+            let stored = descriptor();
+            let vault = prepared(|path| fs::write(path, &stored).unwrap()).await;
+            *vault.peer.lock().unwrap() = peer;
+            let (mut first, go) = parked_lookup(&vault).await;
+
+            *vault.peer.lock().unwrap() = same;
+            joining_is_saturated(&vault).await;
+            let page = vault.send(&head("GET", PAGE, "")).await;
+            assert_eq!(page.said(), "200 -");
+            let install = vault.send(&head("GET", INSTALL, "")).await;
+            assert_eq!(install.body, stored);
+
+            *vault.peer.lock().unwrap() = different;
+            let body = start_body();
+            let proof = vault.field(ANNAS_INVITE, START, &body, "");
+            let request = declared(START, &proof, &body);
+            assert_eq!(
+                vault.send(&request).await.said(),
+                "401 use_dpop_nonce nonce"
+            );
+
+            go.send(()).unwrap();
+            assert_eq!(
+                first.reply().await.unwrap().said(),
+                "401 invalid_dpop_proof"
+            );
+            *vault.peer.lock().unwrap() = peer;
+            lookup_slot_returns(&vault).await;
+        }
+    });
+}
+
+#[test]
+fn joining_first_step_timeout_retains_the_global_and_peer_places() {
+    run(async {
+        for strangers in [1, 2] {
+            let limits = Limits {
+                check: Duration::from_secs(1),
+                strangers,
+                ..Limits::START
+            };
+            let vault = Vault::limited(fresh_data(), limits).await;
+            let (mut client, go) = parked_lookup(&vault).await;
+            assert_eq!(client.reply().await.unwrap().said(), "500 serverFail");
+            joining_is_saturated(&vault).await;
+            *vault.peer.lock().unwrap() = AWAY;
+            if strangers == 1 {
+                joining_is_saturated(&vault).await;
+            } else {
+                let body = start_body();
+                let proof = vault.field(ANNAS_INVITE, START, &body, "");
+                let reply = vault.send(&declared(START, &proof, &body)).await;
+                assert_eq!(reply.said(), "401 use_dpop_nonce nonce");
+            }
+            go.send(()).unwrap();
+            *vault.peer.lock().unwrap() = HOME;
+            lookup_slot_returns(&vault).await;
+        }
+    });
+}
+
+#[test]
+fn joining_first_step_disconnect_retains_an_active_lookup() {
+    run(async {
+        let limits = Limits {
+            strangers: 1,
+            ..Limits::START
+        };
+        let vault = Vault::limited(fresh_data(), limits).await;
+        let (client, go) = parked_lookup(&vault).await;
+        drop(client);
+        joining_is_saturated(&vault).await;
+        *vault.peer.lock().unwrap() = AWAY;
+        joining_is_saturated(&vault).await;
+        go.send(()).unwrap();
+        lookup_slot_returns(&vault).await;
+    });
+}
+
+#[test]
+fn a_stalled_joining_body_does_not_hold_first_step_places() {
+    run(async {
+        let limits = Limits {
+            strangers: 1,
+            ..Limits::START
+        };
+        let vault = Vault::limited(fresh_data(), limits).await;
+        let account = body_of(ANNA);
+        let nonce = vault.nonce(ANNAS_INVITE, ACCOUNT).await;
+        let proof = vault.field(ANNAS_INVITE, ACCOUNT, &account, &nonce);
+        let fields = format!(
+            "{JSON}Content-Length: {}\r\nExpect: 100-continue\r\n{proof}",
+            account.len()
+        );
+        let mut first = vault.connect().await;
+        first.send(&head("POST", ACCOUNT, &fields)).await;
+        first.expect_continue().await;
+        let reply = vault.call(BENS_INVITE, ACCOUNT, &body_of(BEN)).await;
+        assert_eq!(reply.said(), "204 - nonce");
+        first.send(&account).await;
+        assert_eq!(first.reply().await.unwrap().said(), "204 - nonce");
+    });
+}

@@ -1,6 +1,6 @@
 # SCR-211: Complete second-device linking in a private test install
 
-- Status: **OP-11 concurrency admission only accepted by the CTO under the CEO’s delegation**, after the CTO’s full read and independent review. [T37f1a](../plan/tasks/T37.md#t37f1a-bound-existing-joining-first-step-work) records the exact build scope for final release. The remaining decisions and all six new link routes remain held.
+- Status: **OP-11 concurrency admission only accepted by the CTO under the CEO’s delegation**, after the CTO’s full read and independent review. [T37f1a](../plan/tasks/T37.md#t37f1a-bound-existing-joining-first-step-work) records the exact build scope released by the CTO at `47b841d4`. The remaining decisions and all six new link routes remain held.
 - Date: 2027-01-01. Baseline: `c2a3c741`. Card: [T37f1](../plan/tasks/T37.md#t37f1-link-a-second-device-on-the-private-test-server).
 - Sources: [SCR-060](060-http-binding.md), [SCR-070](070-invites-and-enrolment.md), [SCR-071](071-device-link-and-recovery.md), [SCR-081](081-keys-devices-alias-labels.md), [SCR-101](101-enrolment-wire-forms.md), [T37c](../plan/status/T37c.md), [T37d](../plan/status/T37d.md), [T37e2](../plan/status/T37e2.md), SCR-195's disposable single-edge ruling, and [SCR-205](205-joining-state-mismatch-response.md).
 - Protected parts: B5.6 HTTP admission and refusals, B5.7 caller and completion rules. INV-4, INV-7, INV-11 and INV-12 still apply. No new credential, account access, schema, algorithm, wire object or external dependency is requested.

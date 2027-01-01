@@ -1,6 +1,7 @@
 # SCR-181: Startup tests extended by T47b1a
 
-- Status: proposed, 2027-01-01
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01
+- Review: independent Astra approval and CTO read at `592dbcc3`.
 - Spec sections changed: none
 - Protected parts touched: none
 - Invariants changed: none

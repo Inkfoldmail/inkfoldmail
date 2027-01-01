@@ -231,17 +231,16 @@ impl OwnLink for Issue {
     async fn ready(&self) {
         let mut work = self.work.lock().await;
         while self.waiting().is_none() {
-            let running = match work.running.as_mut() {
-                Some(running) => running,
-                None => {
-                    sleep_until(work.next).await;
-                    let issuing = Arc::clone(&self.issuing);
-                    let now = (issuing.clock)();
-                    let last = work.sent.filter(|(_, at)| now.saturating_sub(*at) < DAY);
-                    let last = last.map(|(hash, _)| hash);
-                    work.running
-                        .insert(spawn_blocking(move || issuing.step(last)))
-                }
+            let running = if let Some(running) = work.running.as_mut() {
+                running
+            } else {
+                sleep_until(work.next).await;
+                let issuing = Arc::clone(&self.issuing);
+                let now = (issuing.clock)();
+                let last = work.sent.filter(|(_, at)| now.saturating_sub(*at) < DAY);
+                let last = last.map(|(hash, _)| hash);
+                work.running
+                    .insert(spawn_blocking(move || issuing.step(last)))
             };
             let step = running.await;
             work.running = None;
@@ -264,8 +263,8 @@ impl OwnLink for Issue {
     }
 
     /// The same container until it is written.
-    async fn ask(&self) -> Option<OwnFrame> {
-        self.waiting().clone().map(OwnFrame::Directory)
+    fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
+        std::future::ready(self.waiting().clone().map(OwnFrame::Directory))
     }
 
     fn written(&self) {

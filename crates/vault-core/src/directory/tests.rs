@@ -33,7 +33,9 @@ fn public() -> [u8; 32] {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::new(), |hex, byte| format!("{hex}{byte:02x}"))
 }
 
 fn runtime() -> Runtime {
@@ -512,7 +514,7 @@ fn one_after_welcome_one_after_a_change_one_after_a_day_and_none_in_between_2() 
         assert!(second.version > first.version);
         assert_eq!(second.find("sales"), Some(BOB));
         // Nothing until the day is over, and then one.
-        let almost = DAY - Duration::from_secs(60);
+        let almost = Duration::from_mins(24 * 60 - 1);
         assert_eq!(edge.hear(almost).await, None);
         let third = edge.directory(Duration::from_secs(80), &vault).await;
         assert!(third.version > second.version);
@@ -577,7 +579,7 @@ fn a_ready_that_is_dropped_keeps_the_step_that_it_began() {
             {
                 let mut ready = pin!(link.ready());
                 poll_fn(|context| {
-                    let _ = ready.as_mut().poll(context);
+                    let _state = ready.as_mut().poll(context);
                     Poll::Ready(())
                 })
                 .await;
@@ -613,6 +615,7 @@ const CHILD: &str = "T17D2_CHILD";
 /// issue and five minutes of a clock that is an hour behind.
 #[test]
 fn the_lines_that_a_test_reads() {
+    static SINCE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     if std::env::var_os(CHILD).is_none() {
         return;
     }
@@ -622,9 +625,7 @@ fn the_lines_that_a_test_reads() {
         let (connect, accepted) = mpsc::channel(1);
         let listen = Accepted(tokio::sync::Mutex::new(accepted));
         let mut issuing = vault.issuing(&vault.folder.join("routes-unconfirmed"));
-        let start = vault.start;
-        static SINCE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-        SINCE.set(start).unwrap();
+        SINCE.set(vault.start).unwrap();
         Arc::get_mut(&mut issuing).unwrap().lines =
             Lines::new(|| SINCE.get().map_or(Duration::ZERO, Instant::elapsed));
         let own = Directories(issuing);

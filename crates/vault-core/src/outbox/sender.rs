@@ -55,16 +55,16 @@ struct Counts {
 }
 
 impl Counts {
+    /// Audit heads come in ordinary running: they are in the line, and are no reason for one.
     fn any(&self) -> bool {
         [
             self.dropped,
-            self.audit_heads,
             self.busy,
             self.failed,
             self.rows_left,
             self.no_such_row,
             self.contradictions,
-        ] != [0; 7]
+        ] != [0; 6]
     }
 }
 
@@ -374,9 +374,13 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
                     self.counts.failed += 1;
                     return;
                 }
-                Status::Send {
-                    in_time: asked && (!listed || matches!(state, Ok(Some(AccountState::Active)))),
+                // Suspended after its `Submit`: nothing is written, and a `SubmitStop` frees the link for the others.
+                if asked && listed && !matches!(state, Ok(Some(AccountState::Active))) {
+                    let (status, stop) = (Status::Send { in_time: true }, Some(Reply::SubmitStop));
+                    self.talk.judged(account, id, status, stop, None, now);
+                    return;
                 }
+                Status::Send { in_time: asked }
             }
             OutSaidCode::Later(seconds) => Status::Later(seconds),
             OutSaidCode::NotYet(seconds) => Status::NotYet(seconds),
@@ -655,6 +659,8 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             let edge_store = i64::try_from(store.seq).map_err(|_| Trouble::System)?;
             let step = Begin::Sending { edge_store };
             if !self.queue.begin(uuid, next.id.0, step, time)? {
+                // A cancel won: another row may be ready.
+                self.pass_due = true;
                 return Ok(());
             }
         }

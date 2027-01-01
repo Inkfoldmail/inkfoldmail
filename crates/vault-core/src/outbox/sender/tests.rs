@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
+use inkfold_evp::AuditHead;
 use inkfold_ingest::{OutSaid, Own, OwnFrame, OwnLink, Port};
 use inkfold_store::{
     AccountStore, AuthContext, BlobId, Budget, CreateAccount, Created, MessageStore, NewSubmission,
@@ -71,6 +72,7 @@ struct Hooks {
     body: Mutex<Option<Vec<u8>>>,
     keys_fail: AtomicBool,
     ids_fail: AtomicBool,
+    state_fails: AtomicBool,
     /// Runs once, before the call: what somebody else does in between.
     before_due: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     before_begin: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -165,6 +167,9 @@ impl System for TestSystem {
     }
 
     fn account_state(&self, account: AccountId) -> Result<Option<AccountState>, SystemError> {
+        if self.hooks.state_fails.load(SeqCst) {
+            return Err(SystemError::DamagedRow);
+        }
         System::account_state(&self.inner, account)
     }
 
@@ -1444,19 +1449,24 @@ fn a_wait_of_a_row_that_is_gone_is_dropped() {
     assert_eq!(sender.talk.wake_at(sender.now), None);
 }
 
-/// OP-10: an account that is suspended between the `Submit` and the `Send` gets no piece.
+/// OP-10: an account that is suspended between the `Submit` and the `Send` gets no piece. It gets a `SubmitStop`, so
+/// that the others do not wait for the 120 s.
 #[test]
 fn an_account_suspended_after_the_submit_gets_no_piece() {
-    let (vault, mut sender, _, mut edge) = up(&[1]);
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2]);
     vault.submit(1, 1);
     until_asked(&mut edge, &mut sender);
+    vault.submit(2, 1);
+    handle.woken(account(2));
     vault.set_state(1, "suspended");
     edge.run(&mut sender);
-    assert_eq!((edge.pieces, edge.stops), (0, 0));
-    // Nor later: the wait for the answer ends without one.
+    // The one piece is the other account's, which goes at once.
+    assert_eq!((edge.sent(1, 1), edge.sent(2, 1)), (0, 1));
+    assert_eq!((edge.pieces, edge.stops), (1, 1));
+    // Nor later.
     pass(120);
     edge.run(&mut sender);
-    assert_eq!((edge.pieces, edge.stops, edge.asked.len()), (0, 0, 1));
+    assert_eq!((edge.pieces, edge.stops, edge.asked.len()), (1, 1, 2));
 }
 
 /// A number that cannot be kept: nothing is written, and nothing is sent on that link, also if an earlier
@@ -1587,6 +1597,242 @@ fn the_process_whose_lines_are_read() {
     // The next summary comes a minute later.
     pass(61);
     edge.status((account(0xab), sid(0xabad)), OutSaidCode::Delivered);
+    edge.run(&mut sender);
+}
+
+/// M1: of two ready rows the member cancels the first just before `begin`.
+#[test]
+fn a_cancel_that_wins_lets_the_next_ready_row_go_at_once() {
+    let (vault, mut sender, handle, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    vault.submit(1, 1);
+    vault.submit(1, 2);
+    let store = Arc::clone(&vault.store);
+    *vault.hooks.before_begin.lock().unwrap() =
+        Some(Box::new(move || assert!(cancel(&store, 1, 1))));
+    handle.woken(account(1));
+    edge.run(&mut sender);
+    assert_eq!((edge.sent(1, 1), edge.sent(1, 2)), (0, 1));
+}
+
+/// An `OutDone` that is not yet written fills the slot while the account is looked at.
+#[test]
+fn a_look_that_finds_the_slot_taken_owes_one_more_pass() {
+    let (vault, mut sender, handle, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    edge.status((account(9), sid(1)), OutSaidCode::Delivered);
+    edge.push();
+    sender.step();
+    vault.submit(1, 1);
+    handle.woken(account(1));
+    sender.step();
+    edge.run(&mut sender);
+    assert_eq!(edge.sent(1, 1), 1);
+}
+
+#[test]
+fn an_owed_out_done_goes_before_the_next_piece() {
+    let (vault, mut sender, _, mut edge) = up(&[1]);
+    vault.submit_body(1, 1, &[7; 70_000], None);
+    until_asked(&mut edge, &mut sender);
+    // The `Send`: the first piece is in the slot, and not written while the final code comes.
+    edge.push();
+    sender.step();
+    edge.status((account(9), sid(1)), OutSaidCode::Delivered);
+    edge.push();
+    sender.step();
+    let first = edge.pull().unwrap();
+    assert_eq!(size_of_frame(&first), (2, 65_536));
+    edge.take(first);
+    sender.step();
+    assert_eq!(size_of_frame(&edge.pull().unwrap()), (4, 0));
+}
+
+#[test]
+fn an_account_that_is_gone_is_forgotten_with_its_waits() {
+    let (vault, mut sender, handle, mut edge) = up(&[1]);
+    edge.instead = [OutSaidCode::NotYet(86_400)].into();
+    vault.submit(1, 1);
+    edge.run(&mut sender);
+    assert!(sender.talk.wake_at(sender.now).is_some());
+    vault.sql("DELETE FROM account");
+    handle.woken(account(1));
+    edge.run(&mut sender);
+    assert_eq!(sender.talk.wake_at(sender.now), None);
+    assert!(sender.waiting.is_empty());
+}
+
+/// OP-4: a wait that begins while the wall clock is behind is counted from the last time used.
+#[test]
+fn a_wait_that_begins_after_the_clock_went_back_is_not_ended_by_the_old_time() {
+    let (vault, mut sender, handle, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    WALL.set(NOW - 3600);
+    edge.instead = [OutSaidCode::NotYet(100)].into();
+    vault.submit(1, 1);
+    handle.woken(account(1));
+    edge.run(&mut sender);
+    assert_eq!(edge.asked.len(), 1);
+    WALL.set(NOW - 3500);
+    handle.woken(account(1));
+    edge.run(&mut sender);
+    assert_eq!(edge.asked.len(), 1);
+}
+
+#[test]
+fn the_out_dones_that_wait_are_dropped_with_their_link() {
+    let (_vault, mut sender, handle, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    for n in 1..=3 {
+        edge.status((account(9), sid(n)), OutSaidCode::Delivered);
+        edge.push();
+    }
+    sender.step();
+    assert!(!sender.dones.is_empty());
+    edge.connect(&handle);
+    edge.run(&mut sender);
+    assert!(edge.confirmed.is_empty());
+}
+
+/// The summary line is not written within a minute of the last one, so the counts stay to be read.
+fn hold_the_summary(sender: &mut TestSender) {
+    sender.said[Line::Summary as usize] = Some(clock());
+}
+
+const HEAD: AuditHead = AuditHead {
+    seq: 1,
+    hash: [1; 32],
+};
+
+#[test]
+fn what_is_dropped_is_counted() {
+    let vault = Vault::new(&[1]);
+    let (mut sender, handle) = vault.sender();
+    hold_the_summary(&mut sender);
+    let mut edge = Edge::new();
+    edge.connect(&handle);
+    edge.out.clear();
+    handle.audit_head(HEAD);
+    handle.audit_head(HEAD);
+    // One before the `OutStore` of its link.
+    edge.status((account(9), sid(0)), OutSaidCode::Delivered);
+    edge.push();
+    sender.step();
+    assert_eq!((sender.counts.dropped, sender.counts.audit_heads), (1, 2));
+    // And two over the bound.
+    edge.out_store();
+    for n in 1..=130 {
+        edge.status((account(9), sid(n)), OutSaidCode::Delivered);
+    }
+    while edge.push() {}
+    sender.step();
+    assert_eq!(sender.counts.dropped, 3);
+}
+
+#[test]
+fn a_restored_vault_counts_what_it_drops() {
+    let vault = Vault::new(&[1]);
+    let (mut sender, handle) = vault.sender_restored(true);
+    hold_the_summary(&mut sender);
+    let mut edge = Edge::new();
+    edge.connect(&handle);
+    for n in 0..2 {
+        edge.status((account(1), sid(n)), OutSaidCode::Delivered);
+    }
+    while edge.push() {}
+    sender.step();
+    assert_eq!(sender.counts.dropped, 3);
+}
+
+#[test]
+fn a_send_whose_account_cannot_be_read_is_counted() {
+    let (vault, mut sender, _, mut edge) = up(&[1]);
+    hold_the_summary(&mut sender);
+    vault.submit(1, 1);
+    until_asked(&mut edge, &mut sender);
+    vault.hooks.state_fails.store(true, SeqCst);
+    edge.push();
+    sender.step();
+    assert_eq!(sender.counts.failed, 1);
+}
+
+/// `step` answers `true` for a second wake that waits.
+#[test]
+fn a_second_woken_account_is_more_to_do() {
+    let (_vault, mut sender, handle, mut edge) = up(&[1, 2]);
+    edge.run(&mut sender);
+    handle.woken(account(1));
+    handle.woken(account(2));
+    assert!(sender.step());
+    assert!(!sender.step());
+}
+
+/// And for a send pass that has accounts left, with nothing else to do.
+#[test]
+fn a_send_pass_under_way_is_more_to_do() {
+    let (vault, mut sender, _, mut edge) = up(&[1, 2]);
+    vault.hooks.keys_fail.store(true, SeqCst);
+    vault.submit_body(1, 1, b"held", Some(NOW + 60));
+    vault.submit(2, 1);
+    edge.run(&mut sender);
+    pass(60);
+    assert!(sender.step());
+    assert!(!sender.step());
+}
+
+/// A round over 30 accounts: `run` that slept a second after each would not reach the last one in time.
+#[test]
+fn run_does_not_sleep_while_there_is_more_to_do() {
+    let accounts: Vec<u8> = (1..=30).collect();
+    let vault = Vault::new(&accounts);
+    let (sender, handle) = vault.sender();
+    let mut edge = Edge::new();
+    edge.connect(&handle);
+    edge.push();
+    vault.submit(30, 1);
+    std::thread::spawn(move || sender.run());
+    let until = Instant::now() + Duration::from_secs(20);
+    while edge.asked.is_empty() {
+        assert!(Instant::now() < until, "nothing was offered");
+        match edge.pull() {
+            Some(frame) => edge.take(frame),
+            None => std::thread::yield_now(),
+        }
+    }
+}
+
+/// Audit heads are no news: alone they write no line, and they are in the line that something else writes.
+#[test]
+fn audit_heads_alone_write_no_line() {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let test = format!("{module}::the_process_of_the_audit_heads");
+    let child = Command::new(env::current_exe().unwrap())
+        .args([&test, "--exact", "--nocapture"])
+        .env(CHILD, "yes")
+        .output()
+        .unwrap();
+    let output = String::from_utf8([child.stdout, child.stderr].concat()).unwrap();
+    assert!(child.status.success(), "{output}");
+    assert_eq!(output.matches("left something").count(), 1, "{output}");
+    assert!(output.contains("audit_heads=\"2\""), "{output}");
+}
+
+#[test]
+fn the_process_of_the_audit_heads() {
+    if env::var_os(CHILD).is_none() {
+        return;
+    }
+    inkfold_obs::log_to("vault-core", std::io::stderr()).unwrap();
+    let (_vault, mut sender, handle, mut edge) = up(&[1]);
+    handle.audit_head(HEAD);
+    handle.audit_head(HEAD);
+    edge.run(&mut sender);
+    pass(61);
+    edge.run(&mut sender);
+    // A status before the `OutStore` of its link is dropped.
+    edge.connect(&handle);
+    edge.out.clear();
+    edge.status((account(1), sid(1)), OutSaidCode::Delivered);
     edge.run(&mut sender);
 }
 

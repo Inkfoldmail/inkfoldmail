@@ -2033,6 +2033,24 @@ fn a_row_with_no_wake_goes_within_28_steps_under_a_wake_before_every_step() {
     assert_eq!(edge.asked, [(account(3), sid(1))]);
 }
 
+/// And under the pass alone: a suspended account has a hold that ends before every step, so a pass is owed each time.
+#[test]
+fn a_row_with_no_wake_goes_while_holds_keep_ending() {
+    let (vault, mut sender, _, mut edge) = up(&[1, 2]);
+    vault.set_state(1, "suspended");
+    for n in 1..=100 {
+        vault.submit_body(1, n, b"held", Some(NOW + 900 + u64::from(n)));
+    }
+    edge.run(&mut sender);
+    vault.submit(2, 1);
+    pass(900);
+    for _ in 0..28 {
+        pass(1);
+        edge.turn(&mut sender);
+    }
+    assert_eq!(edge.asked, [(account(2), sid(1))]);
+}
+
 /// The count starts again at each look of the round, also the last one of a round.
 #[test]
 fn the_round_has_every_ninth_look_and_the_count_starts_again() {

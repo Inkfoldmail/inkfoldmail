@@ -2176,10 +2176,16 @@ dependencies = [
  "ed25519-dalek",
  "inkfold-authsvc",
  "inkfold-config",
+ "inkfold-crypto",
+ "inkfold-envelope",
  "inkfold-evp",
+ "inkfold-keybundle",
+ "inkfold-pgp",
+ "inkfold-signed",
  "inkfold-store",
  "inkfold-tenancy",
  "proptest",
+ "rustls",
  "sha2 0.11.3",
 ]
 

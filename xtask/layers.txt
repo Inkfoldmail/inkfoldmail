@@ -232,6 +232,8 @@ allow inkfold-testkit ed25519-dalek sha2
 dev-allow inkfold-testkit inkfold-config inkfold-tenancy inkfold-authsvc
 # Card T31a2, for its tests: they hand a record to `edge-spool` and read the row that `vault-core` stored.
 dev-allow inkfold-testkit inkfold-evp inkfold-store
+# Card T31a3 receipt: disposable fixtures, SMTP TLS and member-side inspection.
+dev-allow inkfold-testkit inkfold-signed inkfold-keybundle inkfold-pgp inkfold-envelope inkfold-crypto rustls
 
 # Layering rule 1: admin code never sees account-database types.
 never inkfold-admin-api inkfold-store

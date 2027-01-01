@@ -58,6 +58,20 @@ mod tests {
     const DKIM_ED25519: &str = "the Ed25519 key of DKIM";
     const DKIM_RSA: &str = "the RSA key of DKIM";
 
+    mod receipt;
+
+    #[test]
+    #[ignore = "root on a Linux machine that is thrown away"]
+    fn smtp_mail_reaches_the_recipient_inbox() {
+        receipt::run().unwrap();
+    }
+
+    #[test]
+    #[ignore = "started by the receipt harness as vault-core"]
+    fn inspect_smtp_receipt() {
+        receipt::inspect().unwrap();
+    }
+
     // ---- Without an install: these run everywhere.
 
     /// The worked example of SCR-033, computed there without our code.

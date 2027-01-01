@@ -1051,16 +1051,9 @@ mod tests {
                     install.plant("an id of the record", form)?;
                 }
             }
-            let [first, second] = edge_sig();
-            for part in [
-                &Sent::pkesk()[..16],
-                &Sent::envelope()[..16],
-                &sent.body()[..16],
-                &first[..16],
-                &second[..16],
-            ] {
-                install.plant("bytes of the record", part)?;
-                install.plant("bytes of the record", hex(part).as_bytes())?;
+            for part in record_windows() {
+                install.plant("bytes of the record", &part)?;
+                install.plant("bytes of the record", hex(&part).as_bytes())?;
             }
             make_accounts(install)?;
             start_keyd(install, &folder)?;
@@ -1112,6 +1105,17 @@ mod tests {
         let bytes = patterned(0x55, 64);
         let (first, second) = bytes.split_at(32);
         [first.try_into().unwrap(), second.try_into().unwrap()]
+    }
+
+    /// Every 16 bytes that a part of a record or `edge_sig` can have, so that a run from anywhere in one is found: the
+    /// 251 starts of the period for each of the three fills, and the 49 of the 64 bytes of `edge_sig`.
+    fn record_windows() -> Vec<Vec<u8>> {
+        let mut parts = [PKESK.0, ENVELOPE.0, SEIPD]
+            .map(|fill| patterned(fill, 251 + 15))
+            .to_vec();
+        parts.push(edge_sig().concat());
+        let windows = parts.iter().flat_map(|part| part.windows(16));
+        windows.map(<[u8]>::to_vec).collect()
     }
 
     fn record(account: [u8; 16], number: u8, seipd: u32) -> Sent {

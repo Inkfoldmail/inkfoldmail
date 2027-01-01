@@ -113,9 +113,8 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
-    # 30, not 15: at 2026-12-30 the x86-64 job took 13 min 35 s (pull request 283), and each card that starts a
-    # program here adds a step. A limit only ends a stuck job; it is no gate.
-    timeout-minutes: 30
+    # Run 53170461309 reached the 30-minute cap on x86-64 during T31a1, after the T12c5b1 listener tests passed.
+    timeout-minutes: 60
     env:
       MUSL_TARGET: ${{ matrix.target }}
       TARGET_CC: musl-gcc

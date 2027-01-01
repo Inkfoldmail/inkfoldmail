@@ -180,7 +180,7 @@ impl<S: Standing> OfOne<S> {
     fn revoke_device_for_test(
         &mut self,
         revoke: &revocation::Revoke,
-        call: AllowedCall<'_>,
+        call: &AllowedCall<'_>,
         arguments: Arguments,
     ) -> Result<Answer, MethodErrorType> {
         let runtime =
@@ -290,7 +290,7 @@ impl<S: Standing> Handlers for OfOne<S> {
         if method == Method::DeviceRevoke
             && let Some(revoke) = self.revoke_for_test.clone()
         {
-            return self.revoke_device_for_test(&revoke, call, arguments);
+            return self.revoke_device_for_test(&revoke, &call, arguments);
         }
         let row = self.table.iter().find(|row| row.0 == method);
         let push = self.system.is_some()

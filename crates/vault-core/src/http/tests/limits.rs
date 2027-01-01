@@ -135,6 +135,7 @@ fn the_starting_values_are_those_of_the_card() {
         others,
         uploads,
         downloads,
+        strangers,
         connections,
         ceiling,
     } = Limits::START;
@@ -147,6 +148,7 @@ fn the_starting_values_are_those_of_the_card() {
     assert_eq!((others, uploads, downloads), (4, 32, 32));
     assert_eq!(download.as_secs(), 900);
     assert_eq!((connections, ceiling), (1_000, 75_497_472));
+    assert_eq!(strangers, 16);
 }
 
 #[test]

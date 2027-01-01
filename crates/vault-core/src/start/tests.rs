@@ -410,7 +410,11 @@ impl Home {
             .spawn()
             .unwrap();
         let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(keys).unwrap();
+        // A build without the feature refuses without reading, so it can be gone before the keys are written.
+        if let Err(error) = stdin.write_all(keys) {
+            let gone = error.kind() == io::ErrorKind::BrokenPipe;
+            assert!(gone && cfg!(not(feature = "test-install")), "{error}");
+        }
         Started {
             child,
             stdin: Some(stdin),

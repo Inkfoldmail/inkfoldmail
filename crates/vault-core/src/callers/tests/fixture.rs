@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::future::ready;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -22,7 +23,10 @@ use inkfold_tenancy::system::{
     self as tenancy, Founding, InviteScope, Joining, Lifetime, NewInvite, QuotaLimit, SystemDb,
 };
 use inkfold_tenancy::{AccountDbPool, open_database};
-use inkfold_wire::{AccountId, Answer as Written, Arguments, Bytes, MethodErrorType, write};
+use inkfold_wire::{
+    AccountId, Answer as Written, Arguments, Bytes, LoginStart, MethodErrorType, RefreshRequest,
+    write,
+};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -30,11 +34,13 @@ use zeroize::Zeroizing;
 
 use super::super::*;
 use crate::http::answer::Nonce;
+use crate::http::answer::{Answer, Refusal};
 use crate::http::api::{Api, Logins as LoginNames, Methods, NoLogin};
-use crate::http::serve::{Limits, Settings as ServerSettings, listen};
+use crate::http::serve::{Finish, Limits, Settings as ServerSettings, Strangers, listen};
 use crate::logins::fake::{Fake, Reply as Says, answers, frame};
 use crate::logins::{Pool, Settings};
 use crate::upload_store::UploadStore;
+use inkfold_authsvc::gate::Signed;
 
 pub const BASE: &str = "https://vault.example.org";
 const FOUNDED: i64 = 1_798_000_000;
@@ -313,6 +319,21 @@ impl Shared {
                 nonce
             },
         )
+    }
+}
+
+// No test of this file sends a call without a token.
+impl Strangers for Shared {
+    fn login_start(&self, _: LoginStart, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn login_finish(&self, _: Finish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
     }
 }
 

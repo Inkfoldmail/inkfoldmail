@@ -203,7 +203,7 @@ Nobody gets in by it. The member's other devices are shut out for as long as it 
   | 16 registered devices for each account (SCR-061, on two proposed ADRs) | 4,000 | 296 to 500 MB |
   | **the worst case:** the same with the 4 web sessions that SCR-082 allows an account beside them, and the one cache of each account for callers without a device (2026-12-31) | 5,250 | **388 to 656 MB** (*worked out*: 5,250 × 74 KB and × 125 KB) |
 
-  - 750 is the load of the tests and no limit. **The worst case is above the whole budget.** It needs every device of every member to send more than 8 signed requests a second, so all members would have to be hostile together. One hostile member with 20 caches takes 1.5 to 2.5 MB.
+  - 750 is the load of the tests and no limit. **The worst case is above the whole budget.** It needs every device of every member to send more than 8 signed requests a second, so all members would have to be hostile together. One hostile member with 21 caches takes 1.6 to 2.6 MB.
   - The table holds only if the caches of revoked devices are dropped. If they stayed, one member could fill 256 more one after the other, one for each revoked id that SCR-082 counts: 272 caches, 20 to 34 MB.
   - **A noted limit for T22b6.** The 16 rests on two proposed ADRs, and **no card enforces it yet, so today nothing bounds the caches of an account.** The module does not know the number. A total for the account would be a new mechanism, and a full one would again shut out the other devices.
   - **Owed before real mail:** a ruled number of devices, enforced by the cards that register them, and a measurement in T22d3 or the soak test.

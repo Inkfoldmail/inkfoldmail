@@ -1,6 +1,6 @@
-//! Step 6 of the start: the link's private key (SCR-074, part 2). Only a test install has a way to get it, from standard
-//! input, and only a build with the feature `test-install` contains it. **This is no format for keys at rest.** The key
-//! is checked and handed to the link (card T20d2).
+//! Step 6 of the start: the link's private key and the seed of the Directory key (SCR-074, part 2; SCR-122). Only a test
+//! install has a way to get them, from standard input, and only a build with the feature `test-install` contains it.
+//! **This is no format for keys at rest.** The keys are checked and handed to the link (card T20d2) and to the Directory (card T17d2).
 //!
 //! Not reviewed by a cryptographer. For disposable test keys only.
 

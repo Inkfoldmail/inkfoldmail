@@ -80,7 +80,11 @@ pub(crate) const IDS: Ids = Ids {
 pub(crate) fn doctor(vault: &Path, web: [Line; 2], out: &mut impl Write) -> io::Result<u8> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok();
     let now = now.map(|since| since.as_secs());
-    report(inspect(vault, &IDS, now, free(vault)), web, out)
+    report(
+        inspect(vault, Path::new("/"), &IDS, now, free(vault)),
+        web,
+        out,
+    )
 }
 
 /// Writes the lines, then the two web lines.
@@ -98,9 +102,10 @@ pub(crate) fn report(lines: Vec<Line>, web: [Line; 2], out: &mut impl Write) -> 
 }
 
 /// One line for each check. `now` is in seconds since 1970 UTC, `None` if the clock is before 1970; `space` is
-/// what [`free`] gave. Both are values, so that no test depends on the machine.
+/// what [`free`] gave. `top` is the highest ancestor checked, normally `/`.
 pub(crate) fn inspect(
     vault: &Path,
+    top: &Path,
     ids: &Ids,
     now: Option<u64>,
     space: Option<(u64, u64)>,
@@ -129,6 +134,7 @@ pub(crate) fn inspect(
         ("old login folder", old_login_folder(&data, data_is_dir)),
         ("copies below data", copies(&data)),
         ("logins in data", logins(&data, ids.logins_of)),
+        ("folders above", folders_above(vault, top, ids.root)),
     ]
     .into_iter()
     .map(|(name, (outcome, text))| Line {
@@ -424,6 +430,39 @@ fn vault_folder(vault: &Path, root: u32) -> Verdict {
         _ => {
             fail("the vault's folder must be a directory of root's that no other user can write in")
         }
+    }
+}
+
+/// Whether every folder above `vault`, up to `top`, is root's, and only root may write in it. From the top down,
+/// so that no link is followed on the way to the next one. A path that is not below `top` has nothing that
+/// could be looked at, and is refused.
+pub(crate) fn above_is_roots(vault: &Path, top: &Path, root: u32) -> io::Result<bool> {
+    if !vault.starts_with(top) {
+        return Ok(false);
+    }
+    let above: Vec<&Path> = vault
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| folder.starts_with(top))
+        .collect();
+    for folder in above.into_iter().rev() {
+        let found = fs::symlink_metadata(folder)?;
+        if !(found.is_dir() && found.uid() == root && found.mode() & 0o022 == 0) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn folders_above(vault: &Path, top: &Path, root: u32) -> Verdict {
+    match above_is_roots(vault, top, root) {
+        Ok(true) => {
+            pass("every folder above the vault's folder is root's and only root may write in it")
+        }
+        Ok(false) => fail(
+            "a folder above the vault's folder is not a folder of root's that only root may write in",
+        ),
+        Err(_) => fail("a folder above the vault's folder cannot be looked at"),
     }
 }
 

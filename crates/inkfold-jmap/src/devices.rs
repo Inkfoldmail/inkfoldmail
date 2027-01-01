@@ -7,7 +7,7 @@ use inkfold_wire::{
     DeviceProperty as Property, Given, MethodErrorType, UnsignedInt,
 };
 
-use crate::Ready;
+use crate::{Ready, store_failed};
 
 const MAX_ANSWER: usize = 8_388_608;
 
@@ -42,7 +42,7 @@ pub fn device_get(
     Ok(Box::new(move |handle| {
         let failure = |_| MethodErrorType::ServerFail;
         let index = index()?;
-        let stored = handle.devices().map_err(|_| MethodErrorType::ServerFail)?;
+        let stored = handle.devices().map_err(store_failed)?;
         let all = ids.is_none();
         let mut absent: BTreeSet<_> = ids.into_iter().flatten().collect();
         let mut answer = DeviceGetAnswer {

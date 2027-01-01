@@ -666,7 +666,7 @@ the `newState` of its answer for the next one. New mail changes the state of `En
 | Entries in a `/get` or `/set` | 256 |
 | Ids in one answer of `/changes` | 4,096 |
 | An upload | 75,497,472 bytes (72 MiB) |
-| Mailboxes; aliases; devices | 256; 256; 16 |
+| Mailboxes; aliases; non-revoked devices | 256; 256; 16 |
 | A name or a label, encrypted | 1,024 bytes |
 | Messages sent, for an account | 300 a day and 30 a minute. An administrator can raise the daily number, to 2,000 at most |
 | Recipients of a message | 100. Count your own copy (11.4) |

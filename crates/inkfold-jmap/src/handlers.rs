@@ -5,7 +5,7 @@
 use inkfold_store::{AccountHandle, StoreError};
 use inkfold_wire::{Answer, Arguments, MethodErrorType};
 
-use crate::Method;
+use crate::{Method, mail};
 
 #[cfg(test)]
 mod tests;
@@ -18,7 +18,13 @@ pub type Ready = Box<dyn FnOnce(&AccountHandle) -> Result<Answer, MethodErrorTyp
 pub type Handler = fn(Arguments) -> Result<Ready, MethodErrorType>;
 
 /// The methods that this version has. A method that is not here is answered `unknownMethod`.
-pub static HANDLERS: &[(Method, Handler)] = &[];
+pub static HANDLERS: &[(Method, Handler)] = &[
+    (Method::MailboxGet, mail::mailbox::get),
+    (Method::MailboxChanges, |a| mail::changes::mailbox(a)),
+    (Method::EncryptedEmailChanges, |a| mail::changes::email(a)),
+    (Method::EncryptedEmailQuery, mail::list::query),
+    (Method::ThreadGet, mail::list::threads),
+];
 
 /// What the client hears when the store fails (SCR-060, decision 3).
 #[must_use]

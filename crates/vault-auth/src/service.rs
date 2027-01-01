@@ -2,10 +2,11 @@
 //! fails ends it, with a log line. It never tries again: that is the supervisor's.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use inkfold_authsvc::database::AuthAfterRestore;
 use inkfold_authsvc::opaque::ServerSetup;
 use inkfold_authsvc::tokens::Rules;
 use inkfold_obs::{Registry, error, info};
@@ -74,6 +75,11 @@ pub fn run(
             return End::NotStarted;
         }
     };
+    // A restored database is closed before anybody can ask, so before the socket is there.
+    if close_after_restore(&settings.database, &answers).is_none() {
+        error!("a restore is not closed");
+        return End::NotStarted;
+    }
     match held
         .bind()
         .and_then(|socket| serve(socket, answers, settings.listener, quit))
@@ -81,6 +87,16 @@ pub fn run(
         Ok(()) => End::Quit,
         Err(error) => no_listener(&error),
     }
+}
+
+/// SCR-078, R2, if the folder of the database has the mark `closing`. The mark goes only after the closing is on disk.
+/// `None` for every failure, also for a mark that is no plain file.
+fn close_after_restore(database: &Path, answers: &Answers) -> Option<()> {
+    if let Some(mark) = AuthAfterRestore::found(database.parent()?).ok()? {
+        answers.close_all(&mark).ok()?;
+        mark.finish().ok()?;
+    }
+    Some(())
 }
 
 fn no_listener(error: &io::Error) -> End {

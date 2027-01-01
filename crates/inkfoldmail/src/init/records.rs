@@ -112,7 +112,11 @@ pub(crate) fn ask(input: &mut impl BufRead, out: &mut impl Write) -> Result<Answ
             // The fixed DMARC label has a leading underscore. Check the same length and
             // label boundaries with a letter there. The first domain's MX label is shorter.
             DomainName::parse(&format!("xdmarc.{}", name.as_str()))?;
-            (!domains.iter().any(|domain| domain.name == name)).then_some(Some(name))
+            let conflicts_with_mx = domains.first().is_some_and(|first| {
+                name.as_str().strip_prefix("mx1.") == Some(first.name.as_str())
+            });
+            (!conflicts_with_mx && !domains.iter().any(|domain| domain.name == name))
+                .then_some(Some(name))
         })?;
         let Some(name) = name else { break };
         let sends_elsewhere = question(
@@ -193,13 +197,10 @@ fn question<T>(
         let size = input
             .take((MAX_LINE_BYTES + 1) as u64)
             .read_until(b'\n', &mut bytes)?;
-        if size == 0 {
-            return Err(Refused::Ended);
-        }
         if size > MAX_LINE_BYTES {
             return Err(Refused::TooLong);
         }
-        let line = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
+        let line = bytes.strip_suffix(b"\n").ok_or(Refused::Ended)?;
         if let Some(value) = std::str::from_utf8(line).ok().and_then(&parse) {
             return Ok(value);
         }

@@ -159,6 +159,21 @@ fn questions_use_the_list_order_and_retry_only_the_wrong_answer() {
 }
 
 #[test]
+fn a_later_mail_domain_cannot_share_the_mx_name() {
+    let input =
+        "example.org\nno\nMX1.example.org\nexample.net\nno\n\n192.0.2.10\n2001:db8::10\nno\n";
+    let mut out = Vec::new();
+    let parsed = ask(&mut input.as_bytes(), &mut out).unwrap();
+    assert_eq!(parsed.domains[1].name.as_str(), "example.net");
+    assert_eq!(round_one(&parsed), format!("{FIRST}{SECOND}{NOTES}"));
+    assert!(
+        !String::from_utf8(out)
+            .unwrap()
+            .contains("with mx1.example.org")
+    );
+}
+
+#[test]
 fn eof_at_each_question_refuses_the_round_and_extra_answers_wait_unread() {
     let all = "example.org\nno\n\n192.0.2.10\n2001:db8::10\nyes\n\n";
     for size in std::iter::once(0).chain(all.match_indices('\n').map(|(at, _)| at + 1)) {
@@ -169,6 +184,11 @@ fn eof_at_each_question_refuses_the_round_and_extra_answers_wait_unread() {
             ));
         }
     }
+    let incomplete = "example.org\nno\n\n192.0.2.10\n\nyes\nmail.exa";
+    assert!(matches!(
+        ask(&mut incomplete.as_bytes(), &mut Vec::new()),
+        Err(Refused::Ended)
+    ));
     let tail = "extra\n";
     let input = format!("{all}{tail}");
     let mut input = input.as_bytes();

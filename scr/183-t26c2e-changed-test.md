@@ -1,6 +1,6 @@
 # SCR-183: The merged test that card T26c2e changes
 
-- Status: proposed, pending CTO review and acceptance
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01
 - Date: 2027-01-01
 - Spec sections changed: none
 - Protected parts touched: none by this request

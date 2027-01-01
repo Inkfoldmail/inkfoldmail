@@ -67,7 +67,7 @@ Found when train 21, which merges to `main` before this train, was merged in (ad
 | Test | Before | Now | Where what was lost is held |
 |---|---|---|---|
 | The fixture of `vault-core` `http/open/tests` (`http/open/tests/fixture.rs`, `system_db`) | `invite_owner`; logins `o` and `a` | `found(...)` with the domain `example.org`; logins `o@example.org` and `a@example.org` | Nothing lost: the same two accounts, roles and devices |
-| The tests of `http/open/tests.rs` that change the state of Anna (set up) | Five statements pick her by `login='a'` | `login='a@example.org'` | Nothing lost: the same row. No assert changed |
+| `the_order_of_the_checks`, `inv_4_a_reuse_on_a_suspended_account_still_revokes` (`http/open/tests.rs`, set up) | Five statements pick her by `login='a'` | `login='a@example.org'` | Nothing lost: the same row. No assert changed |
 | `inv_11_no_handler_opens_an_account` (`inkfold-jmap`, `tests/mail/main.rs`) | 8 files are read in this train, 6 in train 21 | 9 files: the files of both | Nothing lost: the words searched for are the same |
 
 ## Open questions

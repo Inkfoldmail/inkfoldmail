@@ -1,4 +1,4 @@
-# SCR-156: The one merged test that card T12c2b changes
+# SCR-156: The merged tests that card T12c2b changes
 
 - Status: accepted by the CTO under the CEO's delegation, 2027-01-01
 - Date: 2027-01-01
@@ -10,17 +10,18 @@
 
 ## What is asked
 
-The test install of `inkfold-testkit` now writes the certificate of port 25, and `DisposableKeys` has one more key, `port_25`, whose certificate that is. One merged test in `crates/inkfold-testkit/tests/install.rs` counts the keys, so its assertion changes. Its name stays.
+The test install of `inkfold-testkit` now writes the certificate of port 25, and `DisposableKeys` has one more key, `port_25`, whose certificate that is. Two merged tests in `crates/inkfold-testkit/tests/install.rs` change: one counts the keys, so its assertion changes, and one gains a case. Their names stay.
 
 | Test | Before | Now |
 |---|---|---|
 | `two_installs_share_no_key` | The four keys of two installs: 8 different ones | The five keys of two installs, `port_25` among them: 10 different ones |
+| `inv_8_edge_smtpd_takes_the_right_files_and_refuses_the_five_others` | The right files, and five others refused | The same, and without the certificate file: exit 1 and the line |
 
 Nothing else is allowed by this request. No test is renamed, moved, deleted or skipped.
 
 ## Why it is not weaker
 
-Every key that was compared is still compared, and the new one with them. A key that two installs shared would still make the count smaller than the expected one.
+Every key that was compared is still compared, and the new one with them. A key that two installs shared would still make the count smaller than the expected one. The other test keeps every assertion it had and gets one case more (the card's ruling 3).
 
 ## Open questions
 

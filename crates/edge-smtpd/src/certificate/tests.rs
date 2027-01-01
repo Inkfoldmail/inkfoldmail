@@ -250,6 +250,11 @@ fn inv_8_the_first_block_must_be_a_certificate() {
     let empty = "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n";
     assert_eq!(refused(&format!("{}{empty}", good())), Refused::NoDecode);
     assert_eq!(refused(empty), Refused::NotCertificate);
+    assert_eq!(
+        refused(&format!("{}{empty}{}", good(), good())),
+        Refused::NoDecode
+    );
+    assert_eq!(refused(&format!("{other}{empty}")), Refused::NoDecode);
 }
 
 #[test]

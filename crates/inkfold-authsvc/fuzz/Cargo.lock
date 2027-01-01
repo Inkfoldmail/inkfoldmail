@@ -384,6 +384,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "inkfold-audit"
+version = "0.0.0"
+dependencies = [
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "inkfold-authsvc"
 version = "0.0.0"
 dependencies = [
@@ -413,6 +420,7 @@ dependencies = [
 name = "inkfold-tenancy"
 version = "0.0.0"
 dependencies = [
+ "inkfold-audit",
  "rusqlite",
 ]
 

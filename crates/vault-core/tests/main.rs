@@ -9,6 +9,7 @@ use std::process::Command;
 #[cfg(test)]
 #[cfg(unix)]
 #[path = "../src/start/fixtures.rs"]
+#[cfg_attr(not(feature = "test-install"), expect(dead_code, reason = "a release has no client key"))]
 mod fixtures;
 
 #[test]
@@ -49,10 +50,11 @@ mod as_root {
     #[cfg(feature = "test-install")]
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use ed25519_dalek::{Signer, SigningKey};
     use inkfold_config::TEST_MARKER;
     use inkfold_tenancy::system::SystemDb;
 
-    use super::fixtures::{SEED, certificate, input, pkcs8, unhex};
+    use super::fixtures::{SEED, certificate, input, pkcs8};
 
     /// The finished program, where every user can run it.
     const PROGRAM: &str = "T20D_PROGRAM";
@@ -64,18 +66,25 @@ mod as_root {
     const RUN: &str = "/run/inkfoldmail";
     const HEALTH: &str = "/run/inkfoldmail/vault-health";
     const SOCKET: &str = "/run/inkfoldmail/vault-health/socket";
+    const AUTH: &str = "/run/inkfoldmail/auth-core";
+    const AUTH_USER: u32 = 47_202;
     const MARK: &str = "/var/lib/inkfoldmail/vault-core/config-mark";
     const LOG: &str = "/tmp/t20d-log";
 
-    /// The key that signed the two configurations below. Disposable.
-    const OWNER: &str = "4b8ac9c53d9a48521688e34dc1e5d4de0850c7edf9510fc5475917ff80c6ea97";
     /// The public half of the key of the link, as `certificate` has it, and that of an edge. The vault refuses its own key
     /// as the pin of an edge.
     const OWN_PUBLIC: &str = "a186b06137782fa3d7561e192859cb3a09f6331d2bff92c24d158651a8a9cc81";
     const EDGE_PUBLIC: &str = "48a3e244c7c9eee6a2960aed75280d370b4f0bdaa9719a09e1d295e1d3c4b000";
-    /// Of the configuration of a test install, and of any other.
-    const SIGNATURE_TEST: &str = "21af270ce9c8cd2d04296f55555b9dd8a25bc51c2b197a756df8e2402b61e2751bd07d1a424b25e67f0c224c2e04960d675acb41693f21c4c3b303b818d9de0a";
-    const SIGNATURE_REAL: &str = "09fa44a5a393015581979efc48a229ae4a992735868389170635b7442ca50e80175ae429073d78204dfb8dff608b68c6d7be0834fe9474c5c0c49cd959fff701";
+    /// The key of the clients, in PKCS#8, and its certificate, as `http/tls/tests.rs` makes them. Published, and
+    /// never used outside a test.
+    #[cfg(feature = "test-install")]
+    const CLIENT_KEY: &str = "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02010104207c436e39e227be9ed99cbb9dab4b15b0ca188456d9d9b515510042e99038df7ba1440342000437e766da2f6ae15595814adfe13a673d3945fd3793c96462492526acbd0a5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8";
+    const CLIENT_CERTIFICATE: &str = "3081fb3081aea003020102020101300506032b6570300f310d300b06035504030c04746573743020170d3230303130313030303030305a180f32303939303130313030303030305a300f310d300b06035504030c04746573743059301306072a8648ce3d020106082a8648ce3d0301070342000437e766da2f6ae15595814adfe13a673d3945fd3793c96462492526acbd0a5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8300506032b657003410000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+    /// The key that signs the configuration here. Disposable.
+    fn owner() -> SigningKey {
+        SigningKey::from_bytes(&[7; 32])
+    }
 
     /// The id of an install of the kind that this build takes, and another one of the same kind.
     fn install_ids() -> [[u8; 16]; 2] {
@@ -93,22 +102,23 @@ mod as_root {
         }
     }
 
-    /// Version 7, with the link alone, which is all that this program reads.
+    /// Version 7, with the link and the clients, which is all that this program reads.
     fn config() -> Vec<u8> {
         let id = format!("{:032x}", u128::from_be_bytes(install_ids()[0]));
-        let signature = if TEST_MARKER.is_some() {
-            SIGNATURE_TEST
-        } else {
-            SIGNATURE_REAL
-        };
         let certificate = certificate();
         let edge = certificate.replace(OWN_PUBLIC, EDGE_PUBLIC);
         assert_ne!(edge, certificate);
         let toml = format!(
-            "version = 7\ninstall_id = \"{id}\"\n[link]\nvault = \"127.0.0.1:7443\"\n\
-             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n"
+            "version = 7\ninstall_id = \"{id}\"\naccess = \"tailnet\"\n\
+             [link]\nvault = \"127.0.0.1:7443\"\n\
+             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n\
+             [client]\nlisten = \"127.0.0.1:8444\"\napi_name = \"vault.example.org\"\n\
+             certificate = \"{CLIENT_CERTIFICATE}\"\n"
         );
-        [unhex(signature), toml.into_bytes()].concat()
+        // SCR-033, decisions 2 and 4: the signature, then the text.
+        let length = (toml.len() as u64).to_be_bytes();
+        let message = [b"inkfoldmail/v1/sig/config", &length[..], toml.as_bytes()].concat();
+        [&owner().sign(&message).to_bytes()[..], toml.as_bytes()].concat()
     }
 
     fn set(path: &str, user: u32, group: u32, mode: u32) {
@@ -150,8 +160,12 @@ mod as_root {
                 set(&folder, USER, USER, 0o700);
             }
             set(HEALTH, USER, OPERATOR, 0o710);
+            // The folder of the socket of `vault-auth`, which the sandbox has a rule on. Nothing listens there.
+            fs::create_dir(AUTH).unwrap();
+            set(AUTH, AUTH_USER, USER, 0o710);
             file(&format!("{ETC}/config"), &config(), 0, 0o644);
-            file(&format!("{ETC}/owner-key"), &unhex(OWNER), 0, 0o644);
+            let public = owner().verifying_key().to_bytes();
+            file(&format!("{ETC}/owner-key"), &public, 0, 0o644);
             file(&format!("{ETC}/install-id"), &install_ids()[0], 0, 0o644);
             mark(6);
             let system = format!("{DATA}/system.db");
@@ -284,8 +298,13 @@ mod as_root {
     }
 
     #[cfg(feature = "test-install")]
+    fn keys() -> Vec<u8> {
+        input(&[&pkcs8(SEED), &super::fixtures::unhex(CLIENT_KEY)])
+    }
+
+    #[cfg(feature = "test-install")]
     fn serves(host: &Host) {
-        let mut started = host.start(&input(&[&pkcs8(SEED)]));
+        let mut started = host.start(&keys());
         started.stdin = None;
         until("serving", healthy);
         every_thread_is_confined(started.child.id());
@@ -348,7 +367,7 @@ mod as_root {
         // Steps 1 to 5 have no place to stop at, since `cfg(test)` is off in the program: kills at moments that
         // nobody chose.
         for _ in 0..50 {
-            let mut started = host.start(&input(&[&pkcs8(SEED)]));
+            let mut started = host.start(&keys());
             // Closed, so that a kill can land anywhere in the start.
             started.stdin = None;
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();

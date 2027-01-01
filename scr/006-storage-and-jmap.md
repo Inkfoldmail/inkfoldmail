@@ -2,7 +2,7 @@
 
 Only the part on shredding is written. The parts on message origin, restore and a member's view of routes are not.
 
-- Status: proposed; working reading of the CTO, 2026-12-30
+- Status: the part on shredding is **accepted by the CTO under the CEO's delegation, 2026-12-31, with the amendments at the end**, after the CTO's whole read and a Fable 5.2 check. Not reviewed by a human cryptographer; that review (B6.9) stays owed before real mail. The other parts are not written
 - Date: 2026-12-30
 - Author: card writer (Sonnet 5.6), for the CTO
 - Spec sections changed: B5.5 ("Crypto-shredding"); through SCR-061, the sentence of B5.6 on `destroy`
@@ -49,3 +49,20 @@ Only the part on shredding is written. The parts on message origin, restore and 
 1. **The bound for an account that is never used again.** *Observed* on `origin/main`: the start of the vault opens no account database and so checkpoints none (`crates/vault-core/src/start.rs:243-244`: "Step 7g for the account databases waits for a call that lists the accounts"). Pull request 273 (T32b2, merged) brought the code that opens each account database before anyone is served (`crates/inkfold-tenancy/src/upgrade.rs`); nothing outside the tests of `inkfold-tenancy` calls it yet, and it has no `wal_checkpoint`; whether its opening or closing empties a log was not measured. Recommendation (*judgment*): when that call is on `main`, decide whether the start checkpoints every account.
 2. **A second mark that only retries and blocks nothing**, in place of condition 2. It leaves the old bytes longer. Recommendation (*judgment*): no, keep one rule for settling.
 3. **Snapshots of the file system** are outside the vault's control. Recommendation (*judgment*): the operator's guide says so.
+
+## Amendments at acceptance (2026-12-31)
+
+Each replaces or adds to the sentence it names, and holds where the text above differs. They come from the Fable 5.2 check of 2026-12-31. The CTO takes all twelve.
+
+1. **Change 1, "What this protects", replace the first sentence with:** "What this protects, once the checkpoint has succeeded: the message cannot be opened by someone who later holds the member's key and reads the account's database, its log and its blob folder as the file system gives them, because the `pkesk` and the envelope are gone from them. Until the checkpoint succeeds, the `pkesk` and the envelope can still be read from the database file or the log."
+2. **Change 1, replace "a backup, or a copy under `/data/snapshots`, until it is removed after 35 days, which happens only once code removes old sets" and the last sentence ("The UI MUST say …") with:** "a backup, or a copy under `/data/snapshots`, that was made before the destroy: it holds the whole message until it is removed. The removal after 35 days is not called by the vault yet (T32b2). Until it is, there is no bound and the UI MUST NOT name 35 days; from then on the UI MUST say that copies in backups last up to 35 days." **And in change 2, for SCR-061 line 253, replace "The UI **must** say that copies in backups last up to 35 days (B5.5)." with:** "The UI says what B5.5 says about copies in backups."
+3. **Condition 1, add:** "The attempt waits for readers as long as the connection's busy timeout, inside the member's call and with the account's writer held; so does every later attempt until one succeeds."
+4. **Condition 2, add:** "A reader is any connection with an open read transaction on that account's database, in the vault or in another program, a backup or a copy of the database included. Only the account of the destroy is refused; no other account is slowed."
+5. **Change 1, first sentence, replace "and logs the destroyed id" with:** "and writes one row with the destroyed id to the change log (`changelog`); nothing is written to a log of the program (INV-7)".
+6. **Change 1, replace "A file that was not deleted is taken by the sweep." with:** "A file that was not deleted is taken by the sweep once it is an hour old. The vault sweeps at its start and then once a day, so a body file can stay that long; without the `pkesk` it cannot be opened."
+7. **Change 1, add after the three conditions:** "If the commit fails in a way that leaves its outcome unknown, the call says so (SCR-105). If the commit did take effect, the file waits for the sweep and the checkpoint for the next use of the account."
+8. **Change 1, replace "`secure_delete=ON` clears freed pages." with:** "`secure_delete=ON` clears freed pages, and it is a setting of each connection: every program that writes an account's database has it on, and the store refuses a connection without it."
+9. **"Effects elsewhere", add:** "Open question 1 is decided before the CEO is asked to approve real mail: either the vault checkpoints every account before it serves, or the text for members and operators says that an account that is never used again keeps the destroyed bytes without bound."
+10. **Change 1, the list of what it never reaches, add:** "the memory and the swap of the vault's host; copies on the member's own devices".
+11. **Change 2, add:** "Line 253: 'What it will be' becomes 'What it is'. The UI document (SCR-061, the list at line 700, for 3.4) may now offer 'delete for good', with the text of change 1 on what stays and for how long."
+12. **"Effects elsewhere", add to the line for card T19 and the client:** "`plan/tasks/T19.md:205`, `plan/tasks/T16.md:731` and the comment at `crates/inkfold-wire/src/jmap/email.rs:280` still say `forbidden`; each is corrected by its owner."

@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let place = env::temp_dir().join(format!("t28a-one-{}", std::process::id()));
-    for directory in ["spool", "routes", "d"] {
+    for directory in ["spool", "routes", "keys", "d"] {
         fs::create_dir_all(place.join(directory))?;
     }
     let done = cases(&place);
@@ -51,6 +51,7 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
     let view = sandbox::View {
         spool: &place.join("spool"),
         routes: &place.join("routes"),
+        keys: &place.join("keys"),
         socket: &place.join("d"),
         keyd: None,
         vault_port: 1,

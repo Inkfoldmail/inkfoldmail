@@ -629,7 +629,8 @@ jobs:
             inv_1_a_kill_of_the_vault_leaves_one_row \
             a_wrong_certificate_either_way_delivers_nothing \
             inv_7_no_id_or_byte_of_the_record_is_in_a_log \
-            an_enrolled_member_logs_in_and_reads_its_inbox; do
+            an_enrolled_member_logs_in_and_reads_its_inbox \
+            an_invited_owner_enrols_over_a_live_edge_link; do
             # `vault-core` does not start with fewer than 8192 open files.
             sudo bash -c 'ulimit -l unlimited && ulimit -n 8192 && exec "$0" "$@"' \
               env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \

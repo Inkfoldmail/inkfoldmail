@@ -52,7 +52,7 @@ impl Root {
 
 impl Drop for Root {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        fs::remove_dir_all(&self.0).ok();
     }
 }
 
@@ -280,7 +280,7 @@ fn stopped<T>(result: Result<T, Fault>) -> Vec<(u8, Code)> {
     }
 }
 
-fn is_pipe(result: Result<Handled, Fault>) -> bool {
+fn is_pipe(result: &Result<Handled, Fault>) -> bool {
     matches!(result, Err(Fault::Pipe))
 }
 
@@ -553,16 +553,16 @@ fn accepted_carries_what_commit_was_given() {
     say(&mut taker, &submit(1));
     let handled = handled_at(&mut taker, &piece(b"sealed"), NOW + 5);
     assert_eq!(seen(&handled.say), [(1, Code::Accepted(1))]);
-    let Some(taken) = handled.accepted else {
+    let Some(message) = handled.accepted else {
         panic!("nothing taken");
     };
-    assert!(taken.id == id(1));
+    assert_eq!(message.id, id(1));
     assert_eq!(
         (
-            taken.number,
-            taken.recipients,
-            taken.key_ends,
-            taken.accepted
+            message.number,
+            message.recipients,
+            message.key_ends,
+            message.accepted
         ),
         (1, 7, NOW + 86_400, NOW + 5)
     );
@@ -604,7 +604,7 @@ fn accepted_is_said_only_after_commit_returned() {
     };
     let mut taker = Taker::new(&store, &KEYS, &ports.daily, &looks);
     assert_eq!(take(&mut taker, 1), [(1, Code::Accepted(1))]);
-    assert!(looks.saw.get() == Some(Answer::Unknown));
+    assert_eq!(looks.saw.get(), Some(Answer::Unknown));
 
     // `commit` refuses no recipient at all.
     let mut taker = self::taker(&store, &ports);
@@ -737,7 +737,7 @@ fn a_piece_too_many_is_a_fault_of_the_pipe() {
     let mut taker = taker(&store, &ports);
     say(&mut taker, &submit(1));
     say(&mut taker, &piece(b"sea"));
-    assert!(is_pipe(taker.handle(&piece(b"led!"), NOW)));
+    assert!(is_pipe(&taker.handle(&piece(b"led!"), NOW)));
     assert_eq!(root.files("tmp"), 0);
     assert!(ports.checks.judged.borrow().is_empty());
 }
@@ -747,9 +747,9 @@ fn a_frame_that_the_spool_does_not_pass_is_a_fault_of_the_pipe() {
     let (root, ports) = (Root::new("other-frame"), Ports::default());
     let store = root.open();
     let mut taker = taker(&store, &ports);
-    assert!(is_pipe(taker.handle(&VaultToEdge::Pong, NOW)));
+    assert!(is_pipe(&taker.handle(&VaultToEdge::Pong, NOW)));
     let welcome = VaultToEdge::Welcome(Welcome { proto: 1 });
-    assert!(is_pipe(taker.handle(&welcome, NOW)));
+    assert!(is_pipe(&taker.handle(&welcome, NOW)));
 }
 
 #[test]
@@ -870,6 +870,18 @@ fn a_code_is_said_again_at_3600_s_and_not_at_3599() {
     );
     assert_eq!(finals(&mut taker, NOW + 11_599), []);
     assert_eq!(finals(&mut taker, NOW + 11_600), one);
+}
+
+#[test]
+fn a_code_that_row_1_said_first_is_not_said_again_at_once() {
+    let (root, ports) = (Root::new("row1-first"), Ports::default());
+    let store = root.open();
+    let mut taker = taker(&store, &ports);
+    ended(&store, &mut taker, 1);
+    let one = [(1, Code::Delivered)];
+    assert_eq!(say(&mut taker, &submit(1)), one);
+    assert_eq!(finals(&mut taker, NOW), []);
+    assert_eq!(finals(&mut taker, NOW + AGAIN), one);
 }
 
 #[test]

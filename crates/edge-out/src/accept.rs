@@ -200,9 +200,8 @@ impl<'s> Taker<'s> {
                     *said = now;
                     say.push(status(id, last_code(end)));
                 }
-                Some(_) => {}
                 None if fresh.len() < room => fresh.push((id, end)),
-                None => {}
+                Some(_) | None => {}
             }
         }
         for (id, end) in fresh {

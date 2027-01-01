@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use super::*;
-use crate::PushHandle;
+use crate::{AuthContext, MessageStore, PushChanged, PushHandle};
 
 /// A handle as a marker: 32 bytes that stand nowhere else.
 const SECRET: [u8; 32] = *b"xyzzy-push-handle-of-32-bytes-!!";
@@ -173,6 +173,11 @@ fn inv_11_the_handles_of_one_account_only() {
         assert_eq!(found.bytes(), &[0xb0; 32]);
         assert_eq!(store.delete_push_handle(BOB, [1; 16]), Ok(()));
         assert_eq!(rows(data).len(), 1);
+        let alice_before = rows(data);
+        let bobs =
+            store.change_push_handle(BOB, [1; 16], None, true, &[], |done| Some(done.destroyed));
+        assert_eq!(bobs, Ok(Some(false)));
+        assert_eq!(rows(data), alice_before);
     });
 }
 
@@ -273,6 +278,188 @@ fn set_replaces_and_clears() {
             assert_eq!(rows(&data), expected, "{source} {at}");
         }
     }
+}
+
+fn create_and_destroy<T>(
+    store: &AccountStore,
+    answer: impl FnOnce(PushChanged) -> Option<T>,
+) -> Result<Option<T>, StoreError> {
+    let handle = PushHandle::new(&SECRET);
+    store.change_push_handle(
+        ALICE,
+        [2; 16],
+        Some((&handle, 77)),
+        true,
+        &[[1; 16], [2; 16]],
+        answer,
+    )
+}
+
+#[test]
+fn push_change_rolls_back_on_error_or_no_answer() {
+    on_both(|data, source| {
+        let before = three_rows(data);
+        let history_before = history(data);
+        let mut store = data.on(source);
+        fail_at(&mut store, &[Step::Answer], BROKEN);
+        assert_eq!(create_and_destroy(&store, |_| Some(())), Err(BROKEN));
+        assert_eq!(rows(data), before);
+        assert_eq!(history(data), history_before);
+
+        let decline = |done: PushChanged| {
+            assert!(done.destroyed);
+            None::<()>
+        };
+        assert_eq!(create_and_destroy(&store, decline), Ok(None));
+        assert_eq!(rows(data), before);
+        assert_eq!(history(data), history_before);
+    });
+}
+
+#[test]
+fn push_change_is_whole_across_process_exit() {
+    if let Some(([source, at], data)) = given::<2>() {
+        let mut store = data.on(source);
+        meanwhile(&mut store, [Step::Commit, Step::Committed][at], || {
+            std::process::abort();
+        });
+        create_and_destroy(&store, |_| Some(())).unwrap();
+        return;
+    }
+    for source in 0..2 {
+        for at in 0..2 {
+            let data = account(1_000);
+            let before = three_rows(&data);
+            let history_before = history(&data);
+            let child = child(
+                "push::push_change_is_whole_across_process_exit",
+                &format!("{source}:{at}:{}", data.0.display()),
+            );
+            assert!(!child.status.success());
+            let expected = if at == 0 { &before[..] } else { &before[..1] };
+            assert_eq!(rows(&data), expected, "{source} {at}");
+            assert_eq!(history(&data), history_before);
+        }
+    }
+}
+
+#[test]
+fn push_change_destroys_the_new_handle_in_one_transaction() {
+    for old_handle in [true, false] {
+        on_both(|data, source| {
+            put(data, 1, 0, &[1; 32]);
+            let kept = rows(data);
+            if old_handle {
+                put(data, 2, 0, &[2; 32]);
+            }
+            put(data, 3, 0, &[3; 32]);
+            let history_before = history(data);
+            let mut store = data.on(source);
+            let seen = hook(&mut store, |_, _| Ok(()));
+            let found = create_and_destroy(&store, |done| Some(done.destroyed));
+            assert_eq!(found, Ok(Some(true)), "old handle: {old_handle}");
+            assert_eq!(rows(data), kept);
+            assert_eq!(history(data), history_before);
+            assert_eq!(
+                take(&seen).iter().filter(|&&at| at == Step::Begin).count(),
+                1
+            );
+        });
+    }
+}
+
+#[test]
+fn push_change_can_create_or_destroy_or_do_neither() {
+    on_both(|data, source| {
+        three_rows(data);
+        let history_before = history(data);
+        let mut store = data.on(source);
+        let seen = hook(&mut store, |_, _| Ok(()));
+        let auth = AuthContext::made_by_vault_core(ALICE);
+        let account = Arc::new(store).account(ALICE, &auth).unwrap();
+        let device = [2; 16];
+        let handle = PushHandle::new(&SECRET);
+        let standing = &[[1; 16], device];
+        let answer = |done: PushChanged| Some(done.destroyed);
+        let created =
+            account.change_push_handle(device, Some((&handle, 77)), false, standing, answer);
+        assert_eq!(created, Ok(Some(false)));
+        assert_eq!(rows(data), replaced());
+        assert_eq!(history(data), history_before);
+
+        drop(take(&seen));
+        assert_eq!(
+            account.change_push_handle(device, None, false, &[], answer),
+            Ok(Some(false))
+        );
+        assert_eq!(
+            take(&seen),
+            [
+                Step::Begin,
+                Step::Begun,
+                Step::Answer,
+                Step::Commit,
+                Step::Committed
+            ]
+        );
+        assert_eq!(rows(data), replaced());
+        assert_eq!(history(data), history_before);
+
+        put(data, 3, 0, &[3; 32]);
+        let mut remaining = rows(data);
+        remaining.remove(1);
+        for destroyed in [true, false] {
+            let result = account.change_push_handle(device, None, true, standing, answer);
+            assert_eq!(result, Ok(Some(destroyed)));
+            assert_eq!(rows(data), remaining);
+            assert_eq!(history(data), history_before);
+        }
+    });
+}
+
+#[test]
+fn push_change_removes_rows_without_a_usable_handle() {
+    on_both(|data, source| {
+        put(data, 1, 1, &SECRET);
+        put(data, 2, 0, &SECRET[..31]);
+        let history_before = history(data);
+        let before = rows(data);
+        let store = data.on(source);
+        for device in [1u8, 2] {
+            let found = store.change_push_handle(ALICE, [device; 16], None, true, &[], |done| {
+                Some(done.destroyed)
+            });
+            assert_eq!(found, Ok(Some(false)));
+            assert_eq!(rows(data), before[usize::from(device)..]);
+            assert_eq!(history(data), history_before);
+        }
+    });
+}
+
+#[test]
+fn push_change_checks_standing_before_the_transaction() {
+    on_both(|data, source| {
+        three_rows(data);
+        let mut store = data.on(source);
+        let file = everything_of(data);
+        let history_before = history(data);
+        let seen = hook(&mut store, |_, _| Ok(()));
+        let handle = PushHandle::new(&SECRET);
+        for destroy in [false, true] {
+            let found = store.change_push_handle(
+                ALICE,
+                [2; 16],
+                Some((&handle, 77)),
+                destroy,
+                &[[1; 16]],
+                |_| Some(()),
+            );
+            assert_eq!(found, Err(StoreError::NoSuchDevice));
+            assert_eq!(everything_of(data), file);
+            assert_eq!(history(data), history_before);
+            assert_eq!(take(&seen), []);
+        }
+    });
 }
 
 fn everything_of(data: &Data) -> Vec<(PathBuf, Vec<u8>)> {

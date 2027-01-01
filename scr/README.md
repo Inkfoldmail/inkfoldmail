@@ -202,5 +202,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [171](171-t15i-changed-tests.md) | none | Card T15i: the merged tests that it changes. One test of the link is replaced by one that asserts more. The others set up and verify both listeners, including their startup order and the real peer UIDs. No spec text | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [172](172-t24f2a-changed-tests.md) | none | Card T24f2a: `connect::mail_by` takes the settled state and gives `MailStream`, so lines of three merged tests of `edge-out` change. No assert changes. No spec text | Accepted by the CTO under the CEO's delegation, 2027-01-01; the change is granted in the task |
 | [174](174-t20d3-join-changed-tests.md) | none | T20d3 join: three key inputs, degraded health until restart after route confirmation, and separate enrolment and device checks. No test removed or renamed | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
+| [179](179-t26c2d-changed-tests.md) | none | Card T26c2d adds the new push store call to the 28-entry account-method matrix and extends the test that keeps one account's row out of another's view | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

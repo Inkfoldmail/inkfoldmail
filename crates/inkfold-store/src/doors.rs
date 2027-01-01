@@ -452,6 +452,31 @@ impl AccountHandle {
             .set_push_handle(self.account, device, handle, now, standing)
     }
 
+    /// Creates and then destroys the calling device's push subscription in one write transaction.
+    ///
+    /// A create removes the rows of devices outside `standing` and writes the new handle. Its timestamp is
+    /// whole seconds since 1970. A destroy removes the device's row even when the row has no usable handle.
+    /// `answer` runs before commit while the account is locked. It must not call the store.
+    /// If `answer` returns `None`, the writes roll back and the result is `Ok(None)`.
+    ///
+    /// Left to the caller: which devices stand and which one is calling.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchDevice`] for a create if `device` is absent from `standing`.
+    /// After [`StoreError::CommitFailed`] it is unknown whether anything changed. After any other error
+    /// nothing changed.
+    pub fn change_push_handle<T>(
+        &self,
+        device: [u8; 16],
+        create: Option<(&PushHandle, i64)>,
+        destroy: bool,
+        standing: &[[u8; 16]],
+        answer: impl FnOnce(PushChanged) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store
+            .change_push_handle(self.account, device, create, destroy, standing, answer)
+    }
+
     /// Takes away the push handle of a device. That there is none is no error.
     ///
     /// # Errors
@@ -459,6 +484,12 @@ impl AccountHandle {
     pub fn delete_push_handle(&self, device: [u8; 16]) -> Result<(), StoreError> {
         self.store.delete_push_handle(self.account, device)
     }
+}
+
+/// The result of a push subscription change, provided to the caller before commit.
+pub struct PushChanged {
+    /// True when a destroy removes a usable handle, including one created in the same call.
+    pub destroyed: bool,
 }
 
 /// *Insert a delivery* from the edge.

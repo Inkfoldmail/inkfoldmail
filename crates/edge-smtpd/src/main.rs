@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use inkfold_config::{Error, HostName, Program, TEST_MARKER, installed};
 use inkfold_obs::{Registry, error, info, log_to_stderr, log_written_within, refuse};
+use rustls::pki_types::CertificateDer;
 use tokio::net::TcpSocket;
 
 use crate::keys::KeyStore;
@@ -25,6 +26,11 @@ mod admission;
     expect(dead_code, reason = "card T12c puts the checks into a session")
 )]
 mod authentication;
+#[cfg_attr(
+    not(any(test, target_os = "linux")),
+    expect(dead_code, reason = "only Linux can read the file")
+)]
+mod certificate;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c4e joins the check to the session")
@@ -76,6 +82,11 @@ mod port;
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod ports;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T12c4e hands a message over in a session")
+)]
+mod record;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c starts the first session")
@@ -138,8 +149,8 @@ const MARKER: &str = match TEST_MARKER {
 /// The steps of SCR-074, part 1, in their order. Up to the log there is one thread, and a refusal is one line.
 fn main() -> ExitCode {
     // The name is for the sessions of card T12c5b, which also calls `listen` on the port.
-    // The keys are for the sessions of card T12c5b too.
-    let (_host_name, _port, resolver, _keys) = match start() {
+    // The keys and the chain are for the sessions of card T12c5b too.
+    let (_host_name, _port, resolver, _keys, _chain) = match start() {
         Ok(started) => started,
         Err(line) => return refuse(NAME, line),
     };
@@ -167,9 +178,19 @@ fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// What [`start`] gives: the name, the port, the address of the local DNS, the keys and the chain.
+type Started = (
+    HostName,
+    TcpSocket,
+    SocketAddr,
+    KeyStore,
+    Vec<CertificateDer<'static>>,
+);
+
 /// Steps 1 to 3: the locks, the configuration, and the port, bound and not listening. Also gives the address of the local
-/// DNS, and the pins with their folder, which is looked at before the sandbox. An error is the line to end with.
-fn start() -> Result<(HostName, TcpSocket, SocketAddr, KeyStore), &'static str> {
+/// DNS, and the pins with their folder, which is looked at before the sandbox. Last the certificate of port 25
+/// (SCR-111). An error is the line to end with.
+fn start() -> Result<Started, &'static str> {
     memory::lock().map_err(memory::Refused::line)?;
     let (host_name, address, resolver, pins, install_id, version) =
         installed(Program::EdgeSmtpd, |config| {
@@ -202,7 +223,10 @@ fn start() -> Result<(HostName, TcpSocket, SocketAddr, KeyStore), &'static str> 
         &Registry::default(),
     )
     .map_err(keys::Refused::line)?;
-    Ok((host_name, port, resolver, keys))
+    // The last step before the sandbox: the view does not hold the file.
+    let chain =
+        certificate::read(Path::new(certificate::PATH)).map_err(certificate::Refused::line)?;
+    Ok((host_name, port, resolver, keys, chain))
 }
 
 /// The group that this process runs under: that of its folders.

@@ -5,11 +5,15 @@ use std::process::ExitCode;
 
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f sends with it"))]
 mod client;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
+mod connect;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f signs with it"))]
 mod dkim;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
 mod outcome;
 mod sandbox;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
+mod tls;
 
 fn main() -> ExitCode {
     eprintln!("edge-out: refusing to start: this version has nothing to serve");

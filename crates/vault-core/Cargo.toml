@@ -16,6 +16,7 @@ inkfold-evp = { path = "../inkfold-evp" }
 inkfold-ingest = { path = "../inkfold-ingest" }
 inkfold-jmap = { path = "../inkfold-jmap" }
 inkfold-obs = { path = "../inkfold-obs" }
+inkfold-signed = { path = "../inkfold-signed" }
 inkfold-store = { path = "../inkfold-store" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
 inkfold-wire = { path = "../inkfold-wire" }

@@ -19,6 +19,8 @@ use inkfold_obs::{log_written_within, refuse};
 
 use start::{NAME, Setup};
 
+#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+mod account_locks;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 joins it"))]
 mod callers;
 #[cfg_attr(
@@ -35,6 +37,8 @@ mod devices;
 )]
 mod download;
 mod edge_link;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+mod enrol;
 #[cfg(test)]
 mod fakes;
 mod health;
@@ -46,6 +50,11 @@ mod health;
     )
 )]
 mod http;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the join card of administration calls it")
+)]
+mod invites;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T37f calls it"))]
 mod links;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T22d4c calls it"))]

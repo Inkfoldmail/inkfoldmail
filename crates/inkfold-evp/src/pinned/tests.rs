@@ -295,7 +295,8 @@ fn sized(head: &[u8], body: &[u8]) -> Vec<u8> {
     [head, &length, body].concat()
 }
 
-/// A hello of TLS 1.2, by hand (RFC 5246, 7.4.1): the feature `tls12` of `rustls` must stay off.
+/// A hello of TLS 1.2, by hand (RFC 5246, 7.4.1), so that the test does not depend on the feature `tls12` of `rustls`,
+/// which outgoing mail turns on (SCR-109, section 3).
 fn hello(kind: u8, rest: &[u8]) -> Vec<u8> {
     // The version, the random value, and no session.
     let body = [&[3, 3][..], &[7; 32], &[0], rest].concat();

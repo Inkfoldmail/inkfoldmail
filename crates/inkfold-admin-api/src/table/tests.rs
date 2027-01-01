@@ -4,7 +4,7 @@ const ROLES: [Role; 3] = [Role::Owner, Role::Admin, Role::Member];
 
 /// SCR-073, change 2, written out by hand: each method with its reach for an owner, an administrator and a
 /// member.
-const EXPECTED: [(&str, AdminMethod, [Reach; 3]); 7] = [
+const EXPECTED: [(&str, AdminMethod, [Reach; 3]); 8] = [
     (
         "Account/get",
         AdminMethod::AccountGet,
@@ -40,6 +40,12 @@ const EXPECTED: [(&str, AdminMethod, [Reach; 3]); 7] = [
         AdminMethod::AccountOffboard,
         [Reach::AllButSelf, Reach::Members, Reach::None],
     ),
+    // SCR-070, decision 10: which role an administrator may give is judged by `InviteScope`.
+    (
+        "Invite/set",
+        AdminMethod::InviteSet,
+        [Reach::All, Reach::Members, Reach::None],
+    ),
 ];
 
 #[test]
@@ -67,7 +73,6 @@ fn inv_12_every_other_name_is_an_unknown_method() {
         "Domain/set",
         "Address/get",
         "Address/set",
-        "Invite/set",
         "Install/get",
         "Install/set",
         // What an administrator never does to another account, and names that only look like one of ours.
@@ -86,6 +91,18 @@ fn inv_12_every_other_name_is_an_unknown_method() {
             assert_eq!(judge(role, name, 0), Err(Refusal::UnknownMethod), "{name}");
         }
     }
+}
+
+#[test]
+fn inv_12_invite_set_is_a_method_that_a_member_may_not_call() {
+    for role in [Role::Owner, Role::Admin] {
+        let allowed = judge(role, "Invite/set", 1).map(|allowed| allowed.method());
+        assert_eq!(allowed, Ok(AdminMethod::InviteSet), "{role:?}");
+    }
+    assert_eq!(
+        judge(Role::Member, "Invite/set", 1),
+        Err(Refusal::RoleTooLow)
+    );
 }
 
 #[test]

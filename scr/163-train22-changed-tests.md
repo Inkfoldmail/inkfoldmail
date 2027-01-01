@@ -1,6 +1,6 @@
 # SCR-163: The merged tests that train 22 changes
 
-- Status: proposed
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01
 - Date: 2027-01-01
 - Author: an engineer, briefed by the CTO
 - Spec sections changed: none

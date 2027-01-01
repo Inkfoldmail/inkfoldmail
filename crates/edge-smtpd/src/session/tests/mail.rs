@@ -1,6 +1,11 @@
 //! What stands behind the session hears of each accepted `MAIL`.
 
-use super::fakes::{PEER, World, flight, lines, run, run_tls};
+use std::marker::PhantomData;
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::fakes::{NoTls, PEER, Run, Script, World, body, flight, lines, paused, run, run_tls};
 
 /// The `EHLO` name and the sender of each.
 fn mails(world: &World) -> Vec<(String, String)> {
@@ -69,4 +74,44 @@ fn the_name_from_before_tls_is_gone() {
     );
     assert_eq!(world.secure_replies()[0], "503 5.5.1");
     assert_eq!(mails(&world), pairs(&[("inside.example", "b@x")]));
+}
+
+/// Card T12c3a, test 8: a lookup that never answers is given up after 5 seconds, and the session goes on.
+#[test]
+fn a_lookup_that_never_answers_is_temporary() {
+    let cases = [
+        ("RCPT TO:<slow@example.com>", "451 4.7.0", vec![]),
+        ("RCPT TO:<Postmaster>", "250 2.1.5", vec![None]),
+    ];
+    for (command, reply, accounts) in cases {
+        let run = Run::new();
+        run.world.lock().slow_postmaster = true;
+        let mut all = vec!["EHLO client.example", "MAIL FROM:<a@example.org>", command];
+        all.extend(["DATA", "QUIT"]);
+        let mut flights = lines(&all);
+        if accounts.is_empty() {
+            flights.truncate(3);
+            flights.extend(lines(&["NOOP"]));
+        } else {
+            flights.truncate(4);
+            flights.push(body("Hi\r\n.\r\n"));
+        }
+        let script = Script::new(&run.world, flights);
+        let world = run.world.clone();
+        paused(async {
+            let begun = Instant::now();
+            let session = tokio::spawn(run.serve(script, NoTls(PhantomData)));
+            tokio::time::sleep_until(begun + Duration::from_millis(4_999)).await;
+            assert_eq!(world.replies().len(), 3, "before the deadline");
+            tokio::time::sleep_until(begun + Duration::from_millis(5_001)).await;
+            assert_eq!(world.replies()[3], reply);
+            session.await.unwrap();
+        });
+        if let Some(envelope) = world.lock().envelopes.first() {
+            assert_eq!(envelope.accounts, accounts);
+        } else {
+            assert_eq!(accounts, []);
+            assert_eq!(world.replies()[4], "250 2.0.0");
+        }
+    }
 }

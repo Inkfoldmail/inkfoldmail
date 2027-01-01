@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use inkfold_config::Pin;
 use inkfold_evp::{FRAME, FrameError, HANDSHAKE, PING_EVERY, SILENT};
 use inkfold_obs::{Registry, error, info, warn};
 use inkfold_spool::{Error, Spool, VspHeader};
@@ -22,6 +23,7 @@ use tokio::time::sleep;
 use tokio::{select, spawn};
 
 use crate::attempts::{self, Connect, keep_up};
+use crate::keys::{self, Keys};
 use crate::link::{self, Link, Times};
 use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
@@ -63,11 +65,19 @@ pub struct Settings {
     pub slow_call: Duration,
     /// The folder of the Directory, which the deployment makes (SCR-088, decision 7).
     pub routes: PathBuf,
-    /// The UID of this daemon and the GID of `edge-smtpd`, which the folder has to have.
+    /// The UID of this daemon and the GID of `edge-smtpd`, which the folder of the Directory has to have, **and the
+    /// folder of the keys too**.
     pub routes_owner: (u32, u32),
     /// `vault.directory_key` of the signed configuration.
     pub directory_key: [u8; 32],
     pub install_id: [u8; 16],
+    /// The folder of the accounts' keys, which the deployment makes (SCR-004, part b, K5).
+    pub keys: PathBuf,
+    /// The pinned accounts of the signed configuration, in its order. **The file of every other account is deleted at
+    /// the start.**
+    pub pins: Vec<Pin>,
+    /// The `version` of that configuration. A line about a pin names it, because positions move.
+    pub config_version: u64,
 }
 
 /// How [`run`] ended. [`finish`] is what the process does with it.
@@ -88,7 +98,7 @@ pub enum End {
 /// From the moment the listener stands, `connect` is asked for connections to the vault. **What the vault has
 /// acknowledged is deleted.** A record that is on its way at the end goes again at the next start.
 ///
-/// A folder of the Directory that is not as it must be is a failed start. `registry` gets the counters.
+/// A folder of the Directory or of the keys that is not as it must be is a failed start. `registry` gets the counters.
 pub fn run(
     settings: Settings,
     registry: &Registry,
@@ -123,10 +133,13 @@ fn run_with<S: Store>(
     let Some(routes) = routes_of(&settings, registry) else {
         return End::NotStarted;
     };
+    let Some(keys) = keys_of(&settings, registry) else {
+        return End::NotStarted;
+    };
     let stop = Stop::new();
     let calls = Arc::<Calls>::default();
     let port = SpoolPort::new(spool, stop.clone(), Arc::clone(&calls), log_port);
-    let port = Arc::new(port);
+    let port = Arc::new(port.with_keys(Arc::clone(&keys)));
     let listed = Arc::clone(&port);
     let directories = port.directories();
     let work = async move {
@@ -134,6 +147,7 @@ fn run_with<S: Store>(
         select! {
             _ = listed.work() => {}
             () = routes::work(routes, directories) => {}
+            () = keys::work(keys) => {}
         }
     };
     let stored = Arc::clone(&port);
@@ -177,6 +191,48 @@ fn routes_of(settings: &Settings, registry: &Registry) -> Option<Arc<Routes>> {
         return None;
     };
     Some(Arc::new(routes))
+}
+
+/// The check of the folder, the files that have no pin any more, and what stores a `KeyBundle`.
+fn keys_of(settings: &Settings, registry: &Registry) -> Option<Arc<Keys>> {
+    let (owner, group) = settings.routes_owner;
+    if !routes::folder_is_right(&settings.keys, owner, group) {
+        error!("the folder of the keys is not as it must be");
+        return None;
+    }
+    let keys = Keys::new(
+        settings.keys.clone(),
+        settings.pins.clone(),
+        settings.install_id,
+        settings.config_version,
+        routes::HOST,
+        registry,
+        log_keys,
+    );
+    let Ok(keys) = keys else {
+        error!("the counter of the keys cannot be registered");
+        return None;
+    };
+    keys.sweep();
+    Some(Arc::new(keys))
+}
+
+/// For the operator. Must not block or panic, as [`log_port`].
+fn log_keys(notice: keys::Notice) {
+    let keys::Notice { cause, pin, config } = notice;
+    match pin {
+        Some(pin) => error!(
+            "the keys of an account need a look",
+            cause = cause,
+            pin = pin,
+            config_version = config
+        ),
+        None => error!(
+            "the keys of an account need a look",
+            cause = cause,
+            config_version = config
+        ),
+    }
 }
 
 /// For the operator. Must not block or panic, as [`log_port`].

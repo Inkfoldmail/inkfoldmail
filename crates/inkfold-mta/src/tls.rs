@@ -17,6 +17,13 @@ pub enum TlsaRecords {
     /// the address answers are insecure, `edge-out` does not ask for TLSA records, and the host counts as
     /// having none. If only one of the two is insecure, it does ask."
     ProvedNone,
+    /// No TLSA query was made, because the program makes none at all yet. It gives the results of
+    /// [`TlsaRecords::ProvedNone`].
+    ///
+    /// It is passed for every host while the program makes no TLSA query at all, and for no other reason:
+    /// never for a query that was made, failed, timed out or was skipped for one host. The pull request that
+    /// adds the first TLSA query removes this value in the same change (SCR-109, A16).
+    NotAsked,
     /// The answer is secure, and at least one record is usable in the sense of RFC 6698 section 4.1.
     Usable,
     /// The answer is secure and has records, and all of them are unusable.
@@ -48,10 +55,10 @@ pub enum TlsRequirement {
 pub const fn tls_requirement(mta_sts_enforce: bool, tlsa: TlsaRecords) -> TlsRequirement {
     // Every combination is written out, so that a new input does not compile until somebody decides it.
     match (mta_sts_enforce, tlsa) {
-        (true, TlsaRecords::ProvedNone | TlsaRecords::Unusable) => TlsRequirement::Pkix,
+        (true, TlsaRecords::ProvedNone | TlsaRecords::NotAsked | TlsaRecords::Unusable) => TlsRequirement::Pkix,
         (true, TlsaRecords::Usable) => TlsRequirement::DaneAndPkix,
         (false, TlsaRecords::Usable) => TlsRequirement::Dane,
         (false, TlsaRecords::Unusable) => TlsRequirement::Unauthenticated,
-        (false, TlsaRecords::ProvedNone) => TlsRequirement::Opportunistic,
+        (false, TlsaRecords::ProvedNone | TlsaRecords::NotAsked) => TlsRequirement::Opportunistic,
     }
 }

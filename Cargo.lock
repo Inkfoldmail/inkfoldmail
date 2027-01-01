@@ -2067,7 +2067,10 @@ name = "inkfold-mta"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "hickory-resolver",
+ "inkfold-testkit",
  "proptest",
+ "tokio",
 ]
 
 [[package]]

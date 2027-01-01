@@ -52,7 +52,6 @@ fn attempt(what: &str, root: &Path) -> Attempt {
     let (blobs, snapshots) = (data.join("accounts/a/blobs"), data.join("snapshots"));
     let (tmp, placed) = (blobs.join("tmp"), blobs.join("aa"));
     let (outside, system) = (root.join("outside"), data.join("system.db"));
-    let run = root.join("run");
     match what {
         "read the login database in the data" => did(move || fs::read(data.join("auth/auth.db"))),
         "read a file of the data" => {
@@ -80,41 +79,6 @@ fn attempt(what: &str, root: &Path) -> Attempt {
             fs::write(snapshots.join("file"), "a row").unwrap();
             did(move || fs::rename(snapshots.join("file"), data.join("accounts/file")))
         }
-
-        "make a file in the health folder" => did(move || File::create_new(run.join("file"))),
-        "read a file in the health folder" => {
-            fs::write(run.join("file"), "a file").unwrap();
-            did(move || fs::read(run.join("file")))
-        }
-        "write a file in the health folder" => {
-            fs::write(run.join("file"), "a file").unwrap();
-            did(move || File::options().write(true).open(run.join("file")))
-        }
-        "make a folder in the health folder" => did(move || fs::create_dir(run.join("sub"))),
-        "remove a folder of the health folder" => {
-            fs::create_dir(run.join("sub")).unwrap();
-            did(move || fs::remove_dir(run.join("sub")))
-        }
-        "bind a unix socket in the data" => {
-            did(move || UnixListener::bind(data.join("accounts/socket")))
-        }
-        "make a pipe in the data" => did(move || {
-            mkfifoat(CWD, data.join("accounts/pipe"), Mode::RUSR | Mode::WUSR)?;
-            Ok(())
-        }),
-        // This test program, as a program that lies in the data. With a loader outside the view (glibc) it is refused
-        // whatever the data allows; the static program of the `musl` job is what shows the right.
-        "run a program that lies in the data" => {
-            let program = data.join("accounts/program");
-            fs::copy(env::current_exe().unwrap(), &program).unwrap();
-            did(move || Command::new(program).arg("--list").status())
-        }
-        "list a folder that is not in the view" => did(|| fs::read_dir("/etc")),
-        "send with a fast open" => did(|| {
-            let stream = socket(AddressFamily::INET, SocketType::STREAM, None)?;
-            let fast_open = SendFlags::from_bits_retain(libc::MSG_FASTOPEN.cast_unsigned());
-            Ok(sendto(&stream, b"x", fast_open, &local(OTHER_PORT))?)
-        }),
 
         "make a folder of an account" => did(move || fs::create_dir_all(data.join("accounts/a"))),
         // SCR-072, change 6: a set of copies is made, renamed in its folder and removed.
@@ -155,6 +119,48 @@ fn attempt(what: &str, root: &Path) -> Attempt {
             did(move || fs::hard_link(system, data.join("accounts/link")))
         }
         "make a symbolic link" => did(move || symlink(outside, data.join("link"))),
+        other => wall(other, root),
+    }
+}
+
+/// The attempts at the rules of the view: the health folder, what is no file below the data, and a fast open.
+fn wall(what: &str, root: &Path) -> Attempt {
+    let (data, run) = (root.join("data"), root.join("run"));
+    match what {
+        "make a file in the health folder" => did(move || File::create_new(run.join("file"))),
+        "read a file in the health folder" => {
+            fs::write(run.join("file"), "a file").unwrap();
+            did(move || fs::read(run.join("file")))
+        }
+        "write a file in the health folder" => {
+            fs::write(run.join("file"), "a file").unwrap();
+            did(move || File::options().write(true).open(run.join("file")))
+        }
+        "make a folder in the health folder" => did(move || fs::create_dir(run.join("sub"))),
+        "remove a folder of the health folder" => {
+            fs::create_dir(run.join("sub")).unwrap();
+            did(move || fs::remove_dir(run.join("sub")))
+        }
+        "bind a unix socket in the data" => {
+            did(move || UnixListener::bind(data.join("accounts/socket")))
+        }
+        "make a pipe in the data" => did(move || {
+            mkfifoat(CWD, data.join("accounts/pipe"), Mode::RUSR | Mode::WUSR)?;
+            Ok(())
+        }),
+        // This test program, as a program that lies in the data. With a loader outside the view (glibc) it is refused
+        // whatever the data allows; the static program of the `musl` job is what shows the right.
+        "run a program that lies in the data" => {
+            let program = data.join("accounts/program");
+            fs::copy(env::current_exe().unwrap(), &program).unwrap();
+            did(move || Command::new(program).arg("--list").status())
+        }
+        "list a folder that is not in the view" => did(|| fs::read_dir("/etc")),
+        "send with a fast open" => did(|| {
+            let stream = socket(AddressFamily::INET, SocketType::STREAM, None)?;
+            let fast_open = SendFlags::from_bits_retain(libc::MSG_FASTOPEN.cast_unsigned());
+            Ok(sendto(&stream, b"x", fast_open, &local(OTHER_PORT))?)
+        }),
         other => panic!("{other}"),
     }
 }

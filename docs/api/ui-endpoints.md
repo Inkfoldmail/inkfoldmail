@@ -328,10 +328,6 @@ end with `loginFailed`.
 change does not wait. A second one at once gets `429`, and then a `login/start` has to wait too on this device. The member's other devices do not wait. A finished change
 does not reset the count. So send `start` once, when the person confirms the new password, and not while they type.
 
-**If the recovery wrap changes too** (`wrappedArks` in `Key/set`, 12.2), it also needs a token from a login. With one login: **write the wrap
-first, then change the password**. The other way round the wrap is refused with `forbidden`, until you log in again. Do not refresh in
-between.
-
 The password only signs in. It does not decrypt mail. That takes a trusted device or the 24 recovery words.
 
 ### 6.5 Adding a device
@@ -1063,15 +1059,20 @@ message sizes beside it, because the two will not agree.
 
 ### 12.2 Keys
 
-| Member | Type | Client sets | Null | Meaning |
+| Member | Type | Writable via `Key/set` | Null | Meaning |
 |---|---|---|---|---|
 | `id` | `singleton` | no | no | |
 | `submissionKey` | bytes, up to 1,048,572 | no | yes | see 11.1 for the signed record defined by SCR-149 |
 | `keyBundle` | bytes, 1 to 16,384 | yes | until the first | the account's public keys, signed by the client |
-| `signedDeviceList` | bytes, 1 to 16,384 | yes | until the first | **Open:** its layout |
-| `wrappedArks` | bytes 213 | yes | yes | the account key, wrapped with the recovery words |
+| `signedDeviceList` | bytes, 1 to 16,384 | yes | no | signed device list ([SCR-069](../../scr/069-device-list-bytes.md)) |
+| `wrappedArks` | bytes 213 | no | no | the account recovery wrap |
+| `wrappedOpenpgp` | bytes, 97 to 65,632 | yes, with a token from a login | no | the wrapped OpenPGP key |
+| `wrappedMek` | bytes 126 | no | no | the wrapped metadata encryption key |
+| `wrappedThreadHmac` | bytes 132 | no | no | the wrapped thread-hint key |
+| `wrappedAik` | bytes 124 | no | no | the wrapped account identity key |
 
-**`Key/get`**: `ids` may be `null`; the example is in 11.1.
+**`Key/get`**: `ids` may be `null`; the example is in 11.1. For enrolled accounts, each selected
+wrap and `signedDeviceList` has a value. The response omits properties outside the selection.
 
 **`Key/set` (contract example, pending listener wiring)** uses `update` with the id `singleton`, and `ifUnchanged`, which is required. The new value of a member is never
 `null`. For each member that you write, and no other,
@@ -1087,9 +1088,13 @@ with `invalidArguments`, and nothing is written.
 ["Key/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","updated":{"singleton":null},"notUpdated":{}},"c0"]
 ```
 
-Set errors, in this order: `notFound`; `forbidden` (`wrappedArks` with a token that did not come from a login, see 6.4);
-`invalidProperties` `keyBundle` (create the mailboxes `inbox` and `junk` before the first one). The vault stores these bytes and does not
-check them. Refuse a device list with a lower version than the last one you saw. **Open:** the life of a key bundle; the plan is 90 days, and
+Under the [SCR-081](../../scr/081-keys-devices-alias-labels.md) contract, the patch accepts
+`keyBundle`, `signedDeviceList` and `wrappedOpenpgp`. Only `wrappedOpenpgp` requires a
+login-origin token. A refresh-origin token gives `forbidden` for that field. Patches to `wrappedArks`,
+`wrappedMek`, `wrappedThreadHmac` or `wrappedAik` always give `forbidden`, including after login.
+After the `ifUnchanged` precondition, set errors are checked in order: `notFound`, `forbidden`,
+then `invalidProperties` for a first `keyBundle` before the `inbox` and `junk` mailboxes exist.
+The client verifies the cryptographic content. Refuse a device list with a lower version than the last one you saw. **Open:** the life of a key bundle; the plan is 90 days, and
 to sign a new one, with a higher version, after 30. Until the cryptography is reviewed, sign with test keys only.
 
 ### 12.3 Devices
@@ -1318,7 +1323,7 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 | When an unused upload expires | Create the submission right after the upload |
 | The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
 | How a device signs in after its certificate has run out (public mode) | Draw the screen only |
-| Layout of `signedDeviceList`; the life of a key bundle; what the hash of the body covers | Use test bytes. Do not fix a form |
+| The life of a key bundle and what the hash of the body covers | Use test bytes for these details |
 | The web page: its login, session, WebSocket and certificate | Develop against a mock only (sections 2 and 16) |
 
 ## 15. What to build now

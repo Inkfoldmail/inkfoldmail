@@ -10,6 +10,8 @@ use inkfold_wire::{Error, Given, MethodErrorType};
 pub(crate) mod changes;
 pub(crate) mod list;
 pub(crate) mod mailbox;
+pub(crate) mod set_email;
+pub(crate) mod set_mailbox;
 
 /// Why `into_type` refused: the arguments do not fit.
 fn invalid(_: Error) -> MethodErrorType {

@@ -27,6 +27,8 @@ pub static HANDLERS: &[(Method, Handler)] = &[
     (Method::EmailSubmissionGet, submission::get),
     (Method::EmailSubmissionSet, submission::set),
     (Method::QuotaGet, crate::keys::get),
+    (Method::MailboxSet, mail::set_mailbox::set),
+    (Method::EncryptedEmailSet, mail::set_email::set),
 ];
 
 /// What the client hears when the store fails (SCR-060, decision 3).

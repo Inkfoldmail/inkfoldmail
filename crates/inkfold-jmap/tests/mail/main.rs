@@ -12,6 +12,10 @@ mod query;
 #[cfg(test)]
 mod quota;
 #[cfg(test)]
+mod set_email;
+#[cfg(test)]
+mod set_mailbox;
+#[cfg(test)]
 mod submission;
 #[cfg(test)]
 mod thread;
@@ -33,7 +37,7 @@ fn inv_11_no_handler_opens_an_account() {
             .unwrap()
             .map(|entry| entry.unwrap().path()),
     );
-    assert_eq!(files.len(), 5, "a new file of this part is read here too");
+    assert_eq!(files.len(), 7, "a new file of this part is read here too");
     for file in files {
         let source = fs::read_to_string(&file).unwrap();
         for name in [

@@ -128,6 +128,11 @@ impl Vault {
         self.store.account(a, &auth).ok().unwrap()
     }
 
+    /// What is charged to an account.
+    pub fn used(&self, account: u8) -> i64 {
+        self.handle(account).usage().ok().unwrap().used
+    }
+
     /// Every connection that was asked for, by account.
     pub fn asked_accounts(&self) -> Vec<u8> {
         self.asked.lock().unwrap().clone()

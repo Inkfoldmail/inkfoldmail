@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::pin::{Pin, pin};
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Waker};
 
 use inkfold_evp::{OutCode, OutDone, Submit, SubmitPiece, Uuid};
 use inkfold_mta::queue::{End, Fact, Outcome, Report};
@@ -113,8 +113,24 @@ impl Checks for Gate {
     }
 }
 
+/// Holds the writes of `edge-out` back, as a peer does that takes nothing.
+#[derive(Default)]
+struct Stall {
+    stalled: Mutex<bool>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl Stall {
+    fn set(&self, stalled: bool) {
+        *lock(&self.stalled) = stalled;
+        if let Some(waker) = lock(&self.waker).take() {
+            waker.wake();
+        }
+    }
+}
+
 /// The end of a connection at `edge-out`, which counts the bytes that were read from it.
-struct Counted(DuplexStream, Arc<AtomicUsize>);
+struct Counted(DuplexStream, Arc<AtomicUsize>, Arc<Stall>);
 
 impl AsyncRead for Counted {
     fn poll_read(
@@ -136,6 +152,10 @@ impl AsyncWrite for Counted {
         context: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
+        if *lock(&self.2.stalled) {
+            *lock(&self.2.waker) = Some(context.waker().clone());
+            return Poll::Pending;
+        }
         Pin::new(&mut self.0).poll_write(context, bytes)
     }
 
@@ -205,6 +225,7 @@ struct World {
     dialled: Async<UnboundedReceiver<Counted>>,
     told: RefCell<Vec<Told>>,
     read: Arc<AtomicUsize>,
+    stall: Arc<Stall>,
 }
 
 impl World {
@@ -222,6 +243,7 @@ impl World {
             dialled: Async::new(dialled),
             told: RefCell::default(),
             read: Arc::default(),
+            stall: Arc::default(),
         }
     }
 
@@ -264,7 +286,7 @@ impl World {
     /// A new connection for the service: the end of `edge-spool`.
     fn vault(&self) -> Vault {
         let (here, there) = tokio::io::duplex(1 << 20);
-        let there = Counted(there, Arc::clone(&self.read));
+        let there = Counted(there, Arc::clone(&self.read), Arc::clone(&self.stall));
         assert!(self.dial.send(there).is_ok());
         Vault(here)
     }
@@ -543,6 +565,32 @@ async fn the_reader_stops_at_four_and_loses_nothing() {
             world.seen.open();
             assert_eq!(vault.hear().await, Heard::Accepted(1, 1));
             for n in 2..=7 {
+                assert_eq!(vault.hear().await, Heard::Send(n));
+            }
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_that_stalls_stops_the_deciding_and_loses_nothing() {
+    let world = World::new("stalled");
+    world
+        .run(async {
+            let mut vault = world.vault();
+            assert_eq!(vault.hear().await, Heard::Store(0));
+            world.stall.set(true);
+            for n in 1..=20 {
+                vault.send(&submit(n)).await;
+            }
+            // One answer in the writer's hand, one waiting for it, one in the thread's.
+            until(|| lock(&world.seen.asked).len() >= 3).await;
+            let began = std::time::Instant::now();
+            while began.elapsed() < Duration::from_millis(500) {
+                yield_now().await;
+            }
+            assert_eq!(*lock(&world.seen.asked), [1, 2, 3]);
+            world.stall.set(false);
+            for n in 1..=20 {
                 assert_eq!(vault.hear().await, Heard::Send(n));
             }
         })

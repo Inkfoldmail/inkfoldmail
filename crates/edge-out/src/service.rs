@@ -16,7 +16,9 @@ use std::time::Duration;
 use inkfold_evp::{Budget, EdgeToVault, OutStatus, VaultToEdge};
 use inkfold_mta::store::Store;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{
+    Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel,
+};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, interval_at, sleep};
 
@@ -106,7 +108,8 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send>(
     event: impl Fn(Event),
 ) -> Stopped {
     let (jobs, queue) = unbounded_channel();
-    let (say, mut said) = unbounded_channel();
+    // A write that stalls stops the deciding: at most one result waits behind the one that is being written.
+    let (say, mut said) = channel(1);
     let live = Live(Arc::new(AtomicU64::new(0)));
     let present_one = Arc::clone(&live.0);
     thread::spawn(move || {
@@ -114,7 +117,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send>(
         // The caller opens the store again: this hold on it is given up before the caller hears.
         drop(store);
         if let Some(last) = last {
-            say.send(last).ok();
+            say.blocking_send(last).ok();
         }
     });
     let slots = Arc::new(Semaphore::new(READ_AHEAD));
@@ -157,7 +160,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send>(
 /// Writes what the thread returns for the present connection. `true`: the store has stopped. `false`: the
 /// connection `to` is to be closed, which without a `to` is never said.
 async fn pass<W: AsyncWrite + Unpin>(
-    said: &mut UnboundedReceiver<Said>,
+    said: &mut Receiver<Said>,
     mut to: Option<&mut W>,
     live: &AtomicU64,
     event: &impl Fn(Event),
@@ -242,7 +245,7 @@ fn decide(
     now: &impl Fn() -> u64,
     live: &AtomicU64,
     mut jobs: UnboundedReceiver<Job>,
-    say: &UnboundedSender<Said>,
+    say: &Sender<Said>,
 ) -> Option<Said> {
     let mut taker = Taker::new(store, &*ports.keys, &*ports.daily, &*ports.checks);
     // The connection that `taker` knows of.
@@ -261,7 +264,8 @@ fn decide(
                     let mut bytes = Vec::new();
                     // Writing an `OutStore` cannot fail.
                     EdgeToVault::OutStore(hello).write(&mut bytes).ok();
-                    say.send(said(serving, bytes, None, Then::GoOn)).ok();
+                    say.blocking_send(said(serving, bytes, None, Then::GoOn))
+                        .ok();
                     Ok((taker.finals(now())?, None))
                 })
             }
@@ -281,11 +285,12 @@ fn decide(
         };
         match result {
             Ok((codes, accepted)) => {
-                say.send(said(serving, statuses(codes), accepted, Then::GoOn))
+                say.blocking_send(said(serving, statuses(codes), accepted, Then::GoOn))
                     .ok();
             }
             Err(Fault::Pipe) => {
-                say.send(said(serving, Vec::new(), None, Then::Close)).ok();
+                say.blocking_send(said(serving, Vec::new(), None, Then::Close))
+                    .ok();
                 // The frames of it that wait are not handled.
                 serving = 0;
             }

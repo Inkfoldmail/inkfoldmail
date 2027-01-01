@@ -5,21 +5,24 @@ use std::fs::{self, Permissions};
 use std::future::Future;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
+use std::pin::Pin;
+use std::process::Command;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use inkfold_evp::{
     EdgeToVault, FRAME, FrameError, OutCode, OutDone, OutStatus, OutStore, Submit, SubmitPiece,
     Uuid, VaultToEdge,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, ReadBuf, duplex, join};
 use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time::{advance, sleep, timeout};
 
 use super::*;
 use crate::link::tests::fakes::{
-    Body, FakePort, SMALL, TICK, Vault, ack, bytes, link, paused, pong, seconds, soon,
+    Body, FakePort, Reading, SMALL, TICK, Vault, ack, bytes, link, paused, pong, seconds, soon,
 };
 use crate::link::{End, Link, Times};
 use crate::socket;
@@ -50,8 +53,12 @@ fn store() -> Vec<u8> {
 }
 
 fn status(code: OutCode) -> Vec<u8> {
+    status_of(ID, code)
+}
+
+fn status_of(submission_id: [u8; 16], code: OutCode) -> Vec<u8> {
     to_vault(&EdgeToVault::OutStatus(OutStatus {
-        submission_id: ID,
+        submission_id,
         account: ACCOUNT,
         code,
     }))
@@ -591,14 +598,22 @@ fn a_later_for_which_there_is_no_place_is_not_said() {
     paused(async {
         let pipe = Pipe::default();
         pipe.link(true);
-        let said = submit(1);
-        let mut budget = Budget::new(said.len());
-        let Ok(Some((first, _))) = VaultToEdge::read(&said, &mut budget) else {
-            panic!("not read");
+        let submit = |submission_id| {
+            VaultToEdge::Submit(Submit {
+                submission_id,
+                account: ACCOUNT,
+                key_id: [3; 32],
+                size: 1,
+                ask: 9,
+            })
         };
-        pipe.frame(&first).unwrap();
-        pipe.frame(&first).unwrap();
-        drop(soon(pipe.next()).await);
+        pipe.frame(&submit(ID)).unwrap();
+        pipe.frame(&submit([2; 16])).unwrap();
+        let writing = soon(pipe.next()).await;
+        assert_eq!(writing.bytes(), status_of(ID, OutCode::Later(60)));
+        pipe.frame(&submit([3; 16])).unwrap();
+        assert!(timeout(seconds(5), pipe.next()).await.is_err());
+        drop(writing);
         assert!(timeout(seconds(5), pipe.next()).await.is_err());
     });
 }
@@ -681,6 +696,64 @@ fn a_broken_frame_closes_the_socket() {
 
 /// Only the header is said: a `SubmissionKey`, whose type allows the length, and 49 bytes in all.
 #[test]
+fn an_out_status_of_48_bytes_passes_whole() {
+    paused(async {
+        let mut vault = up(TIMES, &[], ROOMY).await;
+        let pipe = vault.port.pipe.clone();
+        let mut caller = Caller::said(&pipe, &mut vault, ROOMY).await;
+        let accepted = status(OutCode::Accepted(u64::MAX));
+        assert_eq!(accepted.len(), 48);
+        caller.say(&accepted).await;
+        hears(&mut vault.from_edge, &accepted).await;
+        assert!(caller.stands());
+    });
+}
+
+#[test]
+fn an_old_claim_and_writer_cannot_release_the_new_place() {
+    paused(async {
+        let pipe = Pipe::default();
+        pipe.link(true);
+        let old = pipe.claim().unwrap();
+        let old_frame = {
+            let old_store = store();
+            let old_write = old.say(&old_store);
+            tokio::pin!(old_write);
+            assert!(timeout(TICK, &mut old_write).await.is_err());
+            soon(pipe.next()).await
+        };
+
+        pipe.link(true);
+        let new = pipe.claim().unwrap();
+        let new_store = store();
+        let new_write = new.say(&new_store);
+        tokio::pin!(new_write);
+        assert!(timeout(TICK, &mut new_write).await.is_err());
+        let new_frame = soon(pipe.next()).await;
+        drop(old_frame);
+        assert!(timeout(TICK, &mut new_write).await.is_err());
+        drop(old);
+        assert!(pipe.claim().is_none());
+        assert!(timeout(TICK, &mut new_write).await.is_err());
+        drop(new_frame);
+        assert_eq!(soon(new_write).await, Ok(()));
+    });
+}
+
+#[test]
+fn simultaneous_socket_and_link_closure_is_reported_as_link_ended() {
+    paused(async {
+        let pipe = Pipe::default();
+        pipe.link(true);
+        let (near, far) = duplex(48);
+        let claim = pipe.claim().unwrap();
+        drop(near);
+        pipe.link(false);
+        assert_eq!(soon(claim.converse(far, FRAME)).await, Why::LinkEnded);
+    });
+}
+
+#[test]
 fn a_frame_of_49_bytes_closes_the_socket_before_its_body_is_read() {
     closed_for(&[vec![0, 0, 0, 45, 0x04]]);
 }
@@ -745,6 +818,89 @@ fn a_ping_goes_first() {
         soon(vault.from_edge.read_exact(&mut rest)).await.unwrap();
         vault.ping().await;
         hears(&mut vault.from_edge, &store()).await;
+    });
+}
+
+/// Each flush waits for a byte on another pipe after its bytes reached the vault.
+struct FlushGate {
+    output: DuplexStream,
+    gate: DuplexStream,
+}
+
+impl AsyncWrite for FlushGate {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().output).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut permit = [0];
+        let mut bytes = ReadBuf::new(&mut permit);
+        Pin::new(&mut self.get_mut().gate).poll_read(cx, &mut bytes)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().output).poll_shutdown(cx)
+    }
+}
+
+#[test]
+fn a_due_ping_then_the_waiting_pipe_frame_go_before_a_ready_record() {
+    paused(async {
+        let port = Arc::new(FakePort::default());
+        port.reading(
+            1,
+            Reading {
+                takes: seconds(8),
+                ..Reading::default()
+            },
+        );
+        port.add([1]);
+        let times = Times {
+            ping_every: seconds(5),
+            ..TIMES
+        };
+        let (mut permit, gate) = duplex(8);
+        let mut vault =
+            Vault::connect_over(Link::new(64, 7, times), &port, ROOMY, |input, output| {
+                join(input, FlushGate { output, gate })
+            });
+        // Block the first Ping in flush while the record finishes reading and a pipe frame arrives.
+        vault.ping().await;
+        let mut caller = Caller::connect(&port.pipe, ROOMY);
+        caller.say(&store()).await;
+        sleep(seconds(6)).await;
+        assert_eq!(port.held(), 1, "the record was not ready");
+        assert!(matches!(port.pipe.state().to_vault, Place::Held(..)));
+        permit.write_all(&[1]).await.unwrap();
+        vault.ping().await;
+        permit.write_all(&[1]).await.unwrap();
+        hears(&mut vault.from_edge, &store()).await;
+        permit.write_all(&[1]).await.unwrap();
+        assert_eq!(vault.record().await, 1);
+    });
+}
+
+#[test]
+fn the_pipe_place_stays_taken_until_flush_completes() {
+    paused(async {
+        let port = Arc::new(FakePort::default());
+        let (mut permit, gate) = duplex(8);
+        let mut vault = Vault::connect_over(link(), &port, ROOMY, |input, output| {
+            join(input, FlushGate { output, gate })
+        });
+        sleep(TICK).await;
+        let mut caller = Caller::said(&port.pipe, &mut vault, ROOMY).await;
+        assert!(matches!(port.pipe.state().to_vault, Place::Taken(_)));
+        let delivered = status(OutCode::Delivered);
+        caller.say(&delivered).await;
+        sleep(TICK).await;
+        assert!(matches!(port.pipe.state().to_vault, Place::Taken(_)));
+        permit.write_all(&[1]).await.unwrap();
+        hears(&mut vault.from_edge, &delivered).await;
     });
 }
 
@@ -917,4 +1073,79 @@ fn the_directory_is_checked_as_the_first_one_is() {
     let made = fs::metadata(path.join("socket")).unwrap();
     assert_eq!(made.mode() & 0o7777, 0o666);
     fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn connection_events_log_once_per_second_and_count_the_rest() {
+    const CHILD: &str = "T15I_LOG_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        inkfold_obs::log_to_stderr("edge-spool").unwrap();
+        let (path, uid, _) = directory("log");
+        let listener = std::os::unix::net::UnixListener::bind(path.join("socket")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let at = path.join("socket");
+            let pipe = Pipe::default();
+            pipe.link(true);
+            let refused = tokio::spawn(serve(
+                UnixListener::from_std(listener).unwrap(),
+                pipe.clone(),
+                uid + 1,
+                FRAME,
+            ));
+            for _ in 0..3 {
+                closed(&mut UnixStream::connect(&at).await.unwrap()).await;
+            }
+            advance(seconds(1)).await;
+            closed(&mut UnixStream::connect(&at).await.unwrap()).await;
+            refused.abort();
+            refused.await.unwrap_err();
+            fs::remove_file(&at).unwrap();
+
+            let listener = UnixListener::bind(&at).unwrap();
+            tokio::spawn(serve(listener, pipe.clone(), uid, FRAME));
+            for n in 0..4 {
+                if n == 3 {
+                    advance(seconds(1)).await;
+                }
+                let stream = let_in(&at, &pipe).await;
+                drop(stream);
+                pipe.until(|state| state.caller.is_none().then_some(()))
+                    .await;
+                tokio::task::yield_now().await;
+            }
+        });
+        fs::remove_dir_all(path).unwrap();
+        return;
+    }
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let test = format!("{module}::connection_events_log_once_per_second_and_count_the_rest");
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([&test, "--exact", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{log}");
+    // The directory's owner is this user, which need not own the source checkout.
+    let (path, uid, _) = directory("log-owner");
+    fs::remove_dir_all(path).unwrap();
+    let expected = [
+        format!("\"refused\" uid=\"{uid}\" reason=\"unknown caller\" left_out=\"0\""),
+        format!("\"refused\" uid=\"{uid}\" reason=\"unknown caller\" left_out=\"2\""),
+        r#""edge-out is connected" left_out="0""#.into(),
+        r#""the connection of edge-out is closed" reason="it closed" left_out="0""#.into(),
+        r#""edge-out is connected" left_out="2""#.into(),
+        r#""the connection of edge-out is closed" reason="it closed" left_out="2""#.into(),
+    ];
+    let actual: Vec<_> = log
+        .lines()
+        .filter_map(|line| line.split_once(" message=").map(|(_, message)| message))
+        .collect();
+    assert_eq!(actual, expected, "{log}");
 }

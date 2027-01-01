@@ -72,8 +72,7 @@ pub fn service(place: &Place) {
     service::finish(service::run(
         settings,
         &registry,
-        socket,
-        None,
+        || socket().map(|socket| (socket, None)),
         Tcp,
         std::future::pending(),
     ));

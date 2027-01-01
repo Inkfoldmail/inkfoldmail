@@ -132,7 +132,7 @@ const MARKER: &str = match TEST_MARKER {
 /// The steps of SCR-074, part 1, in their order. Up to the log there is one thread, and a refusal is one line.
 fn main() -> ExitCode {
     // The name and the chain are for the sessions of card T12c5b, which also calls `listen` on the port.
-    let (_host_name, _port, resolver, _chain) = match start() {
+    let (_host_name, _port, resolver) = match start() {
         Ok(started) => started,
         Err(line) => return refuse(NAME, line),
     };
@@ -144,6 +144,12 @@ fn main() -> ExitCode {
     };
     let abi = match sandbox::confine(&view) {
         Ok(abi) => abi,
+        Err(refused) => return refuse(NAME, refused.line()),
+    };
+    // PLANTED FAULT, never merged: the certificate is read behind the sandbox.
+    let _chain: Vec<CertificateDer<'static>> = match certificate::read(Path::new(certificate::PATH))
+    {
+        Ok(chain) => chain,
         Err(refused) => return refuse(NAME, refused.line()),
     };
     if log_to_stderr(NAME).is_err() {
@@ -162,15 +168,7 @@ fn main() -> ExitCode {
 
 /// Steps 1 to 3: the locks, the configuration, and the port, bound and not listening. Then the certificate of port 25
 /// (SCR-111). Also gives the address of the local DNS. An error is the line to end with.
-fn start() -> Result<
-    (
-        HostName,
-        TcpSocket,
-        SocketAddr,
-        Vec<CertificateDer<'static>>,
-    ),
-    &'static str,
-> {
+fn start() -> Result<(HostName, TcpSocket, SocketAddr), &'static str> {
     memory::lock().map_err(memory::Refused::line)?;
     let (host_name, address, resolver) = installed(Program::EdgeSmtpd, |config| {
         let edge = config.edge()?;
@@ -180,8 +178,5 @@ fn start() -> Result<
     let port = port::bind(address)?;
     port::give_up_capabilities()?;
     memory::no_dump_again().map_err(memory::Refused::line)?;
-    // The last step before the sandbox: the view does not hold the file.
-    let chain =
-        certificate::read(Path::new(certificate::PATH)).map_err(certificate::Refused::line)?;
-    Ok((host_name, port, resolver, chain))
+    Ok((host_name, port, resolver))
 }

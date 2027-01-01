@@ -401,3 +401,112 @@ fn every_refusal_says_something_of_its_own() {
     assert_eq!(said.len(), all.len());
     assert!(said.iter().all(|words| words.contains("key")));
 }
+
+/// SCR-149, ruling 1: the strict check. Under a check that is not strict, the point of order 1 as a seal key
+/// "signs" every message with an `R` of order 1 and an `S` of 0.
+#[test]
+fn a_seal_key_of_small_order_signs_nothing() {
+    let mut neutral = [0; 32];
+    neutral[0] = 1;
+    let seal = SealKeys::new(&[(1, neutral)]).unwrap();
+    let mut record = Made::new().bytes();
+    let at = record.len() - SIGNATURE_LEN;
+    record[at..].fill(0);
+    record[at] = 1;
+    let refused = read(&seal, &INSTALL, &record, &mut BUDGET.clone()).err();
+    assert_eq!(refused, Some(Refusal::NotSigned));
+}
+
+#[test]
+fn inv_5_the_budget_is_judged_before_the_signature_and_a_refused_record_has_used_it() {
+    let mut unsigned = Made::new().bytes();
+    unsigned[1_406] ^= 1;
+    let short = Budget {
+        bytes: 1_342,
+        fields: 7,
+    };
+    let mut budget = short.clone();
+    let refused = read(&two_keys(), &INSTALL, &unsigned, &mut budget).err();
+    assert_eq!(refused, Some(Refusal::OverBudget));
+    assert_eq!(budget, short);
+
+    let other_install = Made {
+        install: vec![0; 16],
+        ..Made::new()
+    }
+    .bytes();
+    for refused in [unsigned, other_install] {
+        let mut budget = Budget {
+            bytes: 1_344,
+            fields: 9,
+        };
+        assert!(read(&two_keys(), &INSTALL, &refused, &mut budget).is_err());
+        assert_eq!(
+            budget,
+            Budget {
+                bytes: 1,
+                fields: 2
+            }
+        );
+    }
+}
+
+#[test]
+fn the_first_rule_that_fails_decides() {
+    let content_and_install = Made {
+        suite: vec![0, 1],
+        install: vec![0; 16],
+        ..Made::new()
+    };
+    assert_eq!(
+        read_of(&content_and_install.bytes()),
+        Err(Refusal::Malformed)
+    );
+    let install_and_end = Made {
+        not_before: u64::MAX - 691_200,
+        not_after: u64::MAX,
+        install: vec![0; 16],
+        ..Made::new()
+    };
+    assert_eq!(
+        read_of(&install_and_end.bytes()),
+        Err(Refusal::OtherInstall)
+    );
+    // A sum that wraps round would take this `not_after` and go on to the install.
+    let wrapped_and_install = Made {
+        not_before: u64::MAX,
+        not_after: 691_199,
+        install: vec![0; 16],
+        ..Made::new()
+    };
+    assert_eq!(
+        read_of(&wrapped_and_install.bytes()),
+        Err(Refusal::Malformed)
+    );
+}
+
+#[test]
+fn an_install_that_differs_in_one_byte_is_another() {
+    for at in 0..INSTALL.len() {
+        let mut install = INSTALL;
+        install[at] ^= 0x80;
+        let made = Made {
+            install: install.to_vec(),
+            ..Made::new()
+        };
+        assert_eq!(
+            read_of(&made.bytes()),
+            Err(Refusal::OtherInstall),
+            "byte {at}"
+        );
+    }
+}
+
+#[test]
+fn a_suite_with_another_first_byte_is_refused() {
+    let made = Made {
+        suite: vec![1, 2],
+        ..Made::new()
+    };
+    assert_eq!(read_of(&made.bytes()), Err(Refusal::Malformed));
+}

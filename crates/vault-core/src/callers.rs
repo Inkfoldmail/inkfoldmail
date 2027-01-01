@@ -30,6 +30,7 @@ use crate::logins::Logins;
 use crate::ports;
 use crate::upload_store::device_key;
 
+mod open;
 #[cfg(test)]
 mod tests;
 
@@ -52,6 +53,8 @@ const BODY: Budget = Budget {
 /// `C` is the clock, in whole seconds since 1970. It is read just before each call of the gate that takes a time.
 pub(crate) struct Callers<C> {
     gate: Gate<Logins, Devices>,
+    /// A handle on the gate's devices, for the revocation after a reused refresh token.
+    devices: Devices,
     store: Arc<AccountStore>,
     /// Whether the vault serves accounts now.
     serving: Arc<AtomicBool>,
@@ -79,7 +82,8 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Callers<C> {
         };
         let (damaged_key, other_key) = counters(registry).ok()?;
         Some(Self {
-            gate: Gate::new(logins, devices, settings),
+            gate: Gate::new(logins, devices.clone(), settings),
+            devices,
             store,
             serving,
             clock,

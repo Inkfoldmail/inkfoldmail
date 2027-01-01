@@ -5,7 +5,10 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::ed25519::SigningKey;
 use crate::fields::Value;
-use crate::labels::{DIRECTORY, Label};
+use crate::labels::{
+    ARK_KEY, ARK_WRAP, CONFIG, DEVICE_LIST, DIR_HMAC, DIRECTORY, EDGE_SEAL_SIG, ENROLMENT_BINDING,
+    INSTALL_DESCRIPTOR, KEYBUNDLE, LINK_APPROVAL, LINK_CODE, LINK_COMMIT, LINK_HANDOVER_SIG, Label,
+};
 
 const HPKE: &str = include_str!("../../../../vectors/third-party/hpke/hpke-pq-05-A5.txt");
 
@@ -31,39 +34,48 @@ fn pk_rm() -> Vec<u8> {
 /// A record before it is written: by default that of the example.
 struct Made {
     label: Label,
-    suite: [u8; 2],
+    suite: Vec<u8>,
     key: Vec<u8>,
     not_before: u64,
     not_after: u64,
     seal_epoch: u32,
     install: Vec<u8>,
     seed: [u8; 32],
+    /// `not_after` in 4 bytes and `seal_epoch` in 8: the same total.
+    widths_swapped: bool,
 }
 
 impl Made {
     fn new() -> Self {
         Self {
             label: SUBMISSION_KEY_SIG,
-            suite: [0, 2],
+            suite: vec![0, 2],
             key: pk_rm(),
             not_before: NOT_BEFORE,
             not_after: NOT_BEFORE + 691_200,
             seal_epoch: 1,
             install: INSTALL.to_vec(),
             seed: SEED,
+            widths_swapped: false,
         }
     }
 
     fn bytes(&self) -> Vec<u8> {
         let public = [Value::Bytes(&self.suite), Value::Bytes(&self.key)];
+        let (not_after, seal_epoch) = if self.widths_swapped {
+            let not_after = u32::try_from(self.not_after).unwrap();
+            (Value::U32(not_after), Value::U64(self.seal_epoch.into()))
+        } else {
+            (Value::U64(self.not_after), Value::U32(self.seal_epoch))
+        };
         let mut record = Vec::new();
         fields::write(
             self.label,
             &[
                 Value::Structure(&public),
                 Value::U64(self.not_before),
-                Value::U64(self.not_after),
-                Value::U32(self.seal_epoch),
+                not_after,
+                seal_epoch,
                 Value::Bytes(&self.install),
             ],
             &mut record,
@@ -224,7 +236,7 @@ fn a_signed_record_that_says_what_none_may_is_refused() {
 
     let malformed = [
         Made {
-            suite: [0, 1],
+            suite: vec![0, 1],
             ..Made::new()
         },
         Made {
@@ -241,12 +253,6 @@ fn a_signed_record_that_says_what_none_may_is_refused() {
             not_after: 691_199,
             ..Made::new()
         },
-        // `not_after` fits and the end does not.
-        Made {
-            not_before: u64::MAX - 691_200,
-            not_after: u64::MAX,
-            ..Made::new()
-        },
         // 1,407 bytes, with a byte of the key moved to the install id.
         Made {
             key: pk_rm()[..1_215].to_vec(),
@@ -259,6 +265,94 @@ fn a_signed_record_that_says_what_none_may_is_refused() {
         assert_eq!(record.len(), LEN);
         assert_eq!(read_of(&record), Err(Refusal::Malformed), "case {at}");
     }
+}
+
+/// `not_after` fits and the end does not: an end that wraps or stops at the top would be taken.
+#[test]
+fn an_end_that_no_u64_holds_is_refused() {
+    let made = Made {
+        not_before: u64::MAX - 691_200,
+        not_after: u64::MAX,
+        ..Made::new()
+    };
+    assert_eq!(read_of(&made.bytes()), Err(Refusal::Malformed));
+}
+
+#[test]
+fn a_width_is_that_of_its_field_and_not_what_the_total_leaves() {
+    let pk = pk_rm();
+    let moved = Made {
+        suite: [&[0, 2], &pk[..1]].concat(),
+        key: pk[1..].to_vec(),
+        ..Made::new()
+    };
+    let swapped = Made {
+        widths_swapped: true,
+        ..Made::new()
+    };
+    for made in [moved, swapped] {
+        let record = made.bytes();
+        assert_eq!(record.len(), LEN);
+        assert_eq!(read_of(&record), Err(Refusal::Malformed));
+    }
+}
+
+#[test]
+fn an_epoch_of_0_never_passes() {
+    for seed in [SEED, OTHER_SEED] {
+        let made = Made {
+            seal_epoch: 0,
+            seed,
+            ..Made::new()
+        };
+        assert_eq!(read_of(&made.bytes()), Err(Refusal::Malformed));
+    }
+}
+
+#[test]
+fn the_example_holds_under_no_other_label_of_the_registry() {
+    let record = Made::new().bytes();
+    let (message, signature) = record.split_last_chunk::<SIGNATURE_LEN>().unwrap();
+    let seal = public(&SEED);
+    assert_eq!(
+        ed25519::verify(SUBMISSION_KEY_SIG, &seal, message, signature),
+        Ok(())
+    );
+    let behind = &message[SUBMISSION_KEY_SIG.as_bytes().len()..];
+    for label in [
+        ARK_WRAP,
+        ARK_KEY,
+        KEYBUNDLE,
+        DEVICE_LIST,
+        EDGE_SEAL_SIG,
+        DIRECTORY,
+        DIR_HMAC,
+        CONFIG,
+        ENROLMENT_BINDING,
+        INSTALL_DESCRIPTOR,
+        LINK_COMMIT,
+        LINK_CODE,
+        LINK_HANDOVER_SIG,
+        LINK_APPROVAL,
+    ] {
+        let relabelled = [label.as_bytes(), behind].concat();
+        for bytes in [message, &relabelled[..]] {
+            assert!(ed25519::verify(label, &seal, bytes, signature).is_err());
+        }
+    }
+}
+
+/// A seal key signs this one rightly, under its own label, and it has the length of a key record.
+#[test]
+fn a_signed_part_under_the_label_of_the_edge_seal_is_not_signed() {
+    let made = Made {
+        label: EDGE_SEAL_SIG,
+        key: [pk_rm(), vec![0; 5]].concat(),
+        ..Made::new()
+    };
+    let record = made.bytes();
+    assert_eq!(record.len(), LEN);
+    assert_eq!(read_of(&record), Err(Refusal::NotSigned));
 }
 
 #[test]

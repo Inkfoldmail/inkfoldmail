@@ -324,6 +324,11 @@ fn two_creates_and_too_many_entries_are_refused() {
     let handle = encoded(HANDLE);
     let two = format!(r#","create":{{"a":{{"handle":"{handle}"}},"b":{{"handle":"{handle}"}}}}"#);
     assert_eq!(ask(&methods, SET, &two), failed("invalidArguments"));
+    // A back-reference is an argument that no method has (D2).
+    let reference = format!(r##","#destroy":["{}"]"##, hex(LAPTOP));
+    assert_eq!(ask(&methods, SET, &reference), failed("invalidArguments"));
+    let reference = r##","ids":null,"#ids":null"##;
+    assert_eq!(ask(&methods, GET, reference), failed("invalidArguments"));
     assert_eq!(vault.row(LAPTOP), None);
     let ids = |count: usize| vec![format!(r#""{}""#, hex(PHONE)); count].join(",");
     let get = |count| format!(r#","ids":[{}]"#, ids(count));

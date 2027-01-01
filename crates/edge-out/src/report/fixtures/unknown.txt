@@ -1,0 +1,15 @@
+Date: Fri, 01 Jan 2027 12:00:00 +0000
+From: <postmaster@edge.example>
+To: <Sender@example.test>
+Message-ID: <dsn.000102030405060708090a0b0c0d0e0f@edge.example>
+Subject: Delivery attempts stopped with uncertainty
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+This server will make no more attempts for the recipients listed below.
+
+  First@example.test
+  Delivery is uncertain. The recipient may have received the message.
+  Second@example.test
+  Delivery is uncertain. The recipient may have received the message.

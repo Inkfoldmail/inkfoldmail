@@ -42,6 +42,23 @@ mod tests {
         RUN, THROWAWAY, contains, in_an_install, items, mark, mark_of, pkcs8, signed,
     };
 
+    /// Positive login through the two real vault daemons in the disposable install (T31a4).
+    mod login {
+        include!("install/login.rs");
+    }
+
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn an_enrolled_member_logs_in_and_reads_its_inbox() {
+        login::run();
+    }
+
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn an_invited_owner_enrols_over_a_live_edge_link() {
+        login::enrol::run();
+    }
+
     /// The folder of the programs that the step of CI has built.
     const BUILT: &str = "T31A1_PROGRAMS";
     const LIMIT: Duration = Duration::from_secs(20);
@@ -1481,6 +1498,11 @@ mod tests {
         match &**role {
             "databases" => return databases(name),
             "accounts" => return create_accounts(),
+            "login-account" => return login::make_account(),
+            "login-record" => return login::make_record(),
+            "enrol-invite" => return login::enrol::prepare(),
+            "enrol-system-check" => return login::enrol::check_system(),
+            "enrol-auth-check" => return login::enrol::check_auth(),
             "look" => return look_at_rows(&Sent::from_input()),
             "send" => return hand_over(Sent::from_input()[0]).unwrap(),
             _ => {}

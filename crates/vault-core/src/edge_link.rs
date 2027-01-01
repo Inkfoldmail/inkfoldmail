@@ -84,6 +84,8 @@ pub mod seam {
     }
 }
 #[cfg(feature = "test-install")]
+pub mod enrolment;
+#[cfg(feature = "test-install")]
 mod tls;
 
 /// The version of the link that the vault speaks.

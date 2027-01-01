@@ -1200,3 +1200,23 @@ fn invite_set_is_not_run_here() {
     }
     vault.unchanged(&before);
 }
+
+#[test]
+fn query_requires_a_judgment_for_account_query_before_decoding() {
+    let vault = vault(&[ANNA], &[]);
+    let scope = AdminScope::new(&vault.db, ANNA.id(), ANNA.device());
+    let allowed = judge(Role::Owner, "Account/get", 0).unwrap();
+    let Call(_, arguments, _) = read(
+        br#"["Account/query",{"accountId":"install","position":true},"q"]"#,
+        &mut Budget {
+            bytes: 256,
+            items: 32,
+            depth: 8,
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        query_accounts(&allowed, &scope, arguments),
+        Err(MethodErrorType::ServerFail)
+    ));
+}

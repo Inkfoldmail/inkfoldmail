@@ -108,7 +108,10 @@ struct SigningRequest {
     fields: Vec<u8>,
 }
 
-struct Header([Option<Vec<u8>>; 12]);
+struct Header {
+    values: [Option<Vec<u8>>; 12],
+    separated: bool,
+}
 
 impl Header {
     /// Read the complete header and return any body bytes in the input. Without a separator, the body is empty.
@@ -118,7 +121,13 @@ impl Header {
             let (field, after) = rest.split_at(field_length(rest, budget)?);
             rest = after;
             if field == b"\r\n" {
-                break;
+                return Ok((
+                    Self {
+                        values,
+                        separated: true,
+                    },
+                    rest,
+                ));
             }
             let (name, value) = name_and_value(field).ok_or(Unfit::Field)?;
             let is_it = |known: &&str| known.as_bytes().eq_ignore_ascii_case(name);
@@ -132,12 +141,18 @@ impl Header {
                 return Err(Unfit::Repeated);
             }
         }
-        Ok((Self(values), rest))
+        Ok((
+            Self {
+                values,
+                separated: false,
+            },
+            rest,
+        ))
     }
 
     /// Call after feeding the whole body. A bad From or oversize header precedes a trailing bare CR in the body.
     fn finish(self, body: BodyHash) -> Result<SigningRequest, Unfit> {
-        let Self(values) = self;
+        let Self { values, .. } = self;
         let from = values[0].as_deref().ok_or(Unfit::From)?;
         let domain = domain_of(from).ok_or(Unfit::From)?;
         let mut fields = Vec::new();
@@ -368,3 +383,5 @@ fn is_label(label: &[u8]) -> bool {
 mod pieces_tests;
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod message_checks;

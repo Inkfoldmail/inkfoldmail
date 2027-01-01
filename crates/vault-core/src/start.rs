@@ -24,6 +24,8 @@ use tokio::time::sleep;
 use crate::clients::{self, Clients};
 use crate::databases::PoolDatabases;
 use crate::directory::{Directories, Issuing};
+#[cfg(feature = "test-install")]
+use crate::edge_link::enrolment::{Live, Track};
 use crate::edge_link::{self, Key, Lines, Socket, Unbound};
 use crate::health::{self, Health, State};
 use crate::reserve::{self, Fill};
@@ -244,10 +246,11 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
         #[cfg(not(feature = "test-install"))]
         let accounts = true;
         #[cfg(feature = "test-install")]
-        let accounts = match join_clients(setup, unlocked.tls, &opened, &registry, &mut tasks) {
-            Ok(accounts) => accounts,
-            Err(refusal) => return refusal.log(),
-        };
+        let (accounts, live) =
+            match join_clients(setup, unlocked.tls, &opened, &registry, &mut tasks) {
+                Ok(accounts) => accounts,
+                Err(refusal) => return refusal.log(),
+            };
         let Opened {
             data,
             system,
@@ -278,6 +281,8 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
             accounts,
             insert,
             own,
+            #[cfg(feature = "test-install")]
+            live,
         ));
         // The end of the process closes the databases: nothing here waits for a call into them.
         std::mem::forget((Arc::clone(&system), databases.clone(), store));
@@ -330,16 +335,22 @@ fn join_clients(
     opened: &Opened,
     registry: &Registry,
     tasks: &mut JoinSet<()>,
-) -> Result<bool, Refusal> {
+) -> Result<(bool, Option<Arc<Live>>), Refusal> {
     let clients = &setup.clients;
     if clients::held(clients, opened.restored, opened.routes_unconfirmed).is_some() {
-        return Ok(false);
+        return Ok((false, None));
     }
     let bound = clients::bind(clients.listen).ok_or(Refusal::ClientSocket)?;
     let locks = Arc::new(crate::account_locks::AccountLocks::default());
+    let live = (setup.link.edge_certificates.len() == 1).then(Arc::<Live>::default);
+    let edge: Arc<dyn crate::enrol::Edge> = match &live {
+        Some(live) => live.clone(),
+        None => Arc::new(crate::enrol::NoEdge),
+    };
     let parts = clients::Parts {
         data: &opened.data,
         locks: &locks,
+        edge,
         system: &opened.system,
         store: &opened.store,
         random: setup.random,
@@ -348,7 +359,7 @@ fn join_clients(
     };
     let served = clients::serve(clients, bound, tls, &parts).ok_or(Refusal::Clients)?;
     tasks.spawn(served);
-    Ok(true)
+    Ok((true, live))
 }
 
 /// The first try to bind the link. Without a socket the start goes on (OP-31); a certificate it refuses ends it.
@@ -371,6 +382,7 @@ async fn link_task(
     accounts: bool,
     insert: InsertDelivery,
     own: Directories,
+    #[cfg(feature = "test-install")] live: Option<Arc<Live>>,
 ) {
     let socket = match socket {
         Some(socket) => socket,
@@ -390,6 +402,8 @@ async fn link_task(
         "the link and Directory must share Lines"
     );
     step("link");
+    #[cfg(feature = "test-install")]
+    let own = Track { own, live };
     edge_link::serve(socket, insert, &own).await;
 }
 

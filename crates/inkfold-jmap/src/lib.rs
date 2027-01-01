@@ -23,13 +23,13 @@ mod session;
 pub mod submission;
 
 pub use changes::{Changes, ChangesError, LogRow, LogView, changes_since};
-pub use devices::device_get;
+pub use devices::{device_get, device_set};
 pub use door::{
     AdminCall, AllowedCall, Caller, DeviceStanding, Handlers, ReadRequest, RequestRefusal, Role,
     read_request, run_request, serve,
 };
 pub use handlers::{HANDLERS, Handler, Ready, store_failed};
-pub use keys::key_get;
+pub use keys::{key_get, key_set};
 pub use method::Method;
 pub use push::{Full, PushPort, get as push_get, set as push_set};
 pub use session::{

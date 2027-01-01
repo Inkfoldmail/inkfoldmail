@@ -70,7 +70,7 @@ fn handle_within(
 ) -> Result<Answer, MethodErrorType> {
     match allowed.method() {
         AdminMethod::AccountGet => account_get(scope, arguments.into_type().map_err(invalid)?),
-        AdminMethod::AccountQuery => account_query(scope, &arguments.into_type().map_err(invalid)?),
+        AdminMethod::AccountQuery => query_accounts(allowed, scope, arguments),
         AdminMethod::AccountSet => account_set(
             patience,
             scope,
@@ -204,6 +204,23 @@ fn account_object(
             .then(|| number(account.updated))
             .transpose()?,
     })
+}
+
+/// Runs a judged account query without write capabilities.
+///
+/// # Errors
+///
+/// Refuses invalid arguments or a caller that no longer stands. A judgment for another method
+/// or a database or output failure returns `serverFail`.
+pub fn query_accounts(
+    allowed: &Allowed,
+    scope: &AdminScope<'_>,
+    arguments: Arguments,
+) -> Result<Answer, MethodErrorType> {
+    if allowed.method() != AdminMethod::AccountQuery {
+        return Err(MethodErrorType::ServerFail);
+    }
+    account_query(scope, &arguments.into_type().map_err(invalid)?)
 }
 
 fn account_query(

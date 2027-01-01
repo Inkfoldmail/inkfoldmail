@@ -2177,10 +2177,16 @@ dependencies = [
  "inkfold-authsvc",
  "inkfold-config",
  "inkfold-evp",
+ "inkfold-signed",
  "inkfold-store",
  "inkfold-tenancy",
+ "inkfold-wire",
+ "opaque-ke",
  "proptest",
+ "rustls",
+ "sha2 0.10.9",
  "sha2 0.11.3",
+ "zeroize",
 ]
 
 [[package]]

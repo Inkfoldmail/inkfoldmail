@@ -8,4 +8,5 @@ pub mod ed25519;
 pub mod fields;
 pub mod labels;
 pub mod seal;
+pub mod submission;
 pub mod submission_key;

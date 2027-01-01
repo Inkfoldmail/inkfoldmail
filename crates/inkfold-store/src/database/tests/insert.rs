@@ -671,7 +671,6 @@ fn at_the_limit_it_fits_and_one_byte_more_does_not() {
     });
 }
 
-/// Only the quota's `CHECK` says that the quota is full.
 /// Sends a delivery with `pkesk` and `envelope` of these lengths and a budget with room to spare. Returns the
 /// result and what is left of the budget.
 fn send_sealed(
@@ -699,8 +698,18 @@ fn inv_5_the_sealed_fields_at_their_most_are_taken_and_one_byte_more_is_not() {
         data.sql("UPDATE quota SET limit_bytes=100000000");
         let mut store = data.on(source);
         let seen = hook(&mut store, |_, _| Ok(()));
-        for lengths in [(MOST + 1, 0), (0, MOST + 1), (MOST, 1), (1, MOST)] {
-            let (inserted, left) = send_sealed(&store, &mail(1, b""), lengths, &mut Unread);
+        let bodiless = [(MOST + 1, 0), (0, MOST + 1), (MOST, 1), (1, MOST)]
+            .map(|lengths| (mail(1, b""), lengths));
+        let with_a_body = (mail(1, b"body"), (MOST, 1));
+        let for_junk = Mail {
+            role: Role::Junk,
+            ..mail(1, b"")
+        };
+        for (mail, lengths) in bodiless
+            .into_iter()
+            .chain([with_a_body, (for_junk, (MOST, 1))])
+        {
+            let (inserted, left) = send_sealed(&store, &mail, lengths, &mut Unread);
             assert_eq!(inserted, Inserted::OverBudget, "{lengths:?}");
             assert_eq!(left, 4 * MOST, "{lengths:?}");
             // The first call on a store settles the account before it asks.
@@ -747,6 +756,7 @@ fn a_delivery_over_the_bound_is_first_told_what_the_account_says() {
     });
 }
 
+/// Only the quota's `CHECK` says that the quota is full.
 #[test]
 fn a_check_of_another_table_is_not_the_quota() {
     on_both(|data, source| {

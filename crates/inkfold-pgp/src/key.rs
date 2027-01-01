@@ -308,7 +308,7 @@ mod tests {
     use rand::rngs::SysRng;
 
     use super::*;
-    use crate::seal_message;
+    use crate::{seal_message, smallest_body};
 
     /// A certificate with one disposable subkey of this kind.
     fn certificate(kind: KeyType, encrypts: EncryptionCaps) -> Certificate {
@@ -348,7 +348,8 @@ mod tests {
         ] {
             let certificate = certificate(kind, encrypts);
             assert_eq!(certificate.can_be_sealed_to(), can);
-            let sealed = seal_message(&certificate, false, &b"x"[..], &mut Vec::new());
+            let sealed = seal_message(&certificate, false, 1, smallest_body(1).unwrap())
+                .and_then(|prepared| prepared.write_body(&b"x"[..], &mut Vec::new()));
             assert_eq!(sealed.is_ok(), can);
         }
     }

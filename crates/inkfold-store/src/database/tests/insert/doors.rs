@@ -139,7 +139,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 27] = [
+const METHODS: [(&str, Method); 28] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -325,6 +325,15 @@ const METHODS: [(&str, Method); 27] = [
         assert!(handle.push_handle([9; 16]).ok().unwrap().is_none());
         vec![]
     }),
+    ("change_push_handle", |handle| {
+        let device = [9; 16];
+        let own = PushHandle::new(&own_handle(handle));
+        let done = handle.change_push_handle(device, Some((&own, 1)), true, &[device], |done| {
+            Some(i64::from(done.destroyed))
+        });
+        assert!(handle.push_handle(device).unwrap().is_none());
+        vec![done.unwrap().unwrap()]
+    }),
 ];
 
 /// The account's id, which is the name of its inbox.
@@ -374,7 +383,7 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                     "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
                     "query" => vec![1, 1, 1],
                     "set_emails" | "devices" => vec![1, 2],
-                    "threads" | "alias_labels" => vec![1],
+                    "threads" | "alias_labels" | "change_push_handle" => vec![1],
                     "add_upload" => vec![2, size + 2],
                     "set_submissions" => vec![size + 2],
                     "set_mailboxes" | "submissions" | "open_submissions" => vec![3],

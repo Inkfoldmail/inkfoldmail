@@ -71,6 +71,8 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
         data: &place.join("data"),
         health: &place.join("run"),
         link_port: 0,
+        auth: &place.join("auth-core"),
+        client_port: None,
     };
     sandbox::confine(&view).map_err(sandbox::Refused::line)?;
     sandbox::log_in_force();
@@ -208,14 +210,14 @@ fn login_folder() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// `data` with `accounts` and `snapshots`, and `run`, in a folder of its own.
+/// `data` with `accounts` and `snapshots`, `run` and `auth-core`, in a folder of its own.
 struct Vault(PathBuf);
 
 impl Vault {
     fn new(name: &str) -> Result<Self, Box<dyn Error>> {
         let name = format!("t28e-one-{}-{}", std::process::id(), name.replace(' ', "-"));
         let vault = Self(Path::new("/tmp").join(name));
-        for folder in ["data/accounts", "data/snapshots", "run"] {
+        for folder in ["data/accounts", "data/snapshots", "run", "auth-core"] {
             fs::create_dir_all(vault.0.join(folder))?;
         }
         Ok(vault)

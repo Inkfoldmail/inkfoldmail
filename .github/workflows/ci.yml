@@ -286,6 +286,17 @@ jobs:
           /tmp/edge-spool-tests --exact --show-output "$test" | tee bound.txt
           grep --quiet "^test $test \.\.\. ok\$" bound.txt
 
+      - name: Run the socket of edge-out with real UIDs (card T24c2)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --quiet --locked --package edge-out --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          # Root starts the test, and a UID without a home folder runs the same program again.
+          install --mode 0755 "$binary" /tmp/edge-out-tests
+          test=spool::tests::another_uid_at_the_socket_gets_no_byte
+          sudo /tmp/edge-out-tests --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
       # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
       - name: Run edge-spool in its sandbox (card T28a)
         shell: bash
@@ -380,7 +391,8 @@ jobs:
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           binary=$(binaries --bin vault-core)
           "$binary" sandbox_tests:: 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 23 passed; 0 failed; 1 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 24 passed; 0 failed; 1 ignored;' sandbox.txt
+          "$binary" start::tests::with_keys::clients:: | tee /dev/stderr | grep --quiet '^test result: ok\. 15 passed; 0 failed; 0 ignored;'
           test=sandbox_tests::login::the_login_folder_cannot_be_opened
           sudo "$binary" --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt

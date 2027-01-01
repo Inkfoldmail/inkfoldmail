@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use hyper::body::Bytes;
+use inkfold_authsvc::gate::joining::Head;
 use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_config::{Access, Link};
 use inkfold_jmap::BaseAddress;
@@ -34,18 +36,19 @@ use tokio_rustls::client::TlsStream;
 use zeroize::Zeroizing;
 
 use super::{Refused, Tls, config, mode_allows};
-use crate::http::answer::{Answer, Refusal};
+use crate::http::answer::{Answer, Nonce, Refusal};
+use crate::http::path::EnrolCall;
 use crate::http::path::Route;
 use crate::http::serve::{
-    Caller, Checks, Ended, Finish, FirstStep, Limits, Listener, Looked, Settings, Strangers, Told,
-    Work, listen,
+    Begun, Caller, Checks, Ended, Finish, FirstStep, Joins, Limits, Listener, Looked, Run,
+    Settings, Strangers, Told, Work, listen,
 };
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
-use crate::unlock::{Locked, client_certificate, unlock, unlock_both};
+use crate::unlock::{Locked, client_certificate, unlock_both};
 
 /// Test key, never used elsewhere: the published ECDSA P-256 key of `start/tests.rs`, in PKCS #8 with its public point.
 /// The private number is bytes 36 to 68.
-const CLIENT_KEY: &[u8; 138] =
+pub(crate) const CLIENT_KEY: &[u8; 138] =
     b"\x30\x81\x87\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\
     \xce\x3d\x03\x01\x07\x04\x6d\x30\x6b\x02\x01\x01\x04\x20\x7c\x43\x6e\x39\xe2\x27\xbe\x9e\
     \xd9\x9c\xbb\x9d\xab\x4b\x15\xb0\xca\x18\x84\x56\xd9\xd9\xb5\x15\x51\x00\x42\xe9\x90\x38\
@@ -125,7 +128,7 @@ const P384: &[u8] =
     \x04\x37\x30\x35\x02\x01\x01\x04\x30";
 
 /// The dates of the harness, and one that is long past.
-const VALID: [&str; 2] = ["200101000000Z", "20990101000000Z"];
+pub(crate) const VALID: [&str; 2] = ["200101000000Z", "20990101000000Z"];
 const PAST: [&str; 2] = ["010101000000Z", "020101000000Z"];
 
 const BODY: &str = r#"{"type":"urn:ietf:params:jmap:error:notFound","status":404}"#;
@@ -159,7 +162,7 @@ fn der(tag: u8, content: &[u8]) -> Vec<u8> {
 
 /// The certificate of a test install for the key: version 3, no extension, 64 zeros as its signature (SCR-084,
 /// decision 4), as `inkfold-testkit` writes it.
-fn certificate(pkcs8: &[u8], validity: [&str; 2]) -> Vec<u8> {
+pub(crate) fn certificate(pkcs8: &[u8], validity: [&str; 2]) -> Vec<u8> {
     let key = default_provider()
         .key_provider
         .load_private_key(private(pkcs8))
@@ -239,6 +242,32 @@ impl Strangers for Nothing {
     }
     fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
         ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
+
+// No test of this file calls an enrolment.
+impl Joins for Nothing {
+    type Joining = ();
+
+    fn before_body(
+        &self,
+        _: EnrolCall,
+        _: Head<'_>,
+    ) -> impl Future<Output = Result<Begun<()>, Told>> + Send {
+        ready(Err((Answer::Refused(Refusal::Fault), None)))
+    }
+
+    fn after_body(
+        &self,
+        (): (),
+        _: Zeroizing<Vec<u8>>,
+        _: [u8; 32],
+    ) -> impl Future<Output = (Result<Run, Answer>, Option<Nonce>)> + Send {
+        ready((Err(Answer::Refused(Refusal::Fault)), None))
+    }
+
+    fn descriptor(&self) -> Option<Bytes> {
+        None
     }
 }
 
@@ -376,7 +405,7 @@ impl Vault {
 
 /// Takes the one certificate that it was given, byte for byte, and checks the handshake's signature with its key.
 #[derive(Debug)]
-struct Known(Vec<u8>);
+pub(crate) struct Known(pub(crate) Vec<u8>);
 
 impl ServerCertVerifier for Known {
     fn verify_server_cert(
@@ -689,7 +718,7 @@ fn a_list_without_http_1_1_fails_the_handshake() {
 #[test]
 fn an_expired_certificate_still_starts() {
     let expired = certificate(CLIENT_KEY, PAST);
-    assert!(read(&[&ed25519_key(), CLIENT_KEY], &expired).is_ok());
+    assert!(read(&[&ed25519_key(), CLIENT_KEY, DIRECTORY_SEED], &expired).is_ok());
     on_loopback(async {
         let vault = Vault::start(PAST, Limits::START).await;
         drop(vault.answers().await);
@@ -725,7 +754,7 @@ fn a_write_before_any_read_runs_the_handshake() {
             certificate,
         };
         let server = tokio::spawn(async move {
-            let mut stream = tls.accept().await.unwrap();
+            let mut stream = tls.accept().await.unwrap().0;
             stream.write_all(b"first").await.unwrap();
             stream.flush().await.unwrap();
             stream
@@ -755,7 +784,7 @@ fn what_is_written_reaches_a_client_that_reads_late() {
         };
         let (full, wait) = tokio::sync::oneshot::channel();
         let server = tokio::spawn(async move {
-            let mut stream = tls.accept().await.unwrap();
+            let mut stream = tls.accept().await.unwrap().0;
             // The handshake runs here.
             stream.read_u8().await.unwrap();
             let chunk = vec![7; 32 * 1024];
@@ -783,7 +812,10 @@ fn what_is_written_reaches_a_client_that_reads_late() {
     });
 }
 
-// ---- Step 6 with two items, and step 2.
+// ---- Step 6 with three items, and step 2.
+
+use crate::start::fixtures::DIRECTORY_SEED;
+use inkfold_signed::ed25519::SigningKey;
 
 fn link() -> Link {
     Link {
@@ -813,7 +845,11 @@ fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Unlocked {
     File::create_new(&path).unwrap().write_all(bytes).unwrap();
     let file = File::open(&path).unwrap();
     fs::remove_file(path).unwrap();
-    unlock_both(file, &link(), certificate)
+    unlock_both(file, &link(), certificate, &directory_public()).map(|keys| keys.client)
+}
+
+fn directory_public() -> [u8; 32] {
+    SigningKey::from_seed(DIRECTORY_SEED).public_half()
 }
 
 fn read(items: &[&[u8]], certificate: &[u8]) -> Unlocked {
@@ -832,10 +868,16 @@ fn fails_after(bytes: &[u8]) -> (File, UnixStream) {
 fn an_input_that_cannot_be_read_to_its_end_gives_no_key() {
     let cert = certificate(CLIENT_KEY, VALID);
     // All that is needed has come when the read fails.
-    let (file, _open) = fails_after(&input(&[&ed25519_key(), CLIENT_KEY]));
-    assert_eq!(unlock_both(file, &link(), &cert).err(), Some(Locked::Cut));
+    let (file, _open) = fails_after(&input(&[&ed25519_key(), CLIENT_KEY, DIRECTORY_SEED]));
+    assert_eq!(
+        unlock_both(file, &link(), &cert, &directory_public()).err(),
+        Some(Locked::Cut)
+    );
     let (file, _open) = fails_after(&input(&[&ed25519_key()]));
-    assert_eq!(unlock(file, &link(), &[0; 32]).err(), Some(Locked::Cut));
+    assert_eq!(
+        unlock_both(file, &link(), &cert, &directory_public()).err(),
+        Some(Locked::Cut)
+    );
 }
 
 /// Each row of SCR-112, decision 3, that is found at step 6.
@@ -850,8 +892,8 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
     let link_key = ed25519_key();
     let other_link = [ED25519, &[9; 32]].concat();
     let long = vec![0; 4097];
-    let whole = input(&[&link_key, CLIENT_KEY]);
-    let both = |first: &[u8], second: &[u8]| read(&[first, second], &cert);
+    let whole = input(&[&link_key, CLIENT_KEY, DIRECTORY_SEED]);
+    let both = |first: &[u8], second: &[u8]| read(&[first, second, DIRECTORY_SEED], &cert);
     let mut rows = vec![
         (read(&[&link_key, &long], &cert), Locked::OverBudget, OVER),
         (read(&[&[][..]; 17], &cert), Locked::OverBudget, OVER),
@@ -863,7 +905,10 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
         (read(&[], &cert), Locked::WrongCount, COUNT),
         (read(&[&link_key], &cert), Locked::WrongCount, COUNT),
         (
-            read(&[&link_key, CLIENT_KEY, CLIENT_KEY], &cert),
+            read(
+                &[&link_key, CLIENT_KEY, DIRECTORY_SEED, DIRECTORY_SEED],
+                &cert,
+            ),
             Locked::WrongCount,
             COUNT,
         ),
@@ -885,12 +930,15 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
             CLIENT,
         ),
         (
-            read(&[&link_key, CLIENT_KEY], &certificate(&other_p256(), VALID)),
+            read(
+                &[&link_key, CLIENT_KEY, DIRECTORY_SEED],
+                &certificate(&other_p256(), VALID),
+            ),
             Locked::OtherClientKey,
             CLIENT,
         ),
         (
-            read(&[&link_key, CLIENT_KEY], &[1, 2, 3]),
+            read(&[&link_key, CLIENT_KEY, DIRECTORY_SEED], &[1, 2, 3]),
             Locked::OtherClientKey,
             CLIENT,
         ),
@@ -901,7 +949,7 @@ fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
 #[test]
 fn two_items_give_the_key_for_clients() {
     let cert = certificate(CLIENT_KEY, VALID);
-    let key = read(&[&ed25519_key(), CLIENT_KEY], &cert).unwrap();
+    let key = read(&[&ed25519_key(), CLIENT_KEY, DIRECTORY_SEED], &cert).unwrap();
     assert_eq!(&key[..], CLIENT_KEY);
     assert!(config(private(&key), cert.into()).is_ok());
 }
@@ -1019,4 +1067,26 @@ fn inv_7_no_address_and_no_byte_of_a_key_is_in_a_line() {
     ] {
         assert!(!all.windows(planted.len()).any(|part| part == planted));
     }
+}
+
+/// Each listener gives the address of its peer, which is what the count of wrong tries reads.
+#[test]
+fn each_listener_gives_the_address_of_its_peer() {
+    on_loopback(async {
+        let certificate = certificate(CLIENT_KEY, VALID);
+        let config = config(private(CLIENT_KEY), certificate.into()).unwrap();
+        let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = bound.local_addr().unwrap();
+        let mut tls = Tls::new(bound, config);
+        let client = TcpStream::connect(address).await.unwrap();
+        let peer = tls.accept().await.unwrap().1;
+        assert_eq!(peer, client.local_addr().unwrap());
+
+        let mut plain = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let client = TcpStream::connect(plain.local_addr().unwrap())
+            .await
+            .unwrap();
+        let peer = Listener::accept(&mut plain).await.unwrap().1;
+        assert_eq!(peer, client.local_addr().unwrap());
+    });
 }

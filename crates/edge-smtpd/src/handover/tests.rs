@@ -36,6 +36,7 @@ const ROOM: Duration = Duration::from_secs(7);
 const DEADLINES: Deadlines = Deadlines {
     answer: ANSWER,
     room: ROOM,
+    commit_by: None,
 };
 
 const STORED: [u8; 5] = [0, 0, 0, 1, 0xa1];

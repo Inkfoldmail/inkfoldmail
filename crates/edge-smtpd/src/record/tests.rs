@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
+use inkfold_authcheck::{Answer, Checker, Clock, Limits, Question, Records, Resolver};
 use inkfold_config::Pin as AikPin;
 use inkfold_envelope::Plaintext as Read_;
 use inkfold_evp::{
@@ -34,7 +35,10 @@ use crate::staging::tests::{Place, read_all, stage};
 
 const ALICE: [u8; 16] = [0xa1; 16];
 const BOB: [u8; 16] = [0xb2; 16];
+/// Pinned, and with no key bundle.
 const CAROL: [u8; 16] = [0xc3; 16];
+const DAVE: [u8; 16] = [0xd4; 16];
+const ERIN: [u8; 16] = [0xe5; 16];
 const INSTALL: [u8; 16] = [0x07; 16];
 const NOW: u64 = 1_798_502_400;
 const EPOCH: u32 = 3;
@@ -97,12 +101,18 @@ fn budget() -> inkfold_pgp::Budget {
     }
 }
 
-/// The first `name:` line of the X-Wing vectors.
-fn xwing(name: &str) -> Vec<u8> {
+/// Bob has another X-Wing pair and another certificate than every other member.
+fn pair(account: &[u8; 16]) -> usize {
+    usize::from(*account == BOB)
+}
+
+/// The `name:` line number `nth` of the X-Wing vectors.
+fn xwing(name: &str, nth: usize) -> Vec<u8> {
     let text = include_str!("../../../../vectors/third-party/hpke/xwing-11-appendix-C.txt");
     let line = text
         .lines()
-        .find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
+        .filter_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
+        .nth(nth)
         .unwrap();
     (0..line.len())
         .step_by(2)
@@ -116,16 +126,21 @@ fn aik(account: [u8; 16]) -> SigningKey {
 
 /// A `KeyBundle` in the layout of SCR-049.
 fn bundle(account: [u8; 16], expires: u64) -> Vec<u8> {
+    let cert = if account == BOB {
+        include_bytes!("../keys/good.pgp").to_vec()
+    } else {
+        certificate()
+    };
     let mut bytes = Vec::new();
     inkfold_signed::fields::write(
         KEYBUNDLE,
         &[
             Value::Id(&account),
             Value::U64(5),
-            Value::Bytes(&certificate()),
+            Value::Bytes(&cert),
             Value::Structure(&[
                 Value::Bytes(&2u16.to_be_bytes()),
-                Value::Bytes(&xwing("pk")),
+                Value::Bytes(&xwing("pk", pair(&account))),
             ]),
             Value::Bytes(&[]),
             Value::Bytes(&[8; 32]),
@@ -139,7 +154,7 @@ fn bundle(account: [u8; 16], expires: u64) -> Vec<u8> {
     bytes
 }
 
-/// The folder of the bundles of Alice and Bob, and the store over it. From the call number `late` of the clock on, the
+/// The folder of the bundles of every member but Carol, and the store over it. From the call number `late` of the clock on, the
 /// time is behind the end of the bundles.
 struct Keys0 {
     path: PathBuf,
@@ -153,7 +168,7 @@ impl Keys0 {
         let name = format!("t12c4d-keys-{}-{number}", std::process::id());
         let path = std::env::temp_dir().join(name);
         fs::create_dir(&path).unwrap();
-        for account in [ALICE, BOB] {
+        for account in [ALICE, BOB, DAVE, ERIN] {
             let file = format!("{:032x}", u128::from_be_bytes(account));
             fs::write(path.join(file), bundle(account, NOW + 100_000)).unwrap();
         }
@@ -164,7 +179,7 @@ impl Keys0 {
             owner: found.uid(),
             group: found.gid(),
         };
-        let pins = [ALICE, BOB, CAROL].map(|account| AikPin {
+        let pins = [ALICE, BOB, CAROL, DAVE, ERIN].map(|account| AikPin {
             account,
             aik: aik(account).public_half(),
         });
@@ -215,12 +230,17 @@ struct Spooled {
     connections: usize,
     records: Vec<Got>,
     commits: usize,
+    /// Whether the staging connection was closed when `Commit` came.
+    staging_gone_at_commit: Option<bool>,
 }
 
 #[derive(Default)]
 struct Reading {
     connections: usize,
+    closed: usize,
     read_backs: usize,
+    /// The last frame of a record's read waits until the spool has a sealed byte of that record.
+    gated: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -240,6 +260,8 @@ struct Rig {
     spooled: Arc<Mutex<Spooled>>,
     signed: Arc<AtomicUsize>,
     seal_keys: SealKeys,
+    /// How long the spool takes nothing, from the moment of a connection.
+    stall: Arc<Mutex<Duration>>,
 }
 
 fn seal_key() -> SigningKey {
@@ -266,23 +288,34 @@ impl Rig {
             spooled: Arc::default(),
             signed: Arc::default(),
             seal_keys: SealKeys::new(&[(EPOCH, seal_key().public_half())]).unwrap(),
+            stall: Arc::default(),
         };
         let listener = UnixListener::bind(rig.staging.path()).unwrap();
         let read = Arc::clone(&rig.read);
-        tokio::spawn(async move {
-            loop {
-                let (stream, _) = listener.accept().await.unwrap();
-                lock(&read).connections += 1;
-                tokio::spawn(staging_serve(stream, Arc::clone(&read), tamper));
-            }
-        });
-        let listener = UnixListener::bind(rig.spool.path()).unwrap();
         let spooled = Arc::clone(&rig.spooled);
         tokio::spawn(async move {
             loop {
                 let (stream, _) = listener.accept().await.unwrap();
+                lock(&read).connections += 1;
+                let serving =
+                    staging_serve(stream, Arc::clone(&read), Arc::clone(&spooled), tamper);
+                let read = Arc::clone(&read);
+                tokio::spawn(async move {
+                    serving.await;
+                    lock(&read).closed += 1;
+                });
+            }
+        });
+        let listener = UnixListener::bind(rig.spool.path()).unwrap();
+        let spooled = Arc::clone(&rig.spooled);
+        let (read, stall) = (Arc::clone(&rig.read), Arc::clone(&rig.stall));
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
                 lock(&spooled).connections += 1;
-                tokio::spawn(spool_serve(stream, Arc::clone(&spooled)));
+                let stall = *lock(&stall);
+                let (spooled, read) = (Arc::clone(&spooled), Arc::clone(&read));
+                tokio::spawn(spool_serve(stream, spooled, read, stall));
             }
         });
         let listener = UnixListener::bind(rig.keyd.path()).unwrap();
@@ -302,7 +335,7 @@ impl Rig {
         staged.ok().unwrap()
     }
 
-    async fn deliver(&self, received: Received<'_>, staged: &mut Staged<'_>) -> Delivered {
+    async fn deliver(&self, received: Received<'_>, staged: Staged<'_>) -> Delivered {
         self.deliver_with(received, staged, crate::check::Seams::REAL.spawn)
             .await
     }
@@ -310,7 +343,7 @@ impl Rig {
     async fn deliver_with(
         &self,
         received: Received<'_>,
-        staged: &mut Staged<'_>,
+        staged: Staged<'_>,
         spawn: fn(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
     ) -> Delivered {
         let (spool, keyd) = (self.spool.path(), self.keyd.path());
@@ -330,11 +363,11 @@ impl Rig {
     /// The whole of one transaction: the message staged, sealed and handed over.
     async fn run(&self, envelope: &Envelope, message: &[u8]) -> Delivered {
         let budgets = Budgets::new(0);
-        let mut staged = self.staged(&budgets, message).await;
+        let staged = self.staged(&budgets, message).await;
         let checked = checked(message);
         let authentication = Authentication::NotChecked;
         let received = received(envelope, &authentication, &checked);
-        self.deliver(received, &mut staged).await
+        self.deliver(received, staged).await
     }
 
     fn assert_nothing_went_out(&self) {
@@ -362,6 +395,7 @@ async fn frames(stream: &mut UnixStream, held: &mut Vec<u8>) -> bool {
 async fn staging_serve(
     mut stream: UnixStream,
     read: Arc<Mutex<Reading>>,
+    spooled: Arc<Mutex<Spooled>>,
     tamper: Option<(usize, usize)>,
 ) {
     let mut held = Vec::new();
@@ -387,13 +421,28 @@ async fn staging_serve(
                 if let Some((_, at)) = tamper.filter(|(at_read, _)| *at_read == number) {
                     bytes[at] ^= 1;
                 }
-                let mut out = Vec::new();
-                for bytes in bytes.chunks(CHUNK) {
-                    SpoolToStaging::Staged(Back { bytes })
-                        .write(&mut out)
-                        .unwrap();
+                let frames: Vec<Vec<u8>> = bytes
+                    .chunks(CHUNK)
+                    .map(|bytes| {
+                        let mut out = Vec::new();
+                        SpoolToStaging::Staged(Back { bytes })
+                            .write(&mut out)
+                            .unwrap();
+                        out
+                    })
+                    .collect();
+                let (last, first) = frames.split_last().unwrap();
+                if stream.write_all(&first.concat()).await.is_err() {
+                    return;
                 }
-                if stream.write_all(&out).await.is_err() {
+                if number > 1 && lock(&read).gated {
+                    while !lock(&spooled).records.last().is_some_and(|record| {
+                        record.bytes.len() > record.lengths[0] + record.lengths[1]
+                    }) {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                }
+                if stream.write_all(last).await.is_err() {
                     return;
                 }
             }
@@ -404,7 +453,13 @@ async fn staging_serve(
     }
 }
 
-async fn spool_serve(mut stream: UnixStream, spooled: Arc<Mutex<Spooled>>) {
+async fn spool_serve(
+    mut stream: UnixStream,
+    spooled: Arc<Mutex<Spooled>>,
+    read: Arc<Mutex<Reading>>,
+    stall: Duration,
+) {
+    tokio::time::sleep(stall).await;
     let mut held = Vec::new();
     loop {
         let mut stored = false;
@@ -446,6 +501,16 @@ async fn spool_serve(mut stream: UnixStream, spooled: Arc<Mutex<Spooled>>) {
             }
         }
         if stored {
+            // The close is on its way if the staged message was dropped before the commit; if it is held until
+            // `Stored`, it cannot come.
+            for _ in 0..200 {
+                if lock(&read).closed > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let gone = lock(&read).closed > 0;
+            lock(&spooled).staging_gone_at_commit = Some(gone);
             let mut out = Vec::new();
             SpoolToSession::Stored.write(&mut out).unwrap();
             stream.write_all(&out).await.ok();
@@ -550,20 +615,27 @@ fn message(length: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The envelope of a record, opened as its member would, and given to `with`.
-fn opened<T>(rig: &Rig, record: &Got, with: impl FnOnce(Read_<'_>) -> T) -> T {
-    let [_, container, _] = record.parts();
-    let secret = xwing("sk");
+/// The envelope of a record, opened with `secret`; `None` if it does not open.
+fn open_envelope(rig: &Rig, record: &Got, secret: &[u8]) -> Option<Vec<u8>> {
     let suite = rig
         .keys
         .store
         .with_valid(&record.account, |bundle| bundle.keys().mek_pub.suite)
         .ok()
         .unwrap();
+    let [_, container, _] = record.parts();
     let mut budget = inkfold_envelope::Budget { bytes: 1 << 20 };
     let routing = RoutingBytes(&record.routing);
-    let plaintext =
-        inkfold_envelope::open(suite, &secret, routing, container, &mut budget).unwrap();
+    let plaintext = inkfold_envelope::open(suite, secret, routing, container, &mut budget).ok()?;
+    let bytes: &[u8] = &plaintext;
+    Some(bytes.to_vec())
+}
+
+/// The envelope of a record, opened as its member would, and given to `with`.
+fn opened<T>(rig: &Rig, record: &Got, with: impl FnOnce(Read_<'_>) -> T) -> T {
+    let secret = xwing("sk", pair(&record.account));
+    let plaintext = open_envelope(rig, record, &secret).unwrap();
+    let mut budget = inkfold_envelope::Budget { bytes: 1 << 20 };
     with(Read_::read(&plaintext, &mut budget).unwrap())
 }
 
@@ -612,7 +684,7 @@ async fn inv_1_a_chunk_or_a_final_tag_that_fails_gives_no_signature_and_no_commi
         let checked = checked(&text);
         let authentication = Authentication::NotChecked;
         let delivered = rig
-            .deliver(received(&envelope, &authentication, &checked), &mut staged)
+            .deliver(received(&envelope, &authentication, &checked), staged)
             .await;
         assert_eq!(delivered, Delivered::HandedOver(HandedOver::NotStored));
         rig.assert_nothing_went_out();
@@ -711,14 +783,26 @@ async fn a_member_opens_the_record_and_the_seal_holds() {
     let spooled = lock(&rig.spooled);
     assert_eq!(spooled.commits, 1);
     assert_eq!(spooled.records.len(), 2);
+    assert_ne!(
+        spooled.records[0].delivery_id,
+        spooled.records[1].delivery_id
+    );
     let secret = secret_key();
     for record in &spooled.records {
         let [pkesk, container, seipd] = record.parts();
         assert_eq!(record.lengths[3], 0);
         assert_eq!(record.epoch, EPOCH);
         let mut out = Vec::new();
-        open_message(pkesk, seipd, &secret, &mut out, &mut budget()).unwrap();
-        assert_eq!(out, text);
+        let body = open_message(pkesk, seipd, &secret, &mut out, &mut budget());
+        if record.account == ALICE {
+            body.unwrap();
+            assert_eq!(out, text);
+        } else {
+            // Bob's record is not for Alice: neither the body nor the envelope. His certificate has no secret half here.
+            assert!(body.is_err());
+            let alice = xwing("sk", pair(&ALICE));
+            assert!(open_envelope(&rig, record, &alice).is_none());
+        }
         // The routing record by its bytes (SCR-047): version, account, Junk, hour, bucket 256 KiB, id.
         let mut routing = vec![1];
         routing.extend_from_slice(&record.account);
@@ -769,16 +853,169 @@ async fn inv_7_no_id_address_or_key_in_the_log() {
     bad.accounts[1] = Some(Account(CAROL));
     rig.run(&bad, &message(100)).await;
     let shown = log::output();
-    for secret in [
-        "-marked",
-        "name-marked",
-        "a1a1a1a1",
-        "b2b2b2b2",
-        "161, 161",
-        "178, 178",
-    ] {
+    let mut secrets = vec!["-marked".to_owned(), "name-marked".to_owned()];
+    for id in [ALICE, BOB, CAROL] {
+        // The id as hexadecimal (also the head of the form with hyphens), as a number, and as a list of bytes.
+        secrets.push(format!("{:08x}", u32::from_be_bytes([id[0]; 4])));
+        secrets.push(format!("{:08X}", u32::from_be_bytes([id[0]; 4])));
+        secrets.push(u128::from_be_bytes(id).to_string());
+        secrets.push(format!("{0}, {0}", id[0]));
+        secrets.push(format!("{0:x}, {0:x}", id[0]));
+    }
+    for secret in &secrets {
         assert!(!shown.contains(secret), "{secret}");
     }
+}
+
+/// A spool that takes nothing for a time and then serves, with more accounts than the channel holds. The test has a
+/// thread of its own: a call that blocks the runtime's thread would stop the runtime's own timers too.
+#[test]
+fn a_spool_that_is_slow_once_does_not_stop_the_records_after_the_first() {
+    let (done, delivered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        let runtime = builder.enable_all().build().unwrap();
+        let outcome = runtime.block_on(async {
+            let rig = Rig::new();
+            *lock(&rig.stall) = Duration::from_secs(3);
+            let four = envelope(&[
+                ("alice@example.com", Some(ALICE)),
+                ("bob@example.com", Some(BOB)),
+                ("dave@example.com", Some(DAVE)),
+                ("erin@example.com", Some(ERIN)),
+            ]);
+            rig.run(&four, &message(100)).await
+        });
+        done.send(outcome).ok();
+    });
+    // The paused clock is not for this rig (see the head of this file): a bounded real wait.
+    let delivered = delivered.recv_timeout(Duration::from_secs(90));
+    assert_eq!(delivered, Ok(Delivered::HandedOver(HandedOver::Stored)));
+}
+
+/// SCR-107, R5, steps 10 and 11: the staging connection, which holds the staged file at `edge-spool` and with it the
+/// reader's key here, is closed before the commit.
+#[tokio::test]
+async fn the_staged_message_is_gone_before_the_commit() {
+    let rig = Rig::new();
+    let envelope = two_of_alice_and_one_of_bob();
+    let delivered = rig.run(&envelope, &message(100)).await;
+    assert_eq!(delivered, Delivered::HandedOver(HandedOver::Stored));
+    assert_eq!(lock(&rig.spooled).staging_gone_at_commit, Some(true));
+}
+
+/// The body is sealed as it is read: the stand-in keeps the last piece of the staged message until the spool has
+/// sealed bytes.
+#[tokio::test]
+async fn the_body_is_sealed_as_it_is_read() {
+    let rig = Rig::new();
+    lock(&rig.read).gated = true;
+    let envelope = envelope(&[("alice@example.com", Some(ALICE))]);
+    let text = message(4 * CHUNK);
+    let run = rig.run(&envelope, &text);
+    let delivered = tokio::time::timeout(Duration::from_secs(20), run).await;
+    assert_eq!(
+        delivered.unwrap(),
+        Delivered::HandedOver(HandedOver::Stored)
+    );
+}
+
+/// SCR-138: 4,004 bytes are the most of bucket 0.
+#[tokio::test]
+async fn the_bucket_changes_between_4004_and_4005_bytes() {
+    for (length, bucket, size) in [(4_004, 0, 4_096), (4_005, 1, 16_384)] {
+        let rig = Rig::new();
+        let envelope = envelope(&[("alice@example.com", Some(ALICE))]);
+        let delivered = rig.run(&envelope, &message(length)).await;
+        assert_eq!(delivered, Delivered::HandedOver(HandedOver::Stored));
+        let spooled = lock(&rig.spooled);
+        let record = &spooled.records[0];
+        // The bucket's byte of the routing record (SCR-047): version, account, mailbox, hour, bucket.
+        assert_eq!(record.routing[22], bucket, "{length}");
+        assert_eq!(record.lengths[2], size, "{length}");
+    }
+}
+
+/// DNS with one record: SPF of the sender's domain lets the peer send.
+struct Dns;
+
+impl Resolver for Dns {
+    async fn resolve(&self, question: Question<'_>, _: Duration) -> Answer {
+        match question {
+            Question::Txt(name) if name.trim_end_matches('.') == "example.net" => {
+                let spf = b"v=spf1 ip4:192.0.2.7 -all".to_vec();
+                Answer::Records(Records::Txt(vec![spf]))
+            }
+            _ => Answer::NoSuchName,
+        }
+    }
+}
+
+impl Clock for Dns {
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+/// What the real checks find for a signed message of `example.net` whose signature has no key.
+async fn checked_results() -> Authentication {
+    let checker = Checker::new(Dns, Dns).unwrap();
+    let limits = Limits {
+        queries: 20,
+        signatures: 4,
+        query_time: Duration::from_secs(5),
+        total_time: Duration::from_secs(20),
+        answer_bytes: 4_096,
+        answer_records: 32,
+        all_answers: 65_536,
+        header_bytes: 65_536,
+        from_bytes: 4_096,
+    };
+    let sender = inkfold_authcheck::Envelope {
+        client: PEER,
+        helo: "client.example.net",
+        sender: "sender@example.net",
+        receiver: "edge.example.com",
+    };
+    let envelope = checker.check_envelope(sender, limits).await;
+    let mut check = checker.start_message(envelope, NOW);
+    check.write(
+        b"DKIM-Signature: v=1; a=rsa-sha256; d=example.net; s=one; h=from;\r\n \
+          bh=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; b=AAAA\r\n\
+          From: <sender@example.net>\r\n\r\ntext\r\n",
+    );
+    Authentication::Checked(Box::new(check.finish().await))
+}
+
+/// The results of the checks reach the member's envelope, and a message for the inbox is marked so.
+#[tokio::test]
+async fn the_results_of_the_checks_and_the_inbox_reach_the_record() {
+    let rig = Rig::new();
+    let envelope = envelope(&[("alice@example.com", Some(ALICE))]);
+    let text = message(100);
+    let budgets = Budgets::new(0);
+    let staged = rig.staged(&budgets, &text).await;
+    let checked = Checked {
+        mailbox: Mailbox::Inbox,
+        ..checked(&text)
+    };
+    let authentication = checked_results().await;
+    let received = received(&envelope, &authentication, &checked);
+    let delivered = rig.deliver(received, staged).await;
+    assert_eq!(delivered, Delivered::HandedOver(HandedOver::Stored));
+    let spooled = lock(&rig.spooled);
+    let record = &spooled.records[0];
+    // The mailbox's byte of the routing record (SCR-047).
+    assert_eq!(record.routing[17], 0);
+    opened(&rig, record, |read| {
+        let summary = read.auth_summary.unwrap();
+        assert_eq!(summary.spf, CheckResult::PASS);
+        assert_eq!(summary.spf_domain, "example.net");
+        let [signature] = &summary.dkim[..] else {
+            panic!("one signature");
+        };
+        assert_eq!(signature.domain, "example.net");
+    });
 }
 
 /// Test 9: a thread that is refused.
@@ -788,12 +1025,12 @@ async fn a_thread_that_is_refused_is_a_failure_and_nothing_goes_out() {
     let envelope = envelope(&[("alice@example.com", Some(ALICE))]);
     let text = message(100);
     let budgets = Budgets::new(0);
-    let mut staged = rig.staged(&budgets, &text).await;
+    let staged = rig.staged(&budgets, &text).await;
     let checked = checked(&text);
     let authentication = Authentication::NotChecked;
     let received = received(&envelope, &authentication, &checked);
     let delivered = rig
-        .deliver_with(received, &mut staged, |_| {
+        .deliver_with(received, staged, |_| {
             Err(std::io::ErrorKind::WouldBlock.into())
         })
         .await;

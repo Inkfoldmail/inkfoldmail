@@ -48,6 +48,11 @@ Train 28 stages #446, #447, #448, #450 and #451. It includes #449 provisionally.
 The candidate is held until the disposable login, Session and Inbox witness succeeds
 against the running vault daemons in both Linux musl jobs.
 
+Train 29 stages #455 and #456 for the SCR-192 tenancy work, plus #457 for live-edge
+enrolment on a disposable private install. The #449 login witness hold still applies.
+Train 29 is also held until #457's first-enrolment witness passes with real daemons
+in both Linux musl jobs.
+
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
 | [T01](../plan/tasks/T01.md) | workspace skeleton, CI and xtask | `03-t01-skeleton` | 2 | merged (2) |
@@ -165,7 +170,7 @@ against the running vault daemons in both Linux musl jobs.
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
-| [T15n](../plan/tasks/T15.md) | a Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | open at `c78513fd` on a join with train 25; confined Directory intake and hosted verification remain pending |
+| [T15n](../plan/tasks/T15.md) | a Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | held at `c78513fd` on a join with Train 25. The real-UID Directory startup test passed on Linux musl x86-64 and aarch64 in both release and test-install profiles. The four separate detection checks and exact-head `ci-local` remain pending |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
@@ -353,10 +358,10 @@ against the running vault daemons in both Linux musl jobs.
 | [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | `564-t37e2` | 412 | merged (412, in train 24); built on `560-train-22` (409); nothing on this branch starts a listener (pull request 413, T20d3, starts one) |
 | [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process; private listener wiring is staged in T37e4 (#443) |
 | [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | staged locally in train 27 at `d569031b` for native private test installs ([status](../plan/status/T37e4.md)); other administration methods await their joins |
-| [T37e5](../plan/tasks/T37e5.md) | enrolment on a connected private disposable single-edge test install | none | none | released by the CTO after independent Astra review and SCR-195 acceptance |
+| [T37e5](../plan/tasks/T37e5.md) | enrolment on a connected private disposable single-edge test install | `621-enrol-edge` | 457 | staged at `35f81422` in Train 29 after SCR-195 acceptance. Held for positive root-only disposable enrolment with real daemons in both Linux musl jobs ([status](../plan/status/T37e5.md)) |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
-| [T37g1](../plan/tasks/T37.md#t37g1-durable-recovery-completion-in-systemdb) | durable recovery completion in the existing system transaction | none | none | released for the SCR-192 flag, version 6 migration and own-account completion predicate only |
-| [T37g2](../plan/tasks/T37.md#t37g2-committed-revocation-positions) | confirm revoked candidate positions in the recovery transaction | `639-t37g2` | none | released for the tenancy portion of SCR-192 OP-4 only |
+| [T37g1](../plan/tasks/T37.md#t37g1-durable-recovery-completion-in-systemdb) | durable recovery completion in the existing system transaction | `618-t37g` | 455 | staged at `2488dc67` in Train 29 for the SCR-192 flag, version 6 migration and own-account completion predicate ([status](../plan/status/T37g1.md)) |
+| [T37g2](../plan/tasks/T37.md#t37g2-committed-revocation-positions) | confirm revoked candidate positions in the recovery transaction | `639-t37g2` | 456 | staged at `432417dc` in Train 29 for the tenancy portion of SCR-192 OP-4 ([status](../plan/status/T37g2.md)) |
 | [T37g](../plan/tasks/T37.md#t37g-the-recovery-calls) | the recovery calls | none | none | waits for T37g1, T37g2 and remaining SCR-192 review. T37e2 and T22b6 are recorded as merged. No real account before T37g merges |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |

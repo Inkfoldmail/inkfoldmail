@@ -208,6 +208,7 @@ card's own branch and arrives here when that card merges.
 | [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | `451-t22d4b` | 318 | merged (318, in train 6) ([status](../plan/status/T22d4b.md)) |
 | [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | `483-t22d4c` | 367 | merged (367, in train 19) ([status](../plan/status/T22d4c.md)). Never run against a real `vault-auth`; owed by D4-9: the restore card (T30) says how a device added after the restored copy is repaired, and the card that brings web tokens says what they are compared with |
 | [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | none | none | written, not released; waits for T22d4c |
+| [T22d4e](../plan/tasks/T22.md) | a revoked device's `jti` cache is forgotten | none | none | card written on 2027-01-01, not released: waits for the CTO's read and T22b6 (392) |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | `255-t22d5` | 198 | merged (198) |
 | [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | 218 | merged (218) |
 | [T22d7](../plan/tasks/T22.md) | a budget of password tries for each account (SCR-103) | `350-t22d7` | 245 | merged (245) |
@@ -425,7 +426,7 @@ here, so the heading stands for every split.
   its card. T20c is split into T20c1 to T20c5, and T20d into T20d1a, T20d1b, T20d2, T20d3 and T20d3a.
 - **T24** is split into T24a to T24e, T24f1 and T24f2 and **T25** into T25a, T25b1, T25b2, T25b3, T25c0, T25c0b, T25c1, T25c2, T25c3, T25d and T25e, each by its card. T08b, T15h, T15i and
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none. T25g (2027-01-01) is OP-4 of T25f.
-- **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4d. The card on `main` still
+- **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4e. The card on `main` still
   has T22b and T22d as one row each. T22c was closed after T22c1: nothing was left for it.
 - **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b and T26c2c by its card, and **T40** into T40a to T40g by its own, which also holds T07c. T26c2d and T26c2e (2027-01-01) come from SCR-159.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit

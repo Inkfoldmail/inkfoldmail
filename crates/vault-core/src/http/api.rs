@@ -197,6 +197,8 @@ impl<L: Logins, M: Methods> Api<L, M> {
                 _,
             ) => Err(Refusal::Fault),
         };
+        #[cfg(not(test))]
+        drop(caller);
         done.map_or_else(Answer::Refused, Answer::Done)
     }
 }

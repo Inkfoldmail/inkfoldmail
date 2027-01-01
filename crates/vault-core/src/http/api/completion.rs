@@ -34,7 +34,23 @@ struct Checked {
     ends: u64,
 }
 
+impl Checked {
+    fn matches<C: Member>(&self, caller: &C, ends: fn(&C) -> u64) -> bool {
+        caller.account() == self.account
+            && caller.device() == self.device
+            && ends(caller) == self.ends
+    }
+}
+
+/// A checked request identity, valid only with the observer that issued it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Generation {
+    sequence: u64,
+    account: AccountId,
+}
+
 struct Offer<C> {
+    generation: Generation,
     checked: Checked,
     caller: C,
     bundle: Candidate,
@@ -42,7 +58,7 @@ struct Offer<C> {
 
 struct State<C> {
     next: u64,
-    pending: BTreeMap<u64, Checked>,
+    pending: BTreeMap<Generation, Checked>,
     offers: BTreeMap<AccountId, Offer<C>>,
 }
 
@@ -74,14 +90,18 @@ impl<C: Member> Observer<C> {
         if ends <= (self.now)() {
             return None;
         }
-        let generation = state.next.checked_add(1)?;
-        state.next = generation;
+        let sequence = state.next.checked_add(1)?;
+        state.next = sequence;
+        let generation = Generation {
+            sequence,
+            account: caller.account(),
+        };
         // The HTTP request already owns a bounded API place. Drop releases this entry
         // even when the queued worker that owns the ticket has never begun.
         state.pending.insert(
             generation,
             Checked {
-                account: caller.account(),
+                account: generation.account,
                 device: caller.device(),
                 ends,
             },
@@ -100,6 +120,34 @@ impl<C: Member> Observer<C> {
         let other = |checked: &Checked| checked.account != account || checked.device != device;
         state.pending.retain(|_, checked| other(checked));
         state.offers.retain(|_, offer| other(&offer.checked));
+    }
+
+    /// Applies an in-memory action only while this request is pending. The action
+    /// must not await, do I/O or call back into this observer.
+    pub(crate) fn with_current<T>(
+        &self,
+        generation: Generation,
+        action: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let mut state = self.state.lock().unwrap();
+        self.expire(&mut state);
+        state.pending.contains_key(&generation).then(action)
+    }
+
+    /// Applies an in-memory action only while this exact offer is recorded.
+    /// The action has the same constraints as [`Self::with_current`].
+    pub(crate) fn with_offered<T>(
+        &self,
+        generation: Generation,
+        action: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let mut state = self.state.lock().unwrap();
+        self.expire(&mut state);
+        state
+            .offers
+            .get(&generation.account)
+            .is_some_and(|offer| offer.generation == generation)
+            .then(action)
     }
 
     fn expire(&self, state: &mut State<C>) {
@@ -128,10 +176,29 @@ impl<C: Member> Observer<C> {
 
 pub(crate) struct Ticket<C> {
     observer: Arc<Observer<C>>,
-    generation: u64,
+    generation: Generation,
 }
 
 impl<C: Member> Ticket<C> {
+    pub(crate) fn generation(&self) -> Generation {
+        self.generation
+    }
+
+    /// Applies an in-memory action only for the caller's exact pending ticket.
+    pub(crate) fn with_current_caller<T>(
+        &self,
+        caller: &C,
+        action: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let mut state = self.observer.state.lock().unwrap();
+        self.observer.expire(&mut state);
+        state
+            .pending
+            .get(&self.generation)
+            .is_some_and(|checked| checked.matches(caller, self.observer.ends))
+            .then(action)
+    }
+
     pub(crate) fn complete(self, caller: C, bundle: Option<Candidate>) -> bool {
         let fail = self.observer.fail_envelope.swap(false, Ordering::SeqCst);
         self.record(caller, bundle);
@@ -146,15 +213,13 @@ impl<C: Member> Ticket<C> {
         };
         let Some(bundle) = bundle else { return };
         let account = checked.account;
-        if caller.account() != account
-            || caller.device() != checked.device
-            || (self.observer.ends)(&caller) != checked.ends
-        {
+        if !checked.matches(&caller, self.observer.ends) {
             return;
         }
         if let Some(old) = state.offers.get(&account) {
             if bundle.version < old.bundle.version
-                || (bundle.version == old.bundle.version && bundle.bytes != old.bundle.bytes)
+                || (bundle.version == old.bundle.version
+                    && (bundle.bytes != old.bundle.bytes || self.generation <= old.generation))
             {
                 return;
             }
@@ -164,6 +229,7 @@ impl<C: Member> Ticket<C> {
         state.offers.insert(
             account,
             Offer {
+                generation: self.generation,
                 checked,
                 caller,
                 bundle,
@@ -193,4 +259,55 @@ fn publication_candidate_length_is_bounded() {
     assert_eq!(place.take().unwrap().bytes.len(), 68);
     Candidate::keep(&mut place, vec![0; MAX_BYTES]);
     assert_eq!(place.unwrap().bytes.len(), MAX_BYTES);
+}
+
+#[test]
+fn publication_capacity_preserves_one_offer_per_account() {
+    struct Fixture(AccountId);
+
+    impl Member for Fixture {
+        fn account(&self) -> AccountId {
+            self.0
+        }
+
+        fn role(&self) -> super::Role {
+            super::Role::Member
+        }
+
+        fn device(&self) -> DeviceId {
+            DeviceId(self.0.0)
+        }
+    }
+
+    let observer = Arc::new(Observer::new(|| 0, |_| 1));
+    let account = |n: u16| AccountId(u128::from(n).to_be_bytes());
+    for n in 0..=250 {
+        let caller = Fixture(account(n));
+        let ticket = observer.start(&caller).unwrap();
+        let generation = ticket.generation();
+        let mut bundle = None;
+        Candidate::keep(&mut bundle, vec![0; MAX_BYTES]);
+        ticket.complete(caller, bundle);
+        assert_eq!(
+            observer.with_offered(generation, || ()),
+            (n < 250).then_some(())
+        );
+    }
+    {
+        let state = observer.state.lock().unwrap();
+        assert_eq!(state.offers.len(), MAX_ACCOUNTS);
+        assert_eq!(
+            state
+                .offers
+                .values()
+                .map(|offer| offer.bundle.bytes.len())
+                .sum::<usize>(),
+            MAX_ACCOUNTS * MAX_BYTES
+        );
+        assert!(state.pending.is_empty());
+    }
+    assert!(observer.observe(account(250)).is_none());
+    observer.invalidate(account(0), DeviceId(account(0).0));
+    assert!(observer.observe(account(0)).is_none());
+    assert_eq!(observer.observe(account(1)).unwrap().1.len(), MAX_BYTES);
 }

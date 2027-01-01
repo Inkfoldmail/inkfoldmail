@@ -351,3 +351,88 @@ fn publication_cancelled_before_the_worker_starts_releases_its_generation() {
         assert!(observer.observe(AccountId(ANNA)).is_none());
     });
 }
+
+#[test]
+fn publication_identical_bytes_keep_the_newer_checked_device_in_reverse_completion() {
+    use inkfold_store::NewDevice;
+    use std::time::SystemTime;
+
+    run(async {
+        let (vault, observer, _) = fixture().await;
+        let second = Who {
+            device: [0xc9; 16],
+            token: "second-access-token-bbbbbbbbbbbbbbbbbbbbbbb",
+            seed: 9,
+            ..ANNAS
+        };
+        let account = AccountUuid(ANNA);
+        let auth = AuthContext::made_by_vault_core(account);
+        let handle = vault.callers.store.account(account, &auth).ok().unwrap();
+        let key = public(second.seed);
+        handle
+            .add_device(
+                &NewDevice {
+                    id: second.device,
+                    pubkey: key,
+                },
+                &[1, 2],
+                SystemTime::now(),
+                |_| true,
+            )
+            .unwrap();
+        let [device, account] = [second.device, ANNA].map(|id| {
+            id.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<Vec<_>>()
+                .join("")
+        });
+        vault.sql(&format!(
+            "INSERT INTO device_index(device_id,account_uuid) VALUES (x'{device}',x'{account}')"
+        ));
+        {
+            let mut state = vault.state();
+            state.devices.insert(second.device, (ANNA, key));
+            state.tokens.insert(
+                sha256(second.token.as_bytes()),
+                Token {
+                    account: ANNA,
+                    device: second.device,
+                    key,
+                    end: vault.now() + 900,
+                    from_login: true,
+                    first_use: true,
+                },
+            );
+        }
+        let first = checked(&vault, ANNAS, "out-of-order-old").await;
+        let old = observer.start(&first).unwrap();
+        let newer = checked(&vault, second, "out-of-order-new").await;
+        let new = observer.start(&newer).unwrap();
+        assert_eq!(new.with_current_caller(&newer, || ()), Some(()));
+        assert!(new.with_current_caller(&first, || ()).is_none());
+        let generation = new.generation();
+        new.complete(newer, candidate(10));
+        old.complete(first, candidate(10));
+        assert_eq!(
+            observer.with_offered(generation, || "current"),
+            Some("current")
+        );
+        observer.invalidate(AccountId(ANNA), DeviceId(ANNAS.device));
+        observed(&observer, second, &bundle(19, 10));
+
+        let newer = checked(&vault, second, "late-returned-check").await;
+        let ticket = observer.start(&newer).unwrap();
+        let generation = ticket.generation();
+        assert_eq!(observer.with_current(generation, || ()), Some(()));
+        ticket.complete(newer, candidate(11));
+        assert!(observer.with_current(generation, || ()).is_none());
+        assert_eq!(observer.with_offered(generation, || ()), Some(()));
+        observer.invalidate(AccountId(ANNA), DeviceId(second.device));
+        assert!(
+            observer
+                .with_offered(generation, || panic!("late result ran"))
+                .is_none()
+        );
+        assert!(observer.observe(AccountId(ANNA)).is_none());
+    });
+}

@@ -128,7 +128,7 @@ impl Stored for Delivery<'_> {
                 info!(
                     "message not stored",
                     reason = reason,
-                    after = end_of_data.elapsed()
+                    ms = end_of_data.elapsed().as_millis()
                 );
                 outcome
             }

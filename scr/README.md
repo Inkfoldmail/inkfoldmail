@@ -208,5 +208,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [180](180-init-round-one-test.md) | none | Card T44e2a changes the output fixtures of `init_is_not_built_yet` for the first DNS round. It keeps the name, exit code and byte-level stream checks and adds an empty working-directory check. | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [181](181-t47b1a-changed-tests.md) | none | Card T47b1a: three startup test cases cover the shared database reference, authenticated reads and account isolation for `Key/get`. `Key/set` is the unknown-method witness | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [182](182-t20d3c-idle-measurement.md) | none | T20d3c adds Linux idle CPU and RSS samples to the existing ignored 250-account test. Existing assertions stay | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
+| [187](187-device-get-test-install.md) | B5.6 through SCR-061 | Read-only Device/get on the private test install, complete answer size refusal, and a separately staged doctor count | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

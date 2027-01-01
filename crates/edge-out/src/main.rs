@@ -17,6 +17,8 @@ mod dkim;
 mod fetch;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
 mod outcome;
+#[cfg(test)]
+mod report;
 mod sandbox;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b serves with it"))]
 mod service;

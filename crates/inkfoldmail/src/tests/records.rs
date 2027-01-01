@@ -6,8 +6,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
-const ONE: &str = "example.org\nno\n\n192.0.2.10\n2001:db8::10\nno\n";
-const TWO: &str = "example.org\nno\nexample.net\nno\n\n192.0.2.10\n2001:db8::10\nno\n";
+const ONE: &str = "example.org\n\nno\n192.0.2.10\n2001:db8::10\nno\n";
+const TWO: &str = "example.org\nexample.net\n\nno\nno\n192.0.2.10\n2001:db8::10\nno\n";
 const FIRST: &str = "\
 example.org.         MX   10 mx1.example.org.\n\
 mx1.example.org.     A    192.0.2.10\n\
@@ -93,7 +93,7 @@ fn web_addresses_follow_the_first_domain_and_use_the_same_columns() {
 
 #[test]
 fn no_ipv6_or_domain_spf_when_the_answers_exclude_them() {
-    let input = "example.org\nyes\nexample.net\nyes\n\n192.0.2.10\n\nyes\n\n";
+    let input = "example.org\nexample.net\n\nyes\nyes\n192.0.2.10\n\nyes\n\n";
     assert_eq!(
         round_one(&answers(input)),
         "\
@@ -134,17 +134,37 @@ fn the_web_name_must_not_be_reserved_for_this_install() {
 }
 
 #[test]
+fn a_chosen_mail_api_domain_gets_only_ordinary_mail_records() {
+    let input = "example.org\nmail-api.example.org\n\nno\nno\n192.0.2.10\n\nno\n";
+    let rendered = round_one(&answers(input));
+    let (zone, notes) = rendered.split_once("\n\n").unwrap();
+    let chosen_records = zone
+        .lines()
+        .filter(|line| line.starts_with("mail-api.example.org."))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        chosen_records,
+        [
+            "mail-api.example.org.         MX   10 mx1.example.org.",
+            "mail-api.example.org.         TXT  \"v=spf1 ip4:192.0.2.10 -all\"",
+        ]
+    );
+    assert!(zone.contains("_dmarc.mail-api.example.org.  TXT  \"v=DMARC1; p=none\""));
+    assert!(!notes.contains("mail-api"));
+}
+
+#[test]
 fn questions_use_the_list_order_and_retry_only_the_wrong_answer() {
     let mut out = Vec::new();
-    let input = "\nExample.ORG\nmaybe\nno\nexample.org\nexample.net\nyes\n\n192.0.2.10\n\nyes\n\n";
+    let input = "\nExample.ORG\nexample.org\nexample.net\n\nmaybe\nno\nyes\n192.0.2.10\n\nyes\n\n";
     let result = ask(&mut input.as_bytes(), &mut out).unwrap();
     assert_eq!(
         out,
         b"Mail domains, one a line; an empty line ends the list:\n\
           Mail domains, one a line; an empty line ends the list:\n\
-          Does anything else send mail with example.org, a newsletter or a shop for example? (yes/no):\n\
-          Does anything else send mail with example.org, a newsletter or a shop for example? (yes/no):\n\
           Mail domains, one a line; an empty line ends the list:\n\
+          Does anything else send mail with example.org, a newsletter or a shop for example? (yes/no):\n\
+          Does anything else send mail with example.org, a newsletter or a shop for example? (yes/no):\n\
           Does anything else send mail with example.net, a newsletter or a shop for example? (yes/no):\n\
           The edge's public IPv4 address:\n\
           The edge's public IPv6 address (empty if it has none):\n\
@@ -161,7 +181,7 @@ fn questions_use_the_list_order_and_retry_only_the_wrong_answer() {
 #[test]
 fn a_later_mail_domain_cannot_share_the_mx_name() {
     let input =
-        "example.org\nno\nMX1.example.org\nexample.net\nno\n\n192.0.2.10\n2001:db8::10\nno\n";
+        "example.org\nMX1.example.org\nexample.net\n\nno\nno\n192.0.2.10\n2001:db8::10\nno\n";
     let mut out = Vec::new();
     let parsed = ask(&mut input.as_bytes(), &mut out).unwrap();
     assert_eq!(parsed.domains[1].name.as_str(), "example.net");
@@ -175,7 +195,7 @@ fn a_later_mail_domain_cannot_share_the_mx_name() {
 
 #[test]
 fn eof_at_each_question_refuses_the_round_and_extra_answers_wait_unread() {
-    let all = "example.org\nno\n\n192.0.2.10\n2001:db8::10\nyes\n\n";
+    let all = "example.org\n\nno\n192.0.2.10\n2001:db8::10\nyes\n\n";
     for size in std::iter::once(0).chain(all.match_indices('\n').map(|(at, _)| at + 1)) {
         if size != all.len() {
             assert!(matches!(
@@ -184,7 +204,7 @@ fn eof_at_each_question_refuses_the_round_and_extra_answers_wait_unread() {
             ));
         }
     }
-    let incomplete = "example.org\nno\n\n192.0.2.10\n\nyes\nmail.exa";
+    let incomplete = "example.org\n\nno\n192.0.2.10\n\nyes\nmail.exa";
     assert!(matches!(
         ask(&mut incomplete.as_bytes(), &mut Vec::new()),
         Err(Refused::Ended)
@@ -201,8 +221,9 @@ fn the_twentieth_domain_ends_the_list_without_reading_another_domain() {
     use std::fmt::Write as _;
     let mut input = String::new();
     for index in 1..=20 {
-        writeln!(input, "domain{index}.example\nno").unwrap();
+        writeln!(input, "domain{index}.example").unwrap();
     }
+    input.push_str(&"no\n".repeat(20));
     input.push_str("192.0.2.10\n\nno\ndomain21.example\n");
     let mut input = input.as_bytes();
     let result = ask(&mut input, &mut Vec::new()).unwrap();
@@ -232,7 +253,7 @@ fn malformed_input_cannot_get_into_the_questions_or_the_record_plan() {
         );
     }
     for address in ["10.0.0.1", "127.0.0.1"] {
-        let input = format!("example.org\nno\n\n{}", format!("{address}\n").repeat(3));
+        let input = format!("example.org\n\nno\n{}", format!("{address}\n").repeat(3));
         assert!(matches!(
             ask(&mut input.as_bytes(), &mut Vec::new()),
             Err(Refused::Wrong)
@@ -240,7 +261,7 @@ fn malformed_input_cannot_get_into_the_questions_or_the_record_plan() {
     }
     for address in ["::1", "fd00::1", "::ffff:192.0.2.10"] {
         let input = format!(
-            "example.org\nno\n\n192.0.2.10\n{}",
+            "example.org\n\nno\n192.0.2.10\n{}",
             format!("{address}\n").repeat(3)
         );
         assert!(matches!(
@@ -258,7 +279,7 @@ fn a_generated_owner_must_fit_even_if_the_mail_domain_fits() {
     assert_eq!(good.len(), 246);
     assert_eq!(bad.len(), 247);
     assert!(crate::options::DomainName::parse(&bad).is_some());
-    let input = format!("{bad}\n{good}\nno\n\n192.0.2.10\n\nno\n");
+    let input = format!("{bad}\n{good}\n\nno\n192.0.2.10\n\nno\n");
     let parsed = answers(&input);
     assert_eq!(parsed.domains[0].name.as_str(), good);
     let rendered = round_one(&parsed);

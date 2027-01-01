@@ -119,20 +119,22 @@ pub(crate) fn ask(input: &mut impl BufRead, out: &mut impl Write) -> Result<Answ
                 .then_some(Some(name))
         })?;
         let Some(name) = name else { break };
-        let sends_elsewhere = question(
+        domains.push(Domain {
+            name,
+            sends_elsewhere: false,
+        });
+    }
+    for domain in &mut domains {
+        domain.sends_elsewhere = question(
             input,
             out,
             &format!(
                 "Does anything else send mail with {}, a newsletter or a shop for example? (yes/no):",
-                name.as_str()
+                domain.name.as_str()
             ),
             true,
             yes_or_no,
         )?;
-        domains.push(Domain {
-            name,
-            sends_elsewhere,
-        });
     }
 
     let edge_ipv4 = question(input, out, IPV4_QUESTION, true, edge_v4)?;

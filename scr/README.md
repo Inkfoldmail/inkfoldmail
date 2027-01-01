@@ -200,4 +200,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [170](170-t23b4a-fetch-changed-tests.md) | none | Card T23b4a, the fetch half: `connect::policy_by` gives a stream type of its own, so one line of one merged test of `edge-out` changes. No assert changes. No spec text | Accepted by the CTO under the CEO's delegation, 2027-01-01; the change is granted in the task of 2027-01-01 |
 | [172](172-t24f2a-changed-tests.md) | none | Card T24f2a: `connect::mail_by` takes the settled state and gives `MailStream`, so lines of three merged tests of `edge-out` change. No assert changes. No spec text | Accepted by the CTO under the CEO's delegation, 2027-01-01; the change is granted in the task |
 
+| [180](180-init-round-one-test.md) | none | Card T44e2a changes the output fixtures of `init_is_not_built_yet` for the first DNS round. It keeps the name, exit code and byte-level stream checks and adds an empty working-directory check. | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
+
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

@@ -1,6 +1,6 @@
 # SCR-180 · Keep the T44a init process witness when round one ships
 
-The Astra CTO released the T44e2a test replacement on 2027-01-01.
+Status: accepted by the CTO under the CEO's delegation on 2027-01-01 at `a6050499`, after the independent Astra review and the CTO's read. No spec text or protected part changes.
 
 T44a deliverable 7 established the placeholder for bare `inkfoldmail init`.
 T44e2a implements the first DNS round on a blank host. The original

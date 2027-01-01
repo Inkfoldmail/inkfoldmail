@@ -10,6 +10,9 @@ use inkfold_signed::ed25519::SigningKey;
 use super::*;
 
 const NOW: i64 = 1_000;
+/// The public halves of two Directory keys.
+const SIGNER: [u8; 32] = [0x33; 32];
+const OTHER: [u8; 32] = [0x44; 32];
 const DOMAINS: [&str; 2] = ["example.org", "example.net"];
 
 /// `init` with `example.org` (1) and `example.net` (2), both `pending`, and the owner `owner@example.org`.
@@ -109,6 +112,7 @@ fn the_directory_holds_the_addresses_of_the_active_domains() {
     let first = routing(&db);
     assert_eq!(first.domains, ["example.org"]);
     assert_eq!((first.rows.len(), first.last_version), (2, 0));
+    assert_eq!(first.signer, None);
     assert_eq!(*first.dir_key, DIR_KEY);
     let edge = current(&first);
     assert!(find(&edge, "owner@example.org") == Answer::Account([0x01; 16]));
@@ -159,15 +163,69 @@ fn the_version_only_rises_and_stays() {
     let dir = Dir::new();
     let db = founded(&dir);
     let routes = Routes::new(&db);
-    assert_eq!(routes.raise(7), Ok(true));
+    assert_eq!(routes.raise(7, &SIGNER), Ok(true));
     for not_higher in [7, 6, 0, u64::MAX, 1 << 63] {
-        assert_eq!(routes.raise(not_higher), Ok(false), "{not_higher}");
+        assert_eq!(routes.raise(not_higher, &SIGNER), Ok(false), "{not_higher}");
     }
     drop(db);
     let db = SystemDb::open(&dir.file()).unwrap();
     activate(&db, 1);
     assert_eq!(routing(&db).last_version, 7);
-    assert_eq!(Routes::new(&db).raise(i64::MAX.unsigned_abs()), Ok(true));
+    assert_eq!(routing(&db).signer, Some(SIGNER));
+    assert_eq!(
+        Routes::new(&db).raise(i64::MAX.unsigned_abs(), &SIGNER),
+        Ok(true)
+    );
+}
+
+/// SCR-122: `last_version` counts for one Directory key.
+#[test]
+fn another_signer_starts_the_version_again() {
+    let dir = Dir::new();
+    let db = founded(&dir);
+    activate(&db, 1);
+    let routes = Routes::new(&db);
+    let stored = || {
+        let routing = routing(&db);
+        (routing.last_version, routing.signer)
+    };
+    assert_eq!(routes.raise(9, &SIGNER), Ok(true));
+    assert_eq!(routes.raise(7, &OTHER), Ok(true));
+    assert_eq!(stored(), (7, Some(OTHER)));
+    assert_eq!(routes.raise(7, &SIGNER), Ok(true));
+    assert_eq!(stored(), (7, Some(SIGNER)));
+    assert_eq!(routes.raise(0, &OTHER), Ok(true));
+    assert_eq!(stored(), (0, Some(OTHER)));
+    for too_large in [1 << 63, u64::MAX] {
+        assert_eq!(routes.raise(too_large, &SIGNER), Ok(false), "{too_large}");
+    }
+    assert_eq!(stored(), (0, Some(OTHER)));
+}
+
+/// From an empty signer, any version is taken, 0 too.
+#[test]
+fn the_first_raise_sets_the_signer() {
+    let dir = Dir::new();
+    let db = founded(&dir);
+    activate(&db, 1);
+    assert_eq!(Routes::new(&db).raise(0, &SIGNER), Ok(true));
+    assert_eq!(routing(&db).signer, Some(SIGNER));
+}
+
+/// The schema refuses it; the reader does not trust that.
+#[test]
+fn a_signer_of_another_length_is_a_damaged_row() {
+    for length in [1, 31, 33] {
+        let dir = Dir::new();
+        let db = founded(&dir);
+        activate(&db, 1);
+        damage(
+            &db,
+            &format!("UPDATE directory SET signer=zeroblob({length})"),
+        );
+        let read = Routes::new(&db).read().err();
+        assert_eq!(read, Some(SystemError::DamagedRow), "{length}");
+    }
 }
 
 #[test]
@@ -177,8 +235,11 @@ fn without_the_key_nothing_is_read_or_raised() {
     run(&db, "DELETE FROM directory");
     let routes = Routes::new(&db);
     assert_eq!(routes.read().err(), Some(SystemError::NoDirectory));
-    assert_eq!(routes.raise(7), Err(SystemError::NoDirectory));
-    assert_eq!(routes.raise(u64::MAX), Err(SystemError::NoDirectory));
+    assert_eq!(routes.raise(7, &SIGNER), Err(SystemError::NoDirectory));
+    assert_eq!(
+        routes.raise(u64::MAX, &SIGNER),
+        Err(SystemError::NoDirectory)
+    );
     let rows: i64 = lock(&db.writer)
         .query_row("SELECT count(*) FROM directory", [], |row| row.get(0))
         .unwrap();
@@ -193,7 +254,7 @@ fn a_stop_before_the_commit_leaves_the_old_version() {
         let (step, dir) = value.split_once(':').unwrap();
         let mut left: usize = step.parse().unwrap();
         let db = SystemDb::open(&PathBuf::from(dir).join("system.db")).unwrap();
-        let raised = Routes::new(&db).raise_in_steps(7, &mut || {
+        let raised = Routes::new(&db).raise_in_steps(7, &SIGNER, &mut || {
             if left == 0 {
                 std::process::abort();
             }
@@ -203,7 +264,8 @@ fn a_stop_before_the_commit_leaves_the_old_version() {
         return;
     }
     // After the begin, after the update, after the commit; the last child ends.
-    for (step, expected) in [0, 0, 7, 7].into_iter().enumerate() {
+    let (old, new) = ((0, None), (7, Some(SIGNER)));
+    for (step, expected) in [old, old, new, new].into_iter().enumerate() {
         let dir = Dir::new();
         let db = founded(&dir);
         activate(&db, 1);
@@ -218,6 +280,11 @@ fn a_stop_before_the_commit_leaves_the_old_version() {
             .unwrap();
         assert_eq!(child.status.success(), step == 3, "step {step}: {child:?}");
         let db = SystemDb::open(&dir.file()).unwrap();
-        assert_eq!(routing(&db).last_version, expected, "step {step}");
+        let routing = routing(&db);
+        assert_eq!(
+            (routing.last_version, routing.signer),
+            expected,
+            "step {step}"
+        );
     }
 }

@@ -24,6 +24,7 @@ pub fn behind_a_wall(place: &Place) {
     let view = View {
         spool: &place.spool(),
         routes: &place.routes(),
+        keys: &place.keys(),
         socket: &place.socket(),
         keyd: None,
         vault_port: 1,
@@ -83,18 +84,21 @@ fn landlock_1_is_not_enough() {
 fn a_path_that_is_missing_is_no_start() {
     let place = Place::new();
     let (spool, routes) = (place.spool(), place.routes());
+    let bundles = place.keys();
     let (socket, keyd) = (place.socket(), place.keyd());
     let missing = place.0.join("missing");
-    for (spool, routes, socket, keyd) in [
-        (&missing, &routes, &socket, None),
-        (&spool, &missing, &socket, None),
-        (&spool, &routes, &missing, None),
-        (&spool, &routes, &socket, Some(&*missing)),
-        (&missing, &routes, &socket, Some(&*keyd)),
+    for (spool, routes, bundles, socket, keyd) in [
+        (&missing, &routes, &bundles, &socket, None),
+        (&spool, &missing, &bundles, &socket, None),
+        (&spool, &routes, &missing, &socket, None),
+        (&spool, &routes, &bundles, &missing, None),
+        (&spool, &routes, &bundles, &socket, Some(&*missing)),
+        (&missing, &routes, &bundles, &socket, Some(&*keyd)),
     ] {
         let view = View {
             spool,
             routes,
+            keys: bundles,
             socket,
             keyd,
             vault_port: 1,
@@ -254,6 +258,7 @@ fn a_second_thread_is_no_start() {
     let view = View {
         spool: &place.spool(),
         routes: &place.routes(),
+        keys: &place.keys(),
         socket: &place.socket(),
         keyd: None,
         vault_port: 1,

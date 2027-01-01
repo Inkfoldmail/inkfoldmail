@@ -8,6 +8,7 @@ mod bytes;
 mod directory;
 mod early;
 mod errors;
+mod keys;
 mod listing;
 mod losing;
 mod stops;
@@ -276,6 +277,11 @@ impl Edge {
     /// The calls into the spool that run now.
     fn running(&self) -> usize {
         self.calls.longer_than(Duration::ZERO).0
+    }
+
+    fn sealing_to(mut self, keys: Arc<crate::keys::Keys>) -> Self {
+        self.port = self.port.with_keys(keys);
+        self
     }
 
     /// Runs `work` beside this, as the process does.

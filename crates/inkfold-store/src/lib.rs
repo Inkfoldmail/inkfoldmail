@@ -4,7 +4,9 @@
 //! T16c4).
 //!
 //! A user reaches the own account through [`MessageStore::account`]. Beside it there are the calls without a
-//! user that the CEO allowed: the four of SCR-038, decision 6, which return outcome codes and counts only
+//! user that the CEO allowed: the four of SCR-038, decision 6, which return outcome codes and counts only, but that
+//! *insert a delivery* also gives the push handles of the account to which it has stored a new message in the
+//! Inbox (SCR-077)
 //! ([`InsertDelivery`], [`CreateAccount`], [`SweepAccount`] and [`SetQuotaLimit`]), and the four of SCR-005 and
 //! SCR-096 on the queue of outgoing mail ([`OutboundQueue`]). There is no other way to an account (INV-11).
 
@@ -22,8 +24,8 @@ pub use database::{
     Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, FirstKeys, Inserted, ItemType,
     Joined, Keys, KeysNow, KeysPatch, Lease, LeaseError, LimitSet, Listed, Mailbox, MailboxPatch,
     MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, NewMailbox, NewSubmission,
-    OutboundRow, OutboundState, Role, SetDone, Settle, Submission, SubmissionRefused,
-    SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
+    OutboundRow, OutboundState, PushHandle, PushHandles, PushSink, Role, SetDone, Settle,
+    Submission, SubmissionRefused, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
 };
 pub use doors::{
     AccountHandle, AuthContext, CreateAccount, InsertDelivery, MessageStore, OutboundQueue,

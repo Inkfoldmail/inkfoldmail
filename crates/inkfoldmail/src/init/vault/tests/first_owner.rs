@@ -28,6 +28,7 @@ const MAX_INVITE_LEN: usize = 512;
 
 #[derive(Clone)]
 struct Inputs<'a> {
+    install_id: Option<[u8; 16]>,
     name: &'a str,
     mode: AccessMode,
     identity: &'a SigningKey,
@@ -297,7 +298,11 @@ fn first_owner(
     display: impl FnOnce(Zeroizing<String>),
 ) -> Result<i64> {
     let now = i64::try_from(inputs.now).map_err(|_| Refused::Input)?;
-    if inputs.mode != AccessMode::Tailnet {
+    if inputs.mode != AccessMode::Tailnet
+        || inputs
+            .install_id
+            .is_some_and(|id| !id.starts_with(&[0; 12]))
+    {
         return Err(Refused::Input);
     }
 
@@ -314,12 +319,19 @@ fn first_owner(
         Some(install)
             if install.name == inputs.name
                 && install.identity_pub == identity_pub
-                && install.access_mode == inputs.mode =>
+                && install.access_mode == inputs.mode
+                && inputs.install_id.is_none_or(|id| id == install.id) =>
         {
             (install.id, install.created)
         }
         Some(_) => return Err(Refused::Install),
-        None => (random_id()?, now),
+        None => {
+            let id = match inputs.install_id {
+                Some(id) => id,
+                None => random_id()?,
+            };
+            (id, now)
+        }
     };
     let install = Install {
         id,
@@ -384,6 +396,7 @@ const DESCRIPTOR_PATH: &str = "vault/data/install-descriptor";
 
 fn inputs<'a>(identity: &'a SigningKey, domains: &'a [String]) -> Inputs<'a> {
     Inputs {
+        install_id: None,
         name: "Scratch installation",
         mode: AccessMode::Tailnet,
         identity,
@@ -447,6 +460,115 @@ fn private_bytes_absent(path: &Path, samples: &[&[u8]]) {
             );
         }
     }
+}
+
+#[test]
+fn offline_domains_and_reserved_id_reach_foundation_after_restart() {
+    for (answers, expected_domains, login) in [
+        (
+            "example.org\n\nno\n192.0.2.10\n\nno\n",
+            &["example.org"][..],
+            "owner@example.org",
+        ),
+        (
+            "example.org\nexample.net\n\nno\nno\n192.0.2.10\n\nno\n",
+            &["example.org", "example.net"][..],
+            "owner@example.net",
+        ),
+    ] {
+        let answers = crate::init::records::ask(&mut answers.as_bytes(), &mut Vec::new()).unwrap();
+        let domains: Vec<_> = answers
+            .domains
+            .into_iter()
+            .map(|domain| domain.name.as_str().to_owned())
+            .collect();
+        assert_eq!(domains, expected_domains);
+
+        let scratch = fixture();
+        let seed = random_secret::<32>().unwrap();
+        let identity = SigningKey::from_seed(&seed);
+        let id = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4];
+        let mut inputs = inputs(&identity, &domains);
+        inputs.install_id = Some(id);
+        inputs.login = login;
+        assert_eq!(
+            first_owner(&scratch, &inputs, stop_at(Step::Installed), no_display),
+            Err(Refused::Stopped)
+        );
+        let original = read_install(&scratch, true).unwrap();
+        assert_eq!(original.id, id);
+        assert_eq!(original.created, i64::try_from(NOW).unwrap());
+
+        inputs.now += 60;
+        let mut changed_id = id;
+        changed_id[15] += 1;
+        let changed = Inputs {
+            install_id: Some(changed_id),
+            ..inputs.clone()
+        };
+        assert_eq!(
+            first_owner(&scratch, &changed, |_| Ok(()), no_display),
+            Err(Refused::Install)
+        );
+        assert!(!scratch.path(DESCRIPTOR_PATH).exists());
+
+        let mut invited_install = None;
+        let expires = first_owner(
+            &scratch,
+            &inputs,
+            |_| Ok(()),
+            |text| {
+                for folder in ["vault/data", "vault/auth"] {
+                    assert!(matches!(
+                        File::open(scratch.path(folder)).unwrap().try_lock(),
+                        Err(fs::TryLockError::WouldBlock)
+                    ));
+                }
+                let mut secret = Zeroizing::new([0; 16]);
+                let invite = read_invite(&text, &mut secret).unwrap();
+                assert_eq!(invite.identity_key.0, identity.public_half());
+                invited_install = Some(invite.install_id.0);
+            },
+        );
+        assert_eq!(expires, Ok(EXPIRES + 60));
+        let stored = read_install(&scratch, false).unwrap();
+        assert_eq!(stored.id, id);
+        assert_eq!(stored.created, original.created);
+        assert_eq!(invited_install, Some(stored.id));
+        let bytes = fs::read(scratch.path(DESCRIPTOR_PATH)).unwrap();
+        let descriptor = read_descriptor(
+            &bytes,
+            &identity.public_half(),
+            &mut DescriptorBudget {
+                bytes: MAX_DESCRIPTOR_LEN,
+                fields: 6,
+            },
+        )
+        .unwrap();
+        assert_eq!(descriptor.install_id, stored.id);
+        assert_eq!(descriptor.created, u64::try_from(original.created).unwrap());
+    }
+}
+
+#[test]
+fn a_nonreserved_handoff_id_is_refused_before_opening_the_database() {
+    let scratch = fixture();
+    let seed = random_secret::<32>().unwrap();
+    let identity = SigningKey::from_seed(&seed);
+    let domains = ["example.org".to_owned()];
+    let inputs = Inputs {
+        install_id: Some([1; 16]),
+        login: "owner@example.org",
+        ..inputs(&identity, &domains)
+    };
+    fs::remove_file(scratch.path(SYSTEM)).unwrap();
+
+    assert_eq!(
+        first_owner(&scratch, &inputs, |_| Ok(()), no_display),
+        Err(Refused::Input)
+    );
+    assert!(!scratch.path(SYSTEM).exists());
+    assert!(!scratch.path(DESCRIPTOR_PATH).exists());
 }
 
 #[test]

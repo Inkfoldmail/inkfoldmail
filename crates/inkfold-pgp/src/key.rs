@@ -77,6 +77,13 @@ impl Certificate {
         Ok(Self(key))
     }
 
+    /// Whether [`crate::seal_message`] finds the subkey that it needs: an ML-KEM-768 with X25519 one that may encrypt
+    /// and is not revoked. No key is used and no random byte is drawn.
+    #[must_use]
+    pub fn can_be_sealed_to(&self) -> bool {
+        self.subkey(Subkey::MlKem768X25519).is_ok()
+    }
+
     /// The newest encryption subkey of this kind that is not revoked. Subkeys rotate (spec B6.4). Of two
     /// made in the same second it is the one with the greater fingerprint, whatever their order in the file.
     pub(crate) fn subkey(&self, kind: Subkey) -> Result<&SignedPublicSubKey, Error> {
@@ -291,5 +298,59 @@ fn check_key<R: BufRead>(packet: &mut PacketBodyReader<R>) -> Result<(), Error> 
         Ok(())
     } else {
         Err(Error::Damaged)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pgp::composed::{EncryptionCaps, KeyType, SecretKeyParamsBuilder, SubkeyParamsBuilder};
+    use rand::rand_core::UnwrapErr;
+    use rand::rngs::SysRng;
+
+    use super::*;
+    use crate::{seal_message, smallest_body};
+
+    /// A certificate with one disposable subkey of this kind.
+    fn certificate(kind: KeyType, encrypts: EncryptionCaps) -> Certificate {
+        let subkey = SubkeyParamsBuilder::default()
+            .version(KeyVersion::V6)
+            .key_type(kind)
+            .can_encrypt(encrypts)
+            .build()
+            .unwrap();
+        let key = SecretKeyParamsBuilder::default()
+            .version(KeyVersion::V6)
+            .key_type(KeyType::Ed25519)
+            .can_certify(true)
+            .can_sign(true)
+            .subkeys(vec![subkey])
+            .build()
+            .unwrap()
+            .generate(&mut UnwrapErr(SysRng))
+            .unwrap();
+        let bytes = key.to_public_key().to_bytes().unwrap();
+        let mut budget = Budget {
+            bytes: 1 << 20,
+            packets: 100,
+            depth: 1,
+        };
+        Certificate::from_bytes(&bytes, &mut budget).unwrap()
+    }
+
+    /// The answer is that of the seal, for a certificate with the subkey, with another one and with one that may not
+    /// encrypt.
+    #[test]
+    fn a_certificate_can_be_sealed_to_as_the_seal_says() {
+        for (kind, encrypts, can) in [
+            (KeyType::MlKem768X25519, EncryptionCaps::All, true),
+            (KeyType::X25519, EncryptionCaps::All, false),
+            (KeyType::MlKem768X25519, EncryptionCaps::None, false),
+        ] {
+            let certificate = certificate(kind, encrypts);
+            assert_eq!(certificate.can_be_sealed_to(), can);
+            let sealed = seal_message(&certificate, false, 1, smallest_body(1).unwrap())
+                .and_then(|prepared| prepared.write_body(&b"x"[..], &mut Vec::new()));
+            assert_eq!(sealed.is_ok(), can);
+        }
     }
 }

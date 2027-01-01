@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use hyper::body::Bytes;
+use inkfold_authsvc::gate::joining::Head;
 use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_jmap::{Capability, Handler, Method, Ready, Role, Served, store_failed};
 use inkfold_store::{
@@ -27,7 +29,10 @@ use super::limits::logged;
 use super::*;
 use crate::http::answer::{Nonce, Refusal};
 use crate::http::api::{Api, Logins, Member, NoLogin};
-use crate::http::serve::{Caller, Checks, Ended, Finish, FirstStep, Looked, Strangers, Told};
+use crate::http::path::EnrolCall;
+use crate::http::serve::{
+    Begun, Caller, Checks, Ended, Finish, FirstStep, Joins, Looked, Run, Strangers, Told,
+};
 use zeroize::Zeroizing;
 
 use crate::methods::{NotKnown, Standing, StoreMethods};
@@ -280,6 +285,39 @@ impl Strangers for Gate {
 
     fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
         ready(not_here())
+    }
+}
+
+// No test of this file calls an enrolment.
+impl Joins for Gate {
+    type Joining = ();
+
+    fn before_body(
+        &self,
+        _: EnrolCall,
+        _: Head<'_>,
+    ) -> impl Future<Output = Result<Begun<()>, Told>> + Send {
+        ready(Err((
+            crate::http::answer::Answer::Refused(Refusal::Fault),
+            None,
+        )))
+    }
+
+    fn after_body(
+        &self,
+        (): (),
+        _: Zeroizing<Vec<u8>>,
+        _: [u8; 32],
+    ) -> impl Future<Output = (Result<Run, crate::http::answer::Answer>, Option<Nonce>)> + Send
+    {
+        ready((
+            Err(crate::http::answer::Answer::Refused(Refusal::Fault)),
+            None,
+        ))
+    }
+
+    fn descriptor(&self) -> Option<Bytes> {
+        None
     }
 }
 

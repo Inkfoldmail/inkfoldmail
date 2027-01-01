@@ -19,7 +19,10 @@ use inkfold_obs::{log_written_within, refuse};
 
 use start::{NAME, Setup};
 
-#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod account_locks;
 #[cfg_attr(
     not(any(test, feature = "test-install")),
@@ -46,7 +49,10 @@ mod directory;
 )]
 mod download;
 mod edge_link;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T37e2 calls it"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod enrol;
 #[cfg(test)]
 mod fakes;

@@ -642,7 +642,10 @@ fn the_start_sends_its_directory_once_the_routes_are_confirmed() {
         panic!("no Directory");
     };
     taken(signed);
-    assert!(degraded(), "clearing the mark in flight did not restart the clients");
+    assert!(
+        degraded(),
+        "clearing the mark in flight did not restart the clients"
+    );
 }
 
 /// The clock of the start goes on: a day later the same content goes out again, with a higher version, and not before.

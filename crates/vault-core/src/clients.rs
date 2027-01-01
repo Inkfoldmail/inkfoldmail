@@ -22,7 +22,9 @@ use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio::net::TcpListener;
 use zeroize::Zeroizing;
 
-use crate::callers::Callers;
+use crate::account_locks::AccountLocks;
+use crate::callers::{Callers, Enrolling};
+use crate::enrol::NoEdge;
 use crate::http::api::Api;
 use crate::http::serve::{Limits, Settings, listen};
 use crate::http::tls::{self, Tls};
@@ -135,6 +137,8 @@ pub fn bind(address: SocketAddr) -> Option<TcpListener> {
 
 /// What the start lends to the clients. The `Arc`s are its own, and no second store or database is made.
 pub struct Parts<'a> {
+    pub data: &'a Path,
+    pub locks: &'a Arc<AccountLocks>,
     pub system: &'a Arc<SystemDb>,
     pub store: &'a Arc<AccountStore>,
     pub random: Fill,
@@ -176,6 +180,11 @@ pub fn serve(
         Arc::new(AtomicBool::new(true)),
         clock,
         parts.registry,
+        Enrolling {
+            data: parts.data.to_path_buf(),
+            edge: Arc::new(NoEdge),
+            locks: Arc::clone(parts.locks),
+        },
     )?;
     let standing = Arc::new(SystemStanding(Arc::clone(parts.system)));
     let methods = StoreMethods::new(Arc::clone(parts.store), standing, HANDLERS);

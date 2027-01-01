@@ -1,7 +1,7 @@
 //! Sender authentication (spec B5.1, card T12b1): SPF at `MAIL`, then DKIM, ARC and DMARC while the message
 //! passes through to the store. It chooses no reply and refuses no message.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -9,6 +9,8 @@ use std::time::Duration;
 use inkfold_authcheck::{
     Checker, Clock, EnvelopeCheck, Limits, MessageCheck, Resolver, Results, Used,
 };
+
+use tokio::time::Instant;
 
 use crate::envelope::Envelope;
 use crate::ports::{Message, Messages, Outcome};
@@ -59,14 +61,24 @@ pub trait Store: Send {
     /// Dropping it without [`Stored::end`] abandons the message, as for [`Messages::Message`].
     type Message: Stored;
 
-    fn begin(&mut self, envelope: Envelope) -> impl Future<Output = Self::Message> + Send;
+    /// `peer` is the sender's address, that of the last `MAIL`.
+    fn begin(
+        &mut self,
+        envelope: Envelope,
+        peer: IpAddr,
+    ) -> impl Future<Output = Self::Message> + Send;
 }
 
 /// As [`Message`].
 pub trait Stored: Send {
-    fn piece(&mut self, bytes: &[u8]) -> impl Future<Output = ()> + Send;
+    fn piece(&mut self, bytes: &[u8]) -> impl Future<Output = Option<Outcome>> + Send;
 
-    fn end(self, authentication: Authentication) -> impl Future<Output = Outcome> + Send;
+    /// `end_of_data` is the instant from which the times of SCR-107, R7 count: before the checks ended.
+    fn end(
+        self,
+        authentication: Authentication,
+        end_of_data: Instant,
+    ) -> impl Future<Output = Outcome> + Send;
 }
 
 /// What the checks of a session may still use. `MAIL` and `RSET` can be repeated without end, so the limits for one
@@ -129,6 +141,8 @@ pub struct Authenticating<'c, S, R, C> {
     left: Arc<Left>,
     /// Of the last `MAIL`. `None` if it was not checked.
     envelope: Option<EnvelopeCheck>,
+    /// Of the last `MAIL` too.
+    peer: IpAddr,
 }
 
 impl<'c, S, R, C> Authenticating<'c, S, R, C> {
@@ -148,6 +162,7 @@ impl<'c, S, R, C> Authenticating<'c, S, R, C> {
             now,
             left: Arc::new(Left::new(limits)),
             envelope: None,
+            peer: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
         }
     }
 }
@@ -157,6 +172,7 @@ impl<'c, S: Store, R: Resolver, C: Clock> Messages for Authenticating<'c, S, R, 
 
     async fn mail(&mut self, peer: IpAddr, hello: &[u8], sender: &[u8]) {
         self.envelope = None;
+        self.peer = peer;
         let (Ok(name), Ok(sender)) = (str::from_utf8(hello), str::from_utf8(sender)) else {
             return;
         };
@@ -179,7 +195,7 @@ impl<'c, S: Store, R: Resolver, C: Clock> Messages for Authenticating<'c, S, R, 
             left: Arc::clone(&self.left),
         });
         Authenticated {
-            stored: self.store.begin(envelope).await,
+            stored: self.store.begin(envelope, self.peer).await,
             check,
         }
     }
@@ -199,14 +215,15 @@ struct Check<'c, R, C> {
 }
 
 impl<M: Stored, R: Resolver, C: Clock> Message for Authenticated<'_, M, R, C> {
-    async fn piece(&mut self, bytes: &[u8]) {
+    async fn piece(&mut self, bytes: &[u8]) -> Option<Outcome> {
         if let Some(check) = &mut self.check {
             check.message.write(bytes);
         }
-        self.stored.piece(bytes).await;
+        self.stored.piece(bytes).await
     }
 
     async fn end(self) -> Outcome {
+        let end_of_data = Instant::now();
         let authentication = match self.check {
             None => Authentication::NotChecked,
             Some(check) => {
@@ -216,7 +233,7 @@ impl<M: Stored, R: Resolver, C: Clock> Message for Authenticated<'_, M, R, C> {
                 Authentication::Checked(Box::new(results))
             }
         };
-        self.stored.end(authentication).await
+        self.stored.end(authentication, end_of_data).await
     }
 }
 

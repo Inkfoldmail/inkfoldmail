@@ -60,7 +60,10 @@ fn one_store_and_one_pool() {
     let clients = clients("127.0.0.1:0");
     let bound = bind(clients.listen).unwrap();
     let tls = clients.tls(&Zeroizing::new(CLIENT_KEY.to_vec())).unwrap();
+    let locks = Arc::new(AccountLocks::default());
     let parts = Parts {
+        data: &data,
+        locks: &locks,
         system: &system,
         store: &store,
         random: |_| true,
@@ -68,11 +71,12 @@ fn one_store_and_one_pool() {
         registry: &Registry::default(),
     };
     let serving = serve(&clients, bound, tls, &parts).unwrap();
-    // The gate, the methods and the uploads hold the store; the gate, the API, the logins of the API and `Standing`
-    // hold the database.
+    // The joining gate and enrolment also hold the same database, and enrolment holds the same account store.
     let after = (Arc::strong_count(&store), Arc::strong_count(&system));
-    assert_eq!((after.0 - before.0, after.1 - before.1), (3, 4));
+    assert_eq!((after.0 - before.0, after.1 - before.1), (4, 6));
+    assert_eq!(Arc::strong_count(&locks), 2);
     drop(serving);
+    assert_eq!(Arc::strong_count(&locks), 1);
     assert_eq!(
         (Arc::strong_count(&store), Arc::strong_count(&system)),
         before

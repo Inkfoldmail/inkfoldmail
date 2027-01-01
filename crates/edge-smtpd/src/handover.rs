@@ -15,7 +15,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::net::unix::ReadHalf;
 use tokio::select;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 /// What is known of the message at the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +45,9 @@ pub struct Deadlines {
     pub answer: Duration,
     /// For the connection to take one whole frame.
     pub room: Duration,
+    /// No `Commit` goes out after it, and nothing more is sent (SCR-107, R7). The wait for the answer to a `Commit`
+    /// that went out in time is not cut. `None`: there is no such time.
+    pub commit_by: Option<Instant>,
 }
 
 /// A part of a sealed record. They are sent in this order.
@@ -100,7 +103,7 @@ pub async fn hand_over<R: Sealed>(
     let sent = select! {
         biased;
         said = answer.next() => return result(said, Commit::NotSent),
-        sent = send(&mut out, accounts, records) => sent,
+        sent = by(deadlines.commit_by, send(&mut out, accounts, records)) => sent,
     };
     match sent {
         // The look comes last, right before `Commit`: an answer that is there already is not about it.
@@ -113,11 +116,15 @@ pub async fn hand_over<R: Sealed>(
         Err(Failed::Ours(result)) => return result,
     }
 
+    // The write below gets one try even with its time over, so the time is looked at here.
+    if deadlines.commit_by.is_some_and(|by| Instant::now() >= by) {
+        return HandedOver::NotStored;
+    }
     let mut commit = Commit::NotSent;
     let said = select! {
         biased;
         said = answer.next() => said,
-        sent = out.commit(&mut commit) => match sent {
+        sent = by(deadlines.commit_by, out.commit(&mut commit)) => match sent {
             Ok(()) | Err(Failed::Closed) => {
                 timeout(deadlines.answer, answer.next()).await.unwrap_or(None)
             }
@@ -125,6 +132,17 @@ pub async fn hand_over<R: Sealed>(
         },
     };
     result(said, commit)
+}
+
+/// `work`, ended at `time`.
+async fn by(
+    time: Option<Instant>,
+    work: impl Future<Output = Result<(), Failed>>,
+) -> Result<(), Failed> {
+    match time {
+        Some(time) => timeout_at(time, work).await.unwrap_or(Err(Failed::Late)),
+        None => work.await,
+    }
 }
 
 /// How much of `Commit` the connection has taken.

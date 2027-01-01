@@ -33,14 +33,21 @@ use tokio::net::{TcpListener, TcpStream};
 use zeroize::Zeroizing;
 
 use super::super::*;
+use crate::callers::Enrolling;
+use crate::enrol::NoEdge;
 use crate::http::answer::Nonce;
 use crate::http::answer::{Answer, Refusal};
 use crate::http::api::{Api, Logins as LoginNames, Methods, NoLogin};
-use crate::http::serve::{Finish, Limits, Settings as ServerSettings, Strangers, listen};
+use crate::http::path::EnrolCall;
+use crate::http::serve::{
+    Begun, Finish, Joins, Limits, Run, Settings as ServerSettings, Strangers, listen,
+};
 use crate::logins::fake::{Fake, Reply as Says, answers, frame};
 use crate::logins::{Pool, Settings};
 use crate::upload_store::UploadStore;
+use hyper::body::Bytes as Body;
 use inkfold_authsvc::gate::Signed;
+use inkfold_authsvc::gate::joining::Head;
 
 pub const BASE: &str = "https://vault.example.org";
 const FOUNDED: i64 = 1_798_000_000;
@@ -202,6 +209,7 @@ pub fn says(state: &Mutex<State>, question: &Q) -> Says {
             None => A::Refused(AuthRefusal::NotKnown),
         },
         Q::Use(_) => A::Done,
+        Q::FindRecovery(_) => A::Refused(AuthRefusal::NotKnown),
         Q::PasswordFinish(asked) => {
             state.new_record = Some(*asked.upload);
             A::Done
@@ -305,6 +313,15 @@ pub type Clock = Box<dyn Fn() -> u64 + Send + Sync>;
 /// half of a password change brings a nonce that no earlier step can have brought.
 struct Shared(Arc<Callers<Clock>>, Arc<AtomicBool>);
 
+/// No test of this folder calls an enrolment.
+fn enrolling(data: &std::path::Path) -> Enrolling {
+    Enrolling {
+        data: data.to_path_buf(),
+        edge: Arc::new(NoEdge),
+        locks: Arc::default(),
+    }
+}
+
 pub const OF_THE_CALL: &str = "of-the-call";
 
 impl Shared {
@@ -334,6 +351,31 @@ impl Strangers for Shared {
 
     fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
         ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
+
+impl Joins for Shared {
+    type Joining = <Callers<Clock> as Joins>::Joining;
+
+    fn before_body(
+        &self,
+        call: EnrolCall,
+        head: Head<'_>,
+    ) -> impl Future<Output = Result<Begun<Self::Joining>, Told>> + Send {
+        self.0.before_body(call, head)
+    }
+
+    fn after_body(
+        &self,
+        step: Self::Joining,
+        body: Zeroizing<Vec<u8>>,
+        sha256: [u8; 32],
+    ) -> impl Future<Output = (Result<Run, Answer>, Option<Nonce>)> + Send {
+        self.0.after_body(step, body, sha256)
+    }
+
+    fn descriptor(&self) -> Option<Body> {
+        self.0.descriptor()
     }
 }
 
@@ -570,6 +612,9 @@ pub fn plain_store(data: &std::path::Path) -> Arc<AccountStore> {
     )
 }
 
+/// The joining paths already served by the vault's enrolment router.
+pub const ENROLMENT_PATHS: [&str; 3] = ["/enrol/password/start", "/enrol/account", "/enrol/activate"];
+
 /// The paths that `vault-auth` serves through the edge, as its gate lists them. A test of another crate may not
 /// name the private trait that holds them, so they are read from its source.
 pub fn paths_of_vault_auth() -> Vec<&'static str> {
@@ -675,6 +720,7 @@ impl Vault {
         Self::with(Options::default()).await
     }
 
+    #[expect(clippy::too_many_lines, reason = "one fixture, set up in order")]
     pub async fn with(options: Options) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -749,6 +795,7 @@ impl Vault {
             Arc::clone(&serving),
             read,
             &registry,
+            enrolling(&data),
         );
         let callers = Arc::new(callers.unwrap());
 

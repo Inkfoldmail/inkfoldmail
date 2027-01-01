@@ -806,10 +806,10 @@ mod keys {
 
     use inkfold_config::Link;
 
+    use crate::http::tls::tests::{CLIENT_KEY, VALID, certificate as for_clients};
     use crate::start::fixtures::{
         DIRECTORY_SEED, SEED as LINK_SEED, certificate, input, pkcs8, unhex,
     };
-    use crate::http::tls::tests::{CLIENT_KEY, VALID, certificate as for_clients};
     use crate::unlock::{Locked, unlock_both};
 
     use super::*;

@@ -308,7 +308,11 @@ mod as_root {
 
     #[cfg(feature = "test-install")]
     fn keys() -> Vec<u8> {
-        input(&[&pkcs8(SEED), &super::fixtures::unhex(CLIENT_KEY), DIRECTORY_SEED])
+        input(&[
+            &pkcs8(SEED),
+            &super::fixtures::unhex(CLIENT_KEY),
+            DIRECTORY_SEED,
+        ])
     }
 
     #[cfg(feature = "test-install")]

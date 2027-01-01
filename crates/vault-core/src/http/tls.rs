@@ -5,6 +5,7 @@
 
 use std::future::Future;
 use std::io::{self, ErrorKind};
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -112,14 +113,15 @@ impl Listener for Tls {
     type Stream = Lazy;
 
     /// Takes the connection and returns at once: the handshake runs in [`Lazy`], in the task of the connection.
-    async fn accept(&mut self) -> io::Result<Lazy> {
-        let tcp = Listener::accept(&mut self.tcp).await?;
+    async fn accept(&mut self) -> io::Result<(Lazy, SocketAddr)> {
+        let (tcp, peer) = Listener::accept(&mut self.tcp).await?;
         let handshake = Box::new(self.acceptor.accept(tcp));
-        Ok(Lazy {
+        let lazy = Lazy {
             state: State::Handshake(handshake),
             began: false,
             failed: self.failed(),
-        })
+        };
+        Ok((lazy, peer))
     }
 }
 

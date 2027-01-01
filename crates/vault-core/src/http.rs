@@ -7,8 +7,11 @@ pub mod api;
 mod body;
 mod ceiling;
 pub(crate) mod io;
+mod joining;
+#[cfg(all(test, feature = "test-install"))]
+pub(crate) use joining::tests::proof_for as enrolment_proof;
 mod open;
-mod path;
+pub(crate) mod path;
 pub(crate) mod serve;
 #[cfg(test)]
 mod tests;

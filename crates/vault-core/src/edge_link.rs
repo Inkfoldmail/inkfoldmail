@@ -143,6 +143,12 @@ pub struct Socket {
 }
 
 impl Socket {
+    /// Whether this bind shares the Directory's log limits.
+    #[cfg(test)]
+    pub fn shares_lines(&self, lines: &Arc<Lines>) -> bool {
+        Arc::ptr_eq(&self.lines, lines)
+    }
+
     /// Binds `link.vault`. To be called inside the runtime.
     pub fn bind(link: &Link, key: Key, lines: Arc<Lines>) -> Result<Self, Unbound> {
         Ok(Self {

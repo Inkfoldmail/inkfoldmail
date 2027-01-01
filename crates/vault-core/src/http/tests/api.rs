@@ -940,15 +940,32 @@ fn inv_7_nothing_of_a_request_or_a_login_is_in_the_log_or_in_another_answer() {
 /// SCR-091: that a proof leads to one cache rests on this.
 #[test]
 fn no_path_of_vault_auth_has_a_route_here() {
-    for path in crate::callers::tests::fixture::paths_of_vault_auth() {
-        for method in ["GET", "POST"] {
-            let found = crate::http::path::route(&method.parse().unwrap(), &path.parse().unwrap());
+    use crate::callers::tests::fixture::{ENROLMENT_PATHS, paths_of_vault_auth};
+    use crate::http::path;
+    let mut enrolments = Vec::new();
+    for target in paths_of_vault_auth() {
+        let enrols = ENROLMENT_PATHS.contains(&target);
+        if enrols {
+            enrolments.push(target);
+        }
+        let uri = target.parse().unwrap();
+        for method in [hyper::Method::GET, hyper::Method::POST] {
             assert!(
-                matches!(found, Err(Refusal::UnknownPath)),
-                "{method} {path}"
+                matches!(path::route(&method, &uri), Err(Refusal::UnknownPath)),
+                "{method} {target}: device route"
+            );
+            assert!(
+                path::open(&method, &uri).is_none(),
+                "{method} {target}: open auth route"
+            );
+            assert_eq!(
+                path::enrol(&method, &uri).is_some(),
+                enrols,
+                "{method} {target}"
             );
         }
     }
+    assert!(ENROLMENT_PATHS.iter().all(|path| enrolments.contains(path)));
 }
 
 #[test]

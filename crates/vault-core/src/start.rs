@@ -124,7 +124,12 @@ struct Unlocked {
 /// Step 6, and for a test install the checks of the key and the port for clients. A refusal is written by then.
 #[cfg(feature = "test-install")]
 fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
-    let keys = unlock::unlock_both(keys, &setup.link, &setup.clients.certificate, &setup.directory_key);
+    let keys = unlock::unlock_both(
+        keys,
+        &setup.link,
+        &setup.clients.certificate,
+        &setup.directory_key,
+    );
     let keys = keys.map_err(|locked| {
         locked.log();
         ExitCode::FAILURE
@@ -143,10 +148,11 @@ fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
 
 #[cfg(not(feature = "test-install"))]
 fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
-    let (link, directory) = unlock::unlock(keys, &setup.link, &setup.directory_key).map_err(|locked| {
-        locked.log();
-        ExitCode::FAILURE
-    })?;
+    let (link, directory) =
+        unlock::unlock(keys, &setup.link, &setup.directory_key).map_err(|locked| {
+            locked.log();
+            ExitCode::FAILURE
+        })?;
     Ok(Unlocked { link, directory })
 }
 
@@ -252,7 +258,10 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
         let accounts = true;
         #[cfg(feature = "test-install")]
         let accounts = {
+            let locks = Arc::new(crate::account_locks::AccountLocks::default());
             let parts = clients::Parts {
+                data: &data,
+                locks: &locks,
                 system: &system,
                 store: &store,
                 random: setup.random,
@@ -382,6 +391,8 @@ async fn link_task(
             }
         },
     };
+    #[cfg(test)]
+    assert!(socket.shares_lines(&own.0.lines), "the link and Directory must share Lines");
     step("link");
     edge_link::serve(socket, insert, &own).await;
 }

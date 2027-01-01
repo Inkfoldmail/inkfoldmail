@@ -14,8 +14,8 @@ use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use super::link::{Edge, Record, Said, accounts, free_port, older, store};
 use super::*;
 use crate::callers::tests::fixture::{
-    ANNA, ANNAS, API, OWNER, OWNERS, PHONE, Reply, Route, SESSION, State, Token, Vault as Signer,
-    Who, paths_of_vault_auth, public, says, sha256, system_db,
+    ANNA, ANNAS, API, ENROLMENT_PATHS, OWNER, OWNERS, PHONE, Reply, Route, SESSION, State, Token,
+    Vault as Signer, Who, paths_of_vault_auth, public, says, sha256, system_db,
 };
 use crate::http::tls::tests::{Known, VALID, certificate};
 use crate::logins::fake::Fake;
@@ -411,19 +411,54 @@ fn hex(bytes: &[u8]) -> String {
 fn no_path_is_served_by_both_checks() {
     let vault = served(&[]);
     let theirs = paths_of_vault_auth();
-    // A path of theirs is here a path that is not known, even from a device that has a token.
+    let mut enrolments = Vec::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // The enrolment check rejects a device token before reading a proof. Other joining paths are unknown here.
     let post = |path| upload(path, "{}");
     let unknown = vault.ask_once(ANNAS, post("/nowhere"));
     assert!(unknown.0.status.starts_with("404"), "{}", unknown.0.said());
     for path in theirs {
         let answer = vault.ask_once(ANNAS, post(path));
-        assert_eq!(
-            (answer.0.status, answer.1),
-            (unknown.0.status.clone(), unknown.1.clone()),
-            "{path}"
-        );
+        if ENROLMENT_PATHS.contains(&path) {
+            enrolments.push(path);
+            assert!(
+                answer.0.status.starts_with("400"),
+                "{path}: {}",
+                answer.0.said()
+            );
+            assert!(
+                answer.0.body.contains("notRequest"),
+                "{path}: {}",
+                answer.0.body
+            );
+            // A signed proof from a key outside the joining records reaches the joining check.
+            let proof =
+                crate::http::enrolment_proof(ANNAS.seed, ANNAS.seed, "POST", path, b"{}", "", now);
+            let request = format!(
+                "POST {path} HTTP/1.1\r\nHost: vault.example.org\r\nDPoP: {proof}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+            );
+            let (reply, _) = vault.send(request.as_bytes());
+            assert!(reply.status.starts_with("401"), "{path}: {}", reply.said());
+            assert!(
+                reply.fields.iter().any(|(name, value)| {
+                    name.eq_ignore_ascii_case("www-authenticate") && value.contains("invalid_dpop_proof")
+                }),
+                "{path}: {}",
+                reply.said()
+            );
+        } else {
+            assert_eq!(
+                (answer.0.status, answer.1),
+                (unknown.0.status.clone(), unknown.1.clone()),
+                "{path}"
+            );
+        }
     }
-    // Every path of this check asks for the token, and a proof alone is no credentials.
+    assert!(ENROLMENT_PATHS.iter().all(|path| enrolments.contains(path)));
+    // Every device route asks for the token, and a joining proof alone is no credentials.
     let account = ANNAS.id();
     for (method, path) in [
         ("GET", "/.well-known/jmap".to_owned()),
@@ -438,8 +473,10 @@ fn no_path_is_served_by_both_checks() {
         ("POST", "/auth/password/start".to_owned()),
         ("POST", "/auth/password/finish".to_owned()),
     ] {
+        let proof =
+            crate::http::enrolment_proof(ANNAS.seed, ANNAS.seed, method, &path, b"", "", now);
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: vault.example.org\r\nDPoP: a.b.c\r\nContent-Length: 0\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: vault.example.org\r\nDPoP: {proof}\r\nContent-Length: 0\r\n\r\n"
         );
         let (reply, _) = vault.send(request.as_bytes());
         assert!(reply.status.starts_with("401"), "{path}: {}", reply.said());

@@ -17,6 +17,7 @@ mod handlers;
 mod mail;
 mod method;
 mod session;
+pub mod submission;
 
 pub use changes::{Changes, ChangesError, LogRow, LogView, changes_since};
 pub use door::{

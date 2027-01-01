@@ -518,3 +518,37 @@ fn a_question_whose_answer_was_lost_with_the_process_is_done() {
         .connect()
         .log_in_with::<Cheap>(SECOND, NEW_PASSWORD, NOW);
 }
+
+// --- A record that a restore has closed (card T30c; SCR-078, R2) ---
+
+/// What `AuthDb::close_all` leaves of a record.
+const CLOSE: &str = "UPDATE credential SET record=zeroblob(192)";
+
+#[test]
+fn a_closed_record_is_recovered_with_the_words_and_is_not_enrolled_again() {
+    let place = Place::new();
+    let vault = place.serve();
+    let mut core = vault.connect();
+    core.enrol_newcomer();
+    place.sql(CLOSE);
+
+    // The row is there, so a first record is still refused.
+    assert_eq!(core.register_guess(NEWCOMER, true), ALREADY_STORED);
+    let upload = core.begin_record(NEWCOMER, false, NEW_PASSWORD);
+    let question = recover(NEWCOMER, SECOND, &upload, BODY);
+    assert_eq!(core.ask(&question), Got::Done);
+    core.log_in_with::<Cheap>(SECOND, NEW_PASSWORD, NOW);
+}
+
+#[test]
+fn a_login_against_a_closed_record_is_a_wrong_password_and_counts_nothing() {
+    let place = Place::new();
+    let vault = place.serve();
+    let mut core = vault.connect();
+    core.enrol_newcomer();
+    place.sql(CLOSE);
+
+    core.is_wrong_password(FIRST, PASSWORD);
+    assert_eq!(core.ask(&login_finish(FIRST, &[7; 64], NOW)), LOGIN_FAILED);
+    assert_eq!(vault.counted("damaged_records"), 0);
+}

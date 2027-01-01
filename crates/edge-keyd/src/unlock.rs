@@ -9,6 +9,8 @@ use std::io::{ErrorKind, Read};
 
 use inkfold_config::{Dkim, Link, TEST_MARKER};
 use inkfold_obs::{error, warn};
+use inkfold_signed::ed25519::SigningKey;
+use inkfold_signed::seal::SealKeys;
 #[cfg(feature = "test-install")]
 use rustls::SignatureAlgorithm;
 #[cfg(feature = "test-install")]
@@ -23,13 +25,15 @@ use zeroize::Zeroizing;
 #[cfg(feature = "test-install")]
 use crate::dkim::Domain;
 use crate::dkim::Domains;
-use crate::key::TlsKey;
+use crate::key::{LinkKey, TlsKey};
 
-/// Every private key of a start but the seal key, which has no way in yet: SCR-074 has no item for it.
+/// Every private key of a start.
 pub struct Keys {
     pub port_25: TlsKey,
     /// Ed25519, and the key of the first certificate in `link.edge_certificates`.
-    pub link: TlsKey,
+    pub link: LinkKey,
+    /// That of the last entry of `edge.seal_keys`, if there is one. `Daemon::new` checks that it is.
+    pub seal: Option<Box<SigningKey>>,
     pub domains: Domains,
 }
 
@@ -106,21 +110,36 @@ pub fn log_marker() {
 
 /// Refuses, and does not read `input`.
 #[cfg(not(feature = "test-install"))]
-pub fn unlock(_input: File, _dkim: &[Dkim], _link: &Link) -> Result<Keys, Locked> {
+pub fn unlock(
+    _input: File,
+    _dkim: &[Dkim],
+    _link: &Link,
+    _seal_keys: &SealKeys,
+) -> Result<Keys, Locked> {
     Err(Locked::NoWay)
 }
 
-/// Reads the keys from `input` to its end: that of port 25, the link's, and for each entry of `dkim` its Ed25519 and
-/// its RSA key.
+/// Reads the keys from `input` to its end: that of port 25, the link's, if `seal_keys` is not empty the 32-byte seed
+/// of the seal key of its last entry, and for each entry of `dkim` its Ed25519 and its RSA key.
 ///
 /// `input` is a copy of the descriptor of standard input, and never `std::io::stdin()`, which reads into a buffer of
 /// its own that nobody wipes.
 #[cfg(feature = "test-install")]
-pub fn unlock(input: File, dkim: &[Dkim], link: &Link) -> Result<Keys, Locked> {
+pub fn unlock(
+    input: File,
+    dkim: &[Dkim],
+    link: &Link,
+    seal_keys: &SealKeys,
+) -> Result<Keys, Locked> {
     let bytes = read(input, BUDGET)?;
     let items = items(&bytes, BUDGET)?;
-    let [port_25, link_key, dkim_keys @ ..] = &*items else {
+    let [port_25, link_key, rest @ ..] = &*items else {
         return Err(Locked::WrongCount);
+    };
+    let (seed, dkim_keys) = match (seal_keys.current(), rest) {
+        (None, rest) => (None, rest),
+        (Some(_), [seed, rest @ ..]) => (Some(*seed), rest),
+        (Some(_), []) => return Err(Locked::WrongCount),
     };
     let (pairs, []) = dkim_keys.as_chunks::<2>() else {
         return Err(Locked::WrongCount);
@@ -132,7 +151,15 @@ pub fn unlock(input: File, dkim: &[Dkim], link: &Link) -> Result<Keys, Locked> {
     // Each copy has the right size at once and goes to the library, which wipes it.
     let load = |item: &[u8]| TlsKey::load(item.to_vec()).map_err(|_| Locked::KeyRefused);
     let port_25 = load(port_25)?;
-    let (link_key, link_public) = (load(link_key)?, certified(link_key, link)?);
+    let link_public = certified(link_key, link)?;
+    let link_key = LinkKey::load(link_key.to_vec()).map_err(|_| Locked::KeyRefused)?;
+    // From the wiped buffer into the box, with no array of ours between them.
+    let seal = seed
+        .map(|seed| {
+            let seed = <&[u8; 32]>::try_from(seed).map_err(|_| Locked::KeyRefused)?;
+            Ok(Box::new(SigningKey::from_seed(seed)))
+        })
+        .transpose()?;
     let domain = |(entry, [ed25519, rsa]): (&Dkim, &[&[u8]; 2])| {
         Domain::load(
             entry.domain.as_str().to_owned(),
@@ -151,6 +178,7 @@ pub fn unlock(input: File, dkim: &[Dkim], link: &Link) -> Result<Keys, Locked> {
     Ok(Keys {
         port_25,
         link: link_key,
+        seal,
         domains,
     })
 }

@@ -1,5 +1,5 @@
-//! One link after its `Welcome` (card T17b3; SCR-054, SCR-055, SCR-085): the edge's frames in, the answers and `Pong`
-//! out. **An `Ack` lets the edge delete its only copy of a record.** [`Talk::acknowledge`] is the one place that queues
+//! One link after its `Welcome` (card T17b3; SCR-054, SCR-055, SCR-085): the edge's frames in, the answers, `Pong`
+//! and the vault's own frames (card T17e1) out. **An `Ack` lets the edge delete its only copy of a record.** [`Talk::acknowledge`] is the one place that queues
 //! one.
 
 use std::collections::VecDeque;
@@ -11,13 +11,16 @@ use std::task::Poll;
 use std::time::Duration;
 
 use inkfold_evp::{
-    Ack, Arriving, AuditHead, Budget, Deliver, EdgeToVault, FrameError, IN_FLIGHT, Key,
-    LARGEST_FRAME, Nack, Uuid, VaultToEdge,
+    Ack, Arriving, AuditHead, Budget, Deliver, Directory, EdgeToVault, FrameError, IN_FLIGHT, Key,
+    KeyBundle, LARGEST_DIRECTORY, LARGEST_FRAME, Nack, OutCode, OutDone, Submit, SubmitPiece, Uuid,
+    VaultToEdge,
 };
-use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use inkfold_wire::{AccountId, SubmissionId};
+use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::select;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until};
+use zeroize::Zeroizing;
 
 use crate::{Begun, Outcome, Parts, Take, Why, Work};
 
@@ -27,11 +30,89 @@ const READ: usize = 4096;
 /// How long all four places may be taken before the operator hears of it: the time of the edge's `NO_ANSWER`.
 const NO_PLACE: Duration = Duration::from_secs(3600);
 
+/// How long a frame of the vault's own may take, from its question to the end of its flush (card T17e1, deliverable 4).
+/// A `Directory` has no such limit: it ends only as any write does, by being stuck (card T17d1).
+const OWN_FRAME: Duration = Duration::from_secs(5);
+
+/// The bytes of the largest `Directory` frame: 4 of length, the type, 3 of the count, and `signed`.
+const DIRECTORY_ROOM: usize = 4 + 1 + 3 + LARGEST_DIRECTORY;
+
 /// Who gets the frames that are no mail. Neither call may block: the link stands still until it returns.
 pub trait Port: Sync {
     /// The `signed` of a `SubmissionKey`, which nobody has checked.
     fn submission_key(&self, signed: &[u8]);
     fn audit_head(&self, head: AuditHead);
+}
+
+/// A frame of the vault's own.
+pub enum OwnFrame {
+    /// The `signed` of a `KeyBundle`.
+    KeyBundle(Vec<u8>),
+    /// The `signed` of a `Directory`. **`dir_key` is in it** (SCR-088).
+    Directory(Zeroizing<Vec<u8>>),
+    Submit {
+        id: SubmissionId,
+        account: AccountId,
+        key_id: [u8; 32],
+        size: u32,
+        ask: u64,
+    },
+    /// A `SubmitPiece`: 1 to 65,536 bytes.
+    Piece(Vec<u8>),
+    /// A `SubmitStop`.
+    Stop,
+    /// An `OutDone`.
+    Done {
+        id: SubmissionId,
+        account: AccountId,
+    },
+}
+
+/// A frame of the edge about outgoing mail.
+pub enum OutSaid {
+    /// An `OutStore`.
+    Store { store: [u8; 16], accepted: u64 },
+    /// An `OutStatus`.
+    Status {
+        id: SubmissionId,
+        account: AccountId,
+        code: OutSaidCode,
+    },
+}
+
+/// The code of an [`OutSaid::Status`], as [`OutCode`] has it. The number of a refusal is not passed on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OutSaidCode {
+    Send(u64),
+    Later(u64),
+    NotYet(u64),
+    Accepted(u64),
+    Delivered,
+    Undelivered,
+    KeyExpired,
+    Lost,
+    Refused,
+}
+
+/// What the vault has to say of its own accord on one link (card T17e1). It is dropped with its link, so nothing meant for
+/// an older link can go out on a newer one. **Nothing here may block:** the link stands still until it returns.
+pub trait OwnLink: Send + Sync {
+    /// Ends when there is something to say, and waits as long as there is nothing. It asks nobody whether it may go.
+    /// After a `None` of [`Self::ask`] it must wait until something has changed: one that ends again at once keeps the
+    /// task busy.
+    fn ready(&self) -> impl Future<Output = ()> + Send;
+    /// The last question, and on a yes the frame. `None`: nothing goes out now. **Its yes is good for this call
+    /// alone:** every frame but a `Directory` has 5 s from here to be written. Dropping it loses nothing: the loop asks
+    /// again. A call after a frame for which [`Self::written`] was not called means that it was not written.
+    fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send;
+    /// The frame that [`Self::ask`] returned last has been written and flushed. If this is never called, it was not.
+    fn written(&self);
+    /// A frame of outgoing mail from the edge, in the order of arrival. **Must not block.** It is called during a
+    /// migration too. The holder keeps at most 128 statuses of a link and drops and counts the rest (R-7); the link
+    /// stays. `false` ends the link, for a status too: the holder answers it only for a `Store` that it has no room
+    /// for.
+    #[must_use]
+    fn heard(&self, said: OutSaid) -> bool;
 }
 
 /// What the operator may have to hear of. The caller limits the lines that it logs.
@@ -42,6 +123,8 @@ pub enum Notice {
     /// All places of this edge key have been taken for an hour. **The vault's only sign that its disk hangs and that no
     /// mail from this edge arrives.** Told once, and again only after a place was free.
     NoPlace,
+    /// What [`OwnLink::ask`] gave makes no frame, so nothing was written.
+    OwnUnsendable,
 }
 
 /// The times of a link. The caller passes them; `inkfold-evp` has the constants.
@@ -69,6 +152,11 @@ pub enum End {
     Stuck,
     /// So that the edge sends again what had no answer (SCR-043, sentence 9).
     MigrationOver,
+    /// A frame of the vault's own, other than a `Directory`, was not written within 5 seconds of its question (card
+    /// T17e1).
+    OwnLate,
+    /// The sender could not take one more `OutStore` (card T25c1). Two are never joined.
+    TooManyStores,
 }
 
 /// Serves one link until it ends, and closes it. Dropping the future ends the link too. In both cases a call into the
@@ -76,15 +164,41 @@ pub enum End {
 ///
 /// While `migration` is true nothing is stored and no `Deliver` gets an answer. If its sender is gone, the last value
 /// stays. `notice` must not block.
+///
+/// **The caller must not write to the stream afterwards, its shutdown included:** a frame of the vault's own may be half
+/// written, and `serve` does not say. [`crate::Links`] shuts a stream down only when it may.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts that a link is made of"
+)]
 pub async fn serve<T: Take>(
     stream: impl AsyncRead + AsyncWrite + Unpin + Send,
     work: &Arc<Work>,
     take: &Arc<T>,
     port: &impl Port,
+    own: &impl OwnLink,
     notice: &(impl Fn(Notice) + Sync),
     migration: watch::Receiver<bool>,
     times: Times,
 ) -> End {
+    run_link(stream, work, take, port, own, notice, migration, times)
+        .await
+        .0
+}
+
+/// [`serve`], and whether it left a frame of the vault's own half written. Then nothing may be written any more, the
+/// shutdown of a TLS stream included, which would send what it still holds of the frame.
+#[expect(clippy::too_many_arguments, reason = "those of `serve`")]
+pub(crate) async fn run_link<T: Take>(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send,
+    work: &Arc<Work>,
+    take: &Arc<T>,
+    port: &impl Port,
+    own: &impl OwnLink,
+    notice: &(impl Fn(Notice) + Sync),
+    migration: watch::Receiver<bool>,
+    times: Times,
+) -> (End, bool) {
     let (input, output) = io::split(stream);
     let mut talk = Talk {
         output,
@@ -93,7 +207,7 @@ pub async fn serve<T: Take>(
         migration,
         silent: times.silent,
         start: Instant::now(),
-        frame: Vec::new(),
+        frame: Buffer::default(),
         taken: 0,
         answered: 0,
         waiting: None,
@@ -104,19 +218,22 @@ pub async fn serve<T: Take>(
         withheld: false,
         closing: false,
         no_place_at: None,
+        own,
+        question: None,
+        limit: None,
     };
     let Err(end) = listen(input, &mut talk, take, port, times).await;
     if matches!(end, End::Refused(_) | End::SecondHello) {
         talk.close().await;
     }
-    end
+    (end, talk.limit.is_some_and(|limit| limit.offered))
 }
 
 /// The reading half. It waits for bytes and for the hand-over of a piece, never for an outcome, and `talk` goes on
 /// meanwhile.
-async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
+async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink>(
     mut input: impl AsyncRead + Unpin,
-    talk: &mut Talk<'_, W, N>,
+    talk: &mut Talk<'_, W, N, O>,
     take: &Arc<T>,
     port: &impl Port,
     times: Times,
@@ -186,10 +303,15 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
             talk.look_at_migration()?;
             match arrived.frame {
                 EdgeToVault::Hello(_) => return Err(End::SecondHello),
-                // The sender in `vault-core` (card T25c) takes them. Until then the link refuses them, as an unknown type.
-                EdgeToVault::OutStore(_) | EdgeToVault::OutStatus(_) => {
-                    return Err(End::Refused(FrameError::UnknownType));
+                EdgeToVault::OutStore(out) => {
+                    let (store, accepted) = (out.store, out.accepted);
+                    talk.pass_on(OutSaid::Store { store, accepted })?;
                 }
+                EdgeToVault::OutStatus(status) => talk.pass_on(OutSaid::Status {
+                    id: SubmissionId(status.submission_id),
+                    account: AccountId(status.account.0),
+                    code: said_code(status.code),
+                })?,
                 EdgeToVault::Ping => talk.pong_owed = true,
                 EdgeToVault::SubmissionKey(key) => port.submission_key(key.signed),
                 EdgeToVault::AuditHead(newest) => port.audit_head(newest),
@@ -214,11 +336,25 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
     }
 }
 
+fn said_code(code: OutCode) -> OutSaidCode {
+    match code {
+        OutCode::Send(ask) => OutSaidCode::Send(ask),
+        OutCode::Later(seconds) => OutSaidCode::Later(seconds),
+        OutCode::NotYet(seconds) => OutSaidCode::NotYet(seconds),
+        OutCode::Accepted(number) => OutSaidCode::Accepted(number),
+        OutCode::Delivered => OutSaidCode::Delivered,
+        OutCode::Undelivered => OutSaidCode::Undelivered,
+        OutCode::KeyExpired => OutSaidCode::KeyExpired,
+        OutCode::Lost => OutSaidCode::Lost,
+        OutCode::Refused(_) => OutSaidCode::Refused,
+    }
+}
+
 /// Hands a piece to the thread of its record. It leaves early only for a migration, which keeps nothing.
-async fn hand_over<W: AsyncWrite + Unpin, N: Fn(Notice)>(
+async fn hand_over<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink>(
     parts: &mut Parts,
     piece: &[u8],
-    talk: &mut Talk<'_, W, N>,
+    talk: &mut Talk<'_, W, N, O>,
 ) -> Result<(), End> {
     let mut handing = pin!(parts.piece(piece));
     while !talk.withheld {
@@ -243,8 +379,59 @@ struct Record {
     stored: bool,
 }
 
+use buffer::Buffer;
+
+/// Its field cannot be reached from outside: the buffer has one way in, which takes the room of a `Directory` first, and
+/// one way to be emptied, which wipes. A `Directory` holds `dir_key`.
+mod buffer {
+    use std::ops::Deref;
+
+    use inkfold_evp::{FrameError, VaultToEdge};
+    use zeroize::{Zeroize, Zeroizing};
+
+    use super::DIRECTORY_ROOM;
+
+    /// The bytes of the frame in hand. They are wiped when it is dropped too.
+    #[derive(Default)]
+    pub(super) struct Buffer(Zeroizing<Vec<u8>>);
+
+    impl Buffer {
+        /// Appends a frame to the empty buffer. For a `Directory` the room of the largest one is taken first, so that
+        /// the buffer never moves with one in it and leaves an unwiped copy behind.
+        pub(super) fn write(&mut self, frame: &VaultToEdge<'_>) -> Result<(), FrameError> {
+            if matches!(frame, VaultToEdge::Directory(_)) {
+                self.0.reserve_exact(DIRECTORY_ROOM);
+            }
+            frame.write(&mut self.0)
+        }
+
+        /// Empties the buffer and wipes what was in it. Its room stays.
+        pub(super) fn wipe(&mut self) {
+            // The bytes in use only: what was in the rest of the room was wiped before.
+            self.0.as_mut_slice().zeroize();
+            self.0.clear();
+        }
+
+        #[cfg(test)]
+        pub(super) fn held(&self) -> &Zeroizing<Vec<u8>> {
+            &self.0
+        }
+    }
+
+    impl Deref for Buffer {
+        type Target = [u8];
+
+        fn deref(&self) -> &[u8] {
+            &self.0
+        }
+    }
+}
+
+/// A question to the vault: the last instant for a byte of its frame, and the frame.
+type Question<'a> = Pin<Box<dyn Future<Output = (Duration, OwnFrame)> + Send + 'a>>;
+
 /// The writing half, and all that is owed to the edge. No id leaves it but in an answer.
-struct Talk<'a, W, N> {
+struct Talk<'a, W, N, O> {
     output: W,
     work: &'a Arc<Work>,
     notice: &'a N,
@@ -253,7 +440,7 @@ struct Talk<'a, W, N> {
     /// The zero of the clock.
     start: Instant,
     /// The frame that is being written, until its flush returned; else empty.
-    frame: Vec<u8>,
+    frame: Buffer,
     /// How many of its bytes the connection has taken.
     taken: usize,
     /// How many `Deliver`s it answers: one, or none if it is a `Pong`.
@@ -273,9 +460,24 @@ struct Talk<'a, W, N> {
     closing: bool,
     /// When to tell the operator that all places are taken: none while one is free, and never once it was told.
     no_place_at: Option<Duration>,
+    own: &'a O,
+    /// Kept from turn to turn, or an edge that sends without end would keep it from ending. None while anything else
+    /// is owed, so that the yes of `ask` is followed by nothing but the write.
+    question: Option<Question<'a>>,
+    /// Set while `frame` is one of the vault's own.
+    limit: Option<Limit>,
 }
 
-impl<W: AsyncWrite + Unpin, N: Fn(Notice)> Talk<'_, W, N> {
+/// What marks a frame of the vault's own, and what bounds it.
+#[derive(Clone, Copy)]
+struct Limit {
+    /// The last instant for a byte of it. None for a `Directory`, which only "stuck" ends.
+    due: Option<Duration>,
+    /// Whether the connection was offered a byte of it.
+    offered: bool,
+}
+
+impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
     fn now(&self) -> Duration {
         self.start.elapsed()
     }
@@ -292,20 +494,32 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice)> Talk<'_, W, N> {
                 return Ok(());
             }
             self.next_frame()?;
+            if !self.frame.is_empty() || self.closing || self.withheld {
+                self.question = None;
+            } else if self.question.is_none() {
+                self.question = Some(Box::pin(question(self.own, self.start)));
+            }
             self.count_places();
             let now = self.now();
             let stuck_at = self.stuck_at();
             let stuck = over(stuck_at, now);
+            let due = self.limit.and_then(|limit| limit.due);
             let rest = self.frame.get(self.taken..).unwrap_or_default();
             select! {
                 biased;
-                written = write(&mut self.output, rest), if !self.frame.is_empty() => {
+                written = write(&mut self.output, rest, self.start, &mut self.limit),
+                    if !self.frame.is_empty() =>
+                {
                     match written.map_err(|_| End::Closed)? {
-                        0 => {
-                            self.frame.clear();
+                        None => self.too_late()?,
+                        Some(0) => {
+                            self.frame.wipe();
                             self.waiting = None;
+                            if self.limit.take().is_some() {
+                                self.own.written();
+                            }
                         }
-                        count => {
+                        Some(count) => {
                             self.taken += count;
                             self.waiting = Some(self.now());
                         }
@@ -316,6 +530,9 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice)> Talk<'_, W, N> {
                 }
                 (index, outcome) = ended(&mut self.records) => self.ended(index, outcome),
                 () = changed(&mut self.migration) => {}
+                (due, frame) = answer(&mut self.question) => self.say_own(due, &frame),
+                // The write reads the clock itself, and this wakes it.
+                () = until(self.start, due) => {}
                 // One try more for the write, as for a late read.
                 () = until(self.start, stuck_at.map(|at| at.max(now))) => return Err(End::Stuck),
                 () = until(self.start, self.no_place_at) => {
@@ -363,9 +580,11 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice)> Talk<'_, W, N> {
         self.withheld = true;
         self.records.clear();
         self.answers.clear();
-        if self.answered > 0 && self.taken == 0 && !self.frame.is_empty() {
-            self.frame.clear();
+        let pong = self.answered == 0 && self.limit.is_none();
+        if !pong && self.taken == 0 && !self.frame.is_empty() {
+            self.frame.wipe();
             self.waiting = None;
+            self.limit = None;
             self.unanswered += self.answered;
         }
         Ok(true)
@@ -400,9 +619,69 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice)> Talk<'_, W, N> {
             return Ok(());
         };
         // None of the three can be too long.
-        frame.write(&mut self.frame).map_err(End::Refused)?;
+        self.frame.write(&frame).map_err(End::Refused)?;
         self.taken = 0;
         self.waiting = Some(self.now());
+        Ok(())
+    }
+
+    fn pass_on(&self, said: OutSaid) -> Result<(), End> {
+        if self.own.heard(said) {
+            Ok(())
+        } else {
+            Err(End::TooManyStores)
+        }
+    }
+
+    /// Puts a frame of the vault's own in hand. The next turn of [`Self::run`] offers it to the connection.
+    fn say_own(&mut self, due: Duration, own: &OwnFrame) {
+        self.question = None;
+        let frame = match own {
+            OwnFrame::KeyBundle(signed) => VaultToEdge::KeyBundle(KeyBundle { signed }),
+            OwnFrame::Directory(signed) => VaultToEdge::Directory(Directory { signed }),
+            &OwnFrame::Submit {
+                id,
+                account,
+                key_id,
+                size,
+                ask,
+            } => VaultToEdge::Submit(Submit {
+                submission_id: id.0,
+                account: Uuid(account.0),
+                key_id,
+                size,
+                ask,
+            }),
+            OwnFrame::Piece(bytes) => VaultToEdge::SubmitPiece(SubmitPiece { bytes }),
+            OwnFrame::Stop => VaultToEdge::SubmitStop,
+            &OwnFrame::Done { id, account } => VaultToEdge::OutDone(OutDone {
+                submission_id: id.0,
+                account: Uuid(account.0),
+            }),
+        };
+        // A `Directory` has no yes that grows old, so no time of its own.
+        let due = (!matches!(frame, VaultToEdge::Directory(_))).then_some(due);
+        // A frame that cannot be written appends nothing.
+        if self.frame.write(&frame).is_err() {
+            return (self.notice)(Notice::OwnUnsendable);
+        }
+        self.answered = 0;
+        self.taken = 0;
+        self.waiting = Some(self.now());
+        self.limit = Some(Limit {
+            due,
+            offered: false,
+        });
+    }
+
+    /// The time of the frame in hand is over. If none of it was offered, it is thrown away and the link stays.
+    fn too_late(&mut self) -> Result<(), End> {
+        if self.limit.is_some_and(|limit| limit.offered) {
+            return Err(End::OwnLate);
+        }
+        self.frame.wipe();
+        self.waiting = None;
+        self.limit = None;
         Ok(())
     }
 
@@ -499,15 +778,74 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice)> Talk<'_, W, N> {
     }
 }
 
-/// How many bytes the connection took. Once there are none left it flushes, and gives 0.
-async fn write(output: &mut (impl AsyncWrite + Unpin), rest: &[u8]) -> io::Result<usize> {
-    if rest.is_empty() {
-        output.flush().await?;
-        return Ok(0);
+/// How many bytes the connection took. Once there are none left it flushes, and gives 0. `None` if `limit` is over: then
+/// nothing was offered. The clock is read in the same turn as the offer, so a loop that was held offers no late byte.
+async fn write(
+    output: &mut (impl AsyncWrite + Unpin),
+    rest: &[u8],
+    start: Instant,
+    limit: &mut Option<Limit>,
+) -> io::Result<Option<usize>> {
+    poll_fn(|context| {
+        if let Some(limit) = limit {
+            if limit.due.is_some_and(|due| due <= start.elapsed()) {
+                return Poll::Ready(Ok(None));
+            }
+            limit.offered = true;
+        }
+        let output = Pin::new(&mut *output);
+        if rest.is_empty() {
+            return output.poll_flush(context).map_ok(|()| Some(0));
+        }
+        output
+            .poll_write(context, rest)
+            .map(|written| match written? {
+                0 => Err(io::ErrorKind::WriteZero.into()),
+                count => Ok(Some(count)),
+            })
+    })
+    .await
+}
+
+/// Waits until the vault has something and may say it. It takes a turn of the task before each question, so that the
+/// reading has one between two of them, also with a caller that never waits.
+async fn question(own: &impl OwnLink, start: Instant) -> (Duration, OwnFrame) {
+    loop {
+        give_way().await;
+        own.ready().await;
+        let due = start.elapsed().saturating_add(OWN_FRAME);
+        select! {
+            biased;
+            answer = own.ask() => {
+                if let Some(frame) = answer {
+                    return (due, frame);
+                }
+            }
+            // Not answered in time: that question is dropped.
+            () = until(start, Some(due)) => {}
+        }
     }
-    match output.write(rest).await? {
-        0 => Err(io::ErrorKind::WriteZero.into()),
-        count => Ok(count),
+}
+
+/// Returns at its second poll. `tokio::task::yield_now` needs a runtime feature that this crate does not have.
+async fn give_way() {
+    let mut gave = false;
+    poll_fn(|context| {
+        if gave {
+            return Poll::Ready(());
+        }
+        gave = true;
+        context.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await;
+}
+
+/// Waits for ever without a question.
+async fn answer(question: &mut Option<Question<'_>>) -> (Duration, OwnFrame) {
+    match question {
+        Some(question) => question.await,
+        None => pending().await,
     }
 }
 
@@ -543,4 +881,67 @@ async fn until(start: Instant, at: Option<Duration>) {
 
 fn over(at: Option<Duration>, now: Duration) -> bool {
     at.is_some_and(|at| at <= now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A holder that is never asked.
+    struct Nothing;
+
+    impl OwnLink for Nothing {
+        fn ready(&self) -> impl Future<Output = ()> + Send {
+            pending()
+        }
+        fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
+            pending()
+        }
+        fn written(&self) {}
+        fn heard(&self, _: OutSaid) -> bool {
+            true
+        }
+    }
+
+    /// Card T17d1, test 6, where the loop writes. That the memory is wiped no test can see without `unsafe`.
+    #[test]
+    fn the_buffer_is_wiped_on_drop_and_never_moves_with_a_directory_in_it() {
+        let work = Arc::default();
+        let notice = |_: Notice| {};
+        let mut talk = Talk {
+            output: io::sink(),
+            work: &work,
+            notice: &notice,
+            migration: watch::channel(false).1,
+            silent: Duration::ZERO,
+            start: Instant::now(),
+            frame: Buffer::default(),
+            taken: 0,
+            answered: 0,
+            waiting: None,
+            records: Vec::new(),
+            answers: VecDeque::new(),
+            unanswered: 0,
+            pong_owed: false,
+            withheld: false,
+            closing: false,
+            no_place_at: None,
+            own: &Nothing,
+            question: None,
+            limit: None,
+        };
+        let directory = |length| OwnFrame::Directory(Zeroizing::new(vec![7; length]));
+        talk.say_own(Duration::ZERO, &directory(20));
+        // This line does not compile unless the buffer is wiped on drop.
+        let held: &Zeroizing<Vec<u8>> = talk.frame.held();
+        let (at, room) = (held.as_ptr(), held.capacity());
+        // Room for the largest `Directory` frame, and not that of the largest frame of any type.
+        assert!((398_648..LARGEST_FRAME).contains(&room), "{room}");
+        talk.frame.wipe();
+        assert!(talk.frame.is_empty());
+        talk.say_own(Duration::ZERO, &directory(LARGEST_DIRECTORY));
+        assert_eq!(talk.frame.len(), 398_648);
+        let held = talk.frame.held();
+        assert_eq!((held.as_ptr(), held.capacity()), (at, room));
+    }
 }

@@ -5,7 +5,7 @@ use inkfold_jmap::{
     BaseAddress, Caller, DeviceStanding, Handlers, MAX_SIZE_REQUEST, ReadRequest, RequestRefusal,
     Role, Served, WrittenSession, read_request, run_request, session,
 };
-use inkfold_wire::{AccountId, Budget, Error};
+use inkfold_wire::{AccountId, Budget, DeviceId, Error};
 
 use super::answer::{Answer, Refusal};
 use super::ceiling::MOST_ITEMS;
@@ -20,6 +20,8 @@ const MOST_LEVELS: usize = 16;
 pub trait Member {
     fn account(&self) -> AccountId;
     fn role(&self) -> Role;
+    /// The device that proved itself. It is looked up again before a call that changes state.
+    fn device(&self) -> DeviceId;
 }
 
 /// The login name could not be read.
@@ -40,7 +42,8 @@ pub trait Methods: Send + Sync + 'static {
     fn of(&self, caller: Self::Caller) -> Self::OfOne;
 }
 
-/// The [`Work`] of the vault. The routes of cards T22d4 and T20c4 are a fault until then, and nothing may listen before.
+/// The [`Work`] of the vault. Logout and the password never come here: they are calls of
+/// [`Checks`](super::serve::Checks). There is no WebSocket until card T20c4: its path is not known (OP-45).
 // No `Debug`: the address must not reach a log (INV-7).
 pub struct Api<L, M> {
     base: BaseAddress,
@@ -106,12 +109,12 @@ impl<L: Logins, M: Methods> Work for Api<L, M> {
         let done = match (route, request) {
             (Route::Api, Some(request)) => self.call(caller, request),
             (Route::Session, _) => self.session(&caller).map(|session| session.bytes),
+            (Route::WebSocket, _) => Err(Refusal::UnknownPath),
             // An upload and a download never come here.
             (
                 Route::Api
                 | Route::Upload { .. }
                 | Route::Download { .. }
-                | Route::WebSocket
                 | Route::Logout
                 | Route::PasswordStart
                 | Route::PasswordFinish,

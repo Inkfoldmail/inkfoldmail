@@ -264,8 +264,9 @@ after steps 6 and 7 of 6.2, take the logout as done and do not ask for the passw
 
 - **After `204`, or when you take the logout as done, delete every stored token,** the kept older one included.
 - **`429`, `403` `accountSuspended` or `forbidden`, or `503`, to the logout or to the refresh before it: the logout has not happened. No answer
-  or `500`: you cannot know.** In all these cases keep the tokens, say so and try again. If the logout did happen, the new try ends in
+  or `500`: you cannot know.** In all these cases keep the tokens (after no answer or `500` only the newest pair), say so and try again. If the logout did happen, the new try ends in
   `invalid_token` and counts as done. If you delete the tokens here, the refresh token can stay good on the server for up to 30 days.
+- **After no answer or `500`, delete the kept older token at once, and keep none until the next login** (this goes before step 4 of 6.2). Otherwise the next try can get this device revoked. Store that a logout is under way before you send it; if the app was stopped meanwhile, treat it as no answer.
 - A logout that you only take as done is no proof that every token is dead: when the server's clock was wrong, or a token was stolen, one can
   live on until the next login on this device.
 
@@ -410,7 +411,7 @@ The body has exactly `using` and `methodCalls`. A call is `[name, arguments, cal
   `urn:ietf:params:jmap:core`, every other method here `urn:x-inkfoldmail:crypto`. A method without its capability is `unknownMethod`.
 - Calls run in order. **A refused call does not stop the next one.** So a request can be half done.
 - `createdIds` and references to earlier results (`#ids`, `#k1`) are refused. Send a second request instead.
-- When the answers so far are above 8,388,608 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request.
+- When the answers so far are above 7,339,008 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request. A call that gets `requestTooLarge` as the first call of its request is itself too large: make it smaller.
 
 ### 7.3 Upload
 

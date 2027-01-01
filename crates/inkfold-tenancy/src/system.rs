@@ -1,23 +1,27 @@
 //! `system.db`: whose a device is, what its account may do, and the one write that a reused refresh token
 //! needs (SCR-063, card T32c1); the orders that touch two databases, the audit chain and the submission keys
 //! (SCR-072, card T32c2); what administration may do (SCR-073, card T32c3); the install, invites and new devices
-//! (SCR-070, card T32c5); a member's own aliases and devices (SCR-072, card T32c4).
+//! (SCR-070, card T32c5); a member's own aliases and devices (SCR-072, card T32c4); the domains, the primary address
+//! of each account, and what the writer of the Directory reads (SCR-003, part a, card T32c8).
 //!
 //! No caller gets a connection, and no function takes SQL. Only [`AdminScope`], [`MemberScope`], [`InviteScope`],
-//! [`Joining`] and [`Founding`] take an account id, and only a [`NewInvite`] has a login.
+//! [`Joining`], [`Founding`] and [`SystemDb::login`] take an account id. [`SystemDb::account_ids`] gives the id of
+//! every account, and only a [`NewInvite`], an [`Account`] and a [`Login`] have a login, which is the account's primary
+//! address. A [`Domain`] and a [`Routing`] have the names of domains, and a [`Routing`] the key and HMACs.
 
 use std::fmt::{self, Write as _};
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::config::DbConfig;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, ffi};
 
-use crate::open::{absolute, open_reader, remove};
+use crate::migrate::migrate_in_steps;
+use crate::open::{absolute, connect_unsettled, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
 mod admin;
@@ -25,26 +29,33 @@ mod audit;
 mod budget;
 mod intent;
 mod joining;
+mod lookup;
 mod member;
+mod outbound;
+mod routes;
 mod submission_key;
 #[cfg(test)]
 mod tests;
 
 pub use admin::{
-    Account, AdminError, AdminScope, Change, Domain, DomainState, Entry, Log, Page, Refusal,
+    Account, AdminError, AdminScope, Change, Domain, DomainRefusal, DomainState, Entry, Log, Page,
+    Refusal,
 };
 use audit::Action;
 pub use audit::Chain;
 pub use intent::{Applied, Order, QuotaLimit};
 pub use joining::{
-    AccessMode, Founding, Install, InstallRefusal, Invite, InviteRefusal, InviteScope, JoinRefusal,
-    Joining, Lifetime, NewInvite, OwnerRemoved,
+    AccessMode, FoundRefusal, Founding, Install, InstallRefusal, Invite, InviteRefusal,
+    InviteScope, JoinRefusal, Joining, Lifetime, NewInvite, OwnerRemoved,
 };
+pub use lookup::Login;
 pub use member::{Alias, AliasId, Kill, KillOrder, MemberScope, OwnDevice, Revocation};
+pub use outbound::{EdgeStore, StoreNamed};
+pub use routes::{Routed, Routes, Routing};
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
-const MIGRATIONS: [Migration<'static>; 4] = [
+const MIGRATIONS: [Migration<'static>; 5] = [
     Migration {
         version: 1,
         sql: include_str!("system/001.sql"),
@@ -61,9 +72,13 @@ const MIGRATIONS: [Migration<'static>; 4] = [
         version: 4,
         sql: include_str!("system/004.sql"),
     },
+    Migration {
+        version: 5,
+        sql: include_str!("system/005.sql"),
+    },
 ];
 
-const NEWEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
+pub(crate) const NEWEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
 
 /// The id of a device. It has no `Debug`, so that no log line shows one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,6 +128,41 @@ impl ReusedDevice {
     }
 }
 
+/// The mark `closing` of a restore was there (SCR-078, decision 3). Only [`Self::found`] makes it, so nothing
+/// closes `system.db` without a mark. Only `vault-core` may name this type; `xtask/layers.txt` holds that.
+pub struct SystemAfterRestore(PathBuf);
+
+impl SystemAfterRestore {
+    /// `Ok(None)`: nothing is named `closing` in `directory`. `Ok(Some(_))`: a plain file, by `symlink_metadata`.
+    /// It removes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Anything else there (a link, also a dangling one, a folder), or it cannot be looked at.
+    pub fn found(directory: &Path) -> io::Result<Option<Self>> {
+        let mark = directory.join("closing");
+        match fs::symlink_metadata(&mark) {
+            Ok(found) if found.is_file() => Ok(Some(Self(mark))),
+            Ok(_) => Err(io::Error::other(
+                "the mark of a restore is not a plain file",
+            )),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Removes the mark and syncs its directory. **Only after [`SystemDb::close_all`] has succeeded.**
+    ///
+    /// # Errors
+    ///
+    /// The caller has no way on but to end the start.
+    pub fn finish(self) -> io::Result<()> {
+        fs::remove_file(&self.0)?;
+        // `found` joined a name to a directory, so there is a parent.
+        File::open(self.0.parent().unwrap_or(&self.0))?.sync_all()
+    }
+}
+
 /// What [`SystemDb::revoke`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Revoked {
@@ -139,6 +189,11 @@ pub enum SystemError {
     DamagedRow,
     /// [`look`] found tables, and no version of `system.db` logged: the file is another database.
     OtherDatabase,
+    /// A number that the database cannot hold (above `i64::MAX`). Nothing was written.
+    OutOfRange,
+    /// The row of `directory` is missing, so no address can be made or issued. Nothing was written, and no code
+    /// makes a new key: with another one every stored HMAC would be wrong.
+    NoDirectory,
 }
 
 impl fmt::Display for SystemError {
@@ -149,6 +204,8 @@ impl fmt::Display for SystemError {
             Self::NotMigrated => f.write_str("the system database has not been migrated"),
             Self::DamagedRow => f.write_str("a row of the system database is damaged"),
             Self::OtherDatabase => f.write_str("the file is not a system database"),
+            Self::OutOfRange => f.write_str("a number is too large for the system database"),
+            Self::NoDirectory => f.write_str("the system database has no key for the directory"),
         }
     }
 }
@@ -329,6 +386,39 @@ impl SystemDb {
         self.revoke_in_steps(device, now, &mut || {})
     }
 
+    /// SCR-078, R1 and R6, after a restore: revokes every device and ends every unused invite, in one
+    /// transaction that is on disk before this returns. Gives the number of devices that it has revoked;
+    /// repeated, it is 0.
+    ///
+    /// **This is the second writer of `device_index.revoked`,** beside [`Self::revoke`] (SCR-063). It never
+    /// sets one back. It runs without a caller and before anybody is served, so it writes no audit entry and
+    /// takes no time. An unused invite gets `expires` = 0; the next invite that is made removes it with its
+    /// account, as any that ran out.
+    ///
+    /// # Errors
+    ///
+    /// A failure of `SQLite`. The call can be repeated.
+    pub fn close_all(&self, _: &SystemAfterRestore) -> Result<u32, SystemError> {
+        self.close_all_in_steps(&mut || {})
+    }
+
+    /// `step` is called between the steps, for the crash test.
+    fn close_all_in_steps(&self, step: &mut dyn FnMut()) -> Result<u32, SystemError> {
+        let mut writer = lock(&self.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        step();
+        let revoked = transaction.execute(
+            "UPDATE main.device_index SET revoked=1 WHERE revoked IS 0",
+            [],
+        )?;
+        step();
+        transaction.execute("UPDATE main.invite SET expires=0 WHERE used_at IS NULL", [])?;
+        step();
+        transaction.commit()?;
+        step();
+        u32::try_from(revoked).map_err(|_| SystemError::OutOfRange)
+    }
+
     /// `step` is called between the steps, for the crash test.
     fn revoke_in_steps(
         &self,
@@ -378,12 +468,17 @@ impl SystemDb {
 
 /// Brings `system.db` up to the newest version. Only the start of `vault-core` may call it (card T32b2), once
 /// every database has been copied (SCR-072, change 6).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the start across all databases is card T32b2")
-)]
+pub(crate) fn migrate_system_in_steps(
+    conn: &Connection,
+    now: i64,
+    step: &mut dyn FnMut(),
+) -> Result<(), Error> {
+    migrate_in_steps(conn, DB, now, &MIGRATIONS, step)
+}
+
+#[cfg(test)]
 pub(crate) fn migrate_system(conn: &Connection, now: i64) -> Result<(), Error> {
-    migrate(conn, DB, now, &MIGRATIONS)
+    migrate_system_in_steps(conn, now, &mut || {})
 }
 
 /// What [`look`] found.
@@ -476,7 +571,7 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
     }
     uri.push('?');
     uri.push_str(how);
-    let conn = Connection::open_with_flags(
+    let conn = connect_unsettled(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI
@@ -504,7 +599,7 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
 }
 
 /// The newest version that is logged. It only reads.
-fn version(conn: &Connection) -> Result<u32, SystemError> {
+pub(crate) fn version(conn: &Connection) -> Result<u32, SystemError> {
     let (version, whole): (u32, bool) = conn.query_row(
         "SELECT max(version), min(version)=1 AND max(version)=count(*) AND count(DISTINCT version)=count(*) \
          AND min(typeof(version)='integer') FROM main.migration WHERE db=?1",

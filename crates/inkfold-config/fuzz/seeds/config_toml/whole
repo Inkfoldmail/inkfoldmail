@@ -19,6 +19,7 @@ listen = "10.0.0.1:8443"
 api_name = "mail-api.example.org"
 web_name = "mail.example.org"
 web_listen = "[fd00::1]:8444"
+certificate = "30aa"
 [public]
 gate_listen = "[::]:443"
 pages_listen = "127.0.0.1:8080"

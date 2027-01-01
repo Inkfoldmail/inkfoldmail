@@ -164,7 +164,10 @@ const TABLE: &[Row] = &[
     ("getrandom", 318, ANY, BOTH),
     ("getsockopt", 55, ANY, BOTH),
     ("gettid", 186, ANY, BOTH),
+    ("ioctl", 16, HELD, BOTH),
     ("listen", 50, ANY, BOTH),
+    #[cfg(target_env = "musl")]
+    ("lstat", 6, ANY, BOTH),
     ("madvise", 28, ANY, BOTH),
     ("mmap", 9, HELD, BOTH),
     ("mprotect", 10, HELD, BOTH),
@@ -187,6 +190,8 @@ const TABLE: &[Row] = &[
     ("shutdown", 48, ANY, BOTH),
     ("sigaltstack", 131, ANY, BOTH),
     ("socket", 41, HELD, BOTH),
+    #[cfg(target_env = "musl")]
+    ("stat", 4, ANY, BOTH),
     ("statx", 332, ANY, GNU),
     ("write", 1, ANY, BOTH),
     ("writev", 20, ANY, BOTH),
@@ -214,13 +219,14 @@ const TABLE: &[Row] = &[
     ("getrandom", 278, ANY, BOTH),
     ("getsockopt", 209, ANY, BOTH),
     ("gettid", 178, ANY, BOTH),
+    ("ioctl", 29, HELD, BOTH),
     ("listen", 201, ANY, BOTH),
     ("madvise", 233, ANY, BOTH),
     ("mmap", 222, HELD, BOTH),
     ("mprotect", 226, HELD, BOTH),
     ("mremap", 216, ANY, BOTH),
     ("munmap", 215, ANY, BOTH),
-    ("newfstatat", 79, ANY, GNU),
+    ("newfstatat", 79, ANY, BOTH),
     ("openat", 56, HELD, BOTH),
     ("prctl", 167, HELD, BOTH),
     ("read", 63, ANY, BOTH),
@@ -412,8 +418,15 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         (libc::SYS_sendto, vec![vec![(3, -1, 0x4000)]]),
         // PR_SET_NAME
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
-        // IPPROTO_TCP and TCP_NODELAY
-        (libc::SYS_setsockopt, vec![vec![(1, -1, 6), (2, -1, 1)]]),
+        // FIONBIO
+        (libc::SYS_ioctl, vec![vec![(1, -1, 0x5421)]]),
+        // IPPROTO_TCP and TCP_NODELAY; SOL_SOCKET with SO_RCVTIMEO and with SO_SNDTIMEO
+        (
+            libc::SYS_setsockopt,
+            [(6, 1), (1, 20), (1, 21)]
+                .map(|(level, name)| vec![(1, -1, level), (2, -1, name)])
+                .to_vec(),
+        ),
         (
             libc::SYS_socket,
             // AF_UNIX, AF_INET and AF_INET6; SOCK_STREAM and SOCK_DGRAM; no protocol and IPPROTO_TCP

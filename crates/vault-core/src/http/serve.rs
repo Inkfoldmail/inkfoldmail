@@ -3,12 +3,14 @@
 use std::fmt;
 use std::future::poll_fn;
 use std::io::{self, ErrorKind};
-use std::pin::pin;
+use std::mem;
+use std::net::{IpAddr, SocketAddr};
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-use hyper::body::{Body, Incoming};
+use hyper::body::{Body, Bytes, Incoming};
 use hyper::header::{
     AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HOST, HeaderMap, HeaderName, HeaderValue,
     TRANSFER_ENCODING,
@@ -17,24 +19,29 @@ use hyper::http::request::Parts;
 use hyper::server::conn::http1::Builder;
 use hyper::service::service_fn;
 use hyper::{Request, Response, Version};
+use inkfold_authsvc::gate::joining::Head;
+use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_jmap::{BaseAddress, MAX_CONCURRENT_REQUESTS, MAX_SIZE_REQUEST, MAX_SIZE_UPLOAD};
 use inkfold_obs::warn;
+use inkfold_wire::{DeviceId, LoginStart, RefreshRequest};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
+use zeroize::Zeroizing;
 
 use super::answer::{Answer, Content, Nonce, Refusal, respond};
 use super::body::{Failure, gather};
 use super::ceiling::{AnswerShare, Ceiling, MOST_ANSWER, hold};
 use super::io::{Io, Timer};
-use super::path::{Route, route};
+use super::path::{self, EnrolCall, Route, route};
+use super::{joining, open};
 use crate::places::Places;
 use crate::ports::{AccountId, Store};
 use crate::upload::PER_ACCOUNT;
 
-const DPOP: HeaderName = HeaderName::from_static("dpop");
+pub(super) const DPOP: HeaderName = HeaderName::from_static("dpop");
 
 /// The wait after an `accept` that failed, unless the error is about one connection only, as in `edge-smtpd`.
 const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
@@ -80,11 +87,14 @@ pub struct Limits {
     pub uploads: usize,
     /// Downloads at once in the install. Each holds a thread.
     pub downloads: usize,
+    /// Calls without a token at once in the install: what bounds a stranger (D4-8).
+    pub strangers: usize,
     /// Open at once.
     pub connections: usize,
     /// Bytes in all connections together, of bodies held in memory, of the values read from them and of unsent
-    /// answers of the API. A body takes twice its length before its first byte. A request of the API takes the rest of
-    /// its values and its answer in one share, before its JSON is read.
+    /// answers of the API. A body takes twice its length before its first byte, except that of a call without a token,
+    /// which takes it once the body is read (so each connection may hold up to 4,096 bytes outside the ceiling). A
+    /// request of the API takes the rest of its values and its answer in one share, before its JSON is read.
     pub ceiling: usize,
 }
 
@@ -106,6 +116,7 @@ impl Limits {
         others: 4,
         uploads: 32,
         downloads: 32,
+        strangers: 16,
         connections: 1_000,
         ceiling: 75_497_472,
     };
@@ -126,9 +137,14 @@ impl Settings {
         let fits = (8_192..=65_536).contains(&limits.buffer)
             && (1..=limits.buffer).contains(&limits.head)
             && (1..=limits.head).contains(&limits.fields)
-            && [limits.connections, limits.uploads, limits.downloads]
-                .iter()
-                .all(|places| (1..=Semaphore::MAX_PERMITS).contains(places))
+            && [
+                limits.connections,
+                limits.uploads,
+                limits.downloads,
+                limits.strangers,
+            ]
+            .iter()
+            .all(|places| (1..=Semaphore::MAX_PERMITS).contains(places))
             && limits.others > 0
             && limits.ceiling >= MOST_OF_ONE
             && [
@@ -153,14 +169,15 @@ impl Settings {
 pub trait Listener {
     type Stream: AsyncRead + AsyncWrite + Unpin + Send + 'static;
 
-    fn accept(&mut self) -> impl Future<Output = io::Result<Self::Stream>> + Send;
+    /// The stream and the address of its peer, which only the count of wrong tries reads and no line has (INV-7).
+    fn accept(&mut self) -> impl Future<Output = io::Result<(Self::Stream, SocketAddr)>> + Send;
 }
 
 impl Listener for TcpListener {
     type Stream = TcpStream;
 
-    async fn accept(&mut self) -> io::Result<TcpStream> {
-        Ok(TcpListener::accept(self).await?.0)
+    async fn accept(&mut self) -> io::Result<(TcpStream, SocketAddr)> {
+        TcpListener::accept(self).await
     }
 }
 
@@ -180,19 +197,17 @@ impl<S> fmt::Debug for Caller<S> {
     }
 }
 
-/// What the first step of a proof says, and the state of the account.
+/// What the first step of a proof says, and the state of the account. The nonce is the one that came with that answer.
 pub enum FirstStep<S> {
     Passed(Caller<S>, Nonce),
-    Revoked,
-    WantsNonce(Nonce),
-    NotValid,
-    Fault,
-    Suspended(Nonce),
-    /// Neither active nor suspended.
-    NotActive(Nonce),
-    /// For the paths of a new password: the token came from a refresh.
-    PasswordLoginNeeded(Nonce),
+    Refused(Ended, Option<Nonce>),
 }
+
+/// An answer of the second step or of the last look, and the nonce that came with it.
+pub type Looked<A> = (Result<A, Ended>, Option<Nonce>);
+
+/// The answer to a logout or to half of a password change, and the nonce that came with it.
+pub type Told = (Answer, Option<Nonce>);
 
 /// Why a caller whose first step has passed is let in no further: rows 6, 8 and 9, looked up again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,10 +242,73 @@ impl From<Ended> for Refusal {
     }
 }
 
-/// The check of the caller. Provisional: card T22b4 has the real one, and T22d4 joins it.
+/// The body of a login finish. KE3 is on the heap from the reader on: a move of this copies a pointer and not KE3.
+pub struct Finish {
+    pub device: DeviceId,
+    /// Wiped when dropped.
+    pub ke3: Box<Zeroizing<[u8; 64]>>,
+}
+
+/// The three calls without a token (SCR-060, decision 5). The proof is checked inside, against the device that the body
+/// names. The deadline is the server's; a client that leaves does not end a call.
+pub trait Strangers: Send + Sync + 'static {
+    fn login_start(
+        &self,
+        body: LoginStart,
+        signed: Signed<'_>,
+    ) -> impl Future<Output = Told> + Send;
+
+    fn login_finish(&self, body: Finish, signed: Signed<'_>) -> impl Future<Output = Told> + Send;
+
+    /// A reused refresh token revokes the device, and *revoked* is told only once that is stored.
+    fn refresh(
+        &self,
+        body: RefreshRequest,
+        signed: Signed<'_>,
+    ) -> impl Future<Output = Told> + Send;
+}
+
+/// A call of an enrolment whose first step has passed, with the account to charge the body to.
+pub struct Begun<J> {
+    pub step: J,
+    pub account: AccountId,
+    pub nonce: Option<Nonce>,
+}
+
+/// What a call of an enrolment does once its proof has held. It runs to its end also if nobody waits.
+pub type Run = Pin<Box<dyn Future<Output = Answer> + Send>>;
+
+/// The three calls without a device (card T37e2), whose kind of key is fixed by the path. The deadline of each step is
+/// the server's.
+pub trait Joins: Send + Sync + 'static {
+    /// What the second step needs of the first.
+    type Joining: Send + 'static;
+
+    /// Before a byte of the body.
+    fn before_body(
+        &self,
+        call: EnrolCall,
+        head: Head<'_>,
+    ) -> impl Future<Output = Result<Begun<Self::Joining>, Told>> + Send;
+
+    /// After the last byte: the second step, and what is then to be run, or the answer of a refusal. `sha256` is that
+    /// of the body as sent.
+    fn after_body(
+        &self,
+        step: Self::Joining,
+        body: Zeroizing<Vec<u8>>,
+        sha256: [u8; 32],
+    ) -> impl Future<Output = (Result<Run, Answer>, Option<Nonce>)> + Send;
+
+    /// The signed descriptor of the install, as stored.
+    fn descriptor(&self) -> Option<Bytes>;
+}
+
+/// The check of the caller, and what a caller can do to its own tokens and password.
 ///
-/// Each call has a deadline, and is dropped where it waits when that passes or the client leaves.
-pub trait Checks: Send + Sync + 'static {
+/// Each call has a deadline, and is dropped where it waits when that passes or the client leaves. A logout and the two
+/// halves of a password change are not dropped with the client: they hold its place until they are answered.
+pub trait Checks: Strangers + Joins {
     type Token: Send;
     /// What the second step needs of the first.
     type Step: Send;
@@ -240,8 +318,8 @@ pub trait Checks: Send + Sync + 'static {
     /// Whether the vault serves accounts now.
     fn serving(&self) -> impl Future<Output = bool> + Send;
 
-    /// `None` for every token that is not a live access token.
-    fn token(&self, text: &str) -> impl Future<Output = Option<Self::Token>> + Send;
+    /// `None` for every token that is not a live access token. An error where nobody could say.
+    fn token(&self, text: &str) -> impl Future<Output = Result<Option<Self::Token>, Ended>> + Send;
 
     /// `url` is the configured address and the path as received.
     fn first_step(
@@ -250,6 +328,7 @@ pub trait Checks: Send + Sync + 'static {
         proof: &str,
         method: &str,
         url: &str,
+        purpose: Purpose,
     ) -> impl Future<Output = FirstStep<Self::Step>> + Send;
 
     /// Row 14, after the last byte of the body: the token, the device and the account looked up again, the proof's
@@ -258,14 +337,31 @@ pub trait Checks: Send + Sync + 'static {
         &self,
         caller: Caller<Self::Step>,
         sha256: [u8; 32],
-    ) -> impl Future<Output = Result<Self::Accepted, Ended>> + Send;
+    ) -> impl Future<Output = Looked<Self::Accepted>> + Send;
 
     /// Row 15a, after a wait and before row 15: the token, the device and the account looked up once more. No proof is
     /// checked and nothing is stored. The caller as it is now runs the request, and not the one from before the wait.
     fn still_allowed(
         &self,
         caller: Self::Accepted,
-    ) -> impl Future<Output = Result<Self::Accepted, Ended>> + Send;
+    ) -> impl Future<Output = Looked<Self::Accepted>> + Send;
+
+    /// Ends the tokens of the caller's device.
+    fn log_out(&self, caller: Self::Accepted) -> impl Future<Output = Told> + Send;
+
+    /// The first half of a password change. `body` is as it was sent.
+    fn password_start(
+        &self,
+        caller: Self::Accepted,
+        body: Vec<u8>,
+    ) -> impl Future<Output = Told> + Send;
+
+    /// The second half. `body` has the record, so it is wiped.
+    fn password_finish(
+        &self,
+        caller: Self::Accepted,
+        body: Zeroizing<Vec<u8>>,
+    ) -> impl Future<Output = Told> + Send;
 }
 
 /// What runs a request, but for uploads and downloads, which go to the [`Store`]. `read` and `run` may block: each runs in a blocking thread, and once it has begun to its end,
@@ -304,16 +400,16 @@ impl From<Refusal> for Stop {
 /// What the fields of an answer say about the way to it.
 pub struct Way {
     /// There once the first step has passed.
-    nonce: Option<Nonce>,
+    pub(super) nonce: Option<Nonce>,
     /// Nobody will read the rest of the request.
     pub closes: bool,
 }
 
 pub struct Server<C, W, S> {
     /// The text of the address, for the URL that a proof is compared with.
-    base: String,
+    pub(super) base: String,
     pub limits: Limits,
-    checks: C,
+    pub(super) checks: C,
     work: W,
     pub store: S,
     /// The requests of the API that run now.
@@ -326,7 +422,11 @@ pub struct Server<C, W, S> {
     /// The uploads and the downloads of the install.
     pub uploading: Arc<Semaphore>,
     downloading: Arc<Semaphore>,
-    ceiling: Arc<Ceiling>,
+    pub(super) ceiling: Arc<Ceiling>,
+    /// The calls without a token of the install.
+    pub(super) strangers: Arc<Semaphore>,
+    /// One `/enrol/account` body of one account at once.
+    pub(super) enrolments: Places<AccountId>,
 }
 
 /// Accepts connections and serves each in a task of its own. If this is dropped, the open ones go on.
@@ -359,11 +459,13 @@ pub async fn listen<L: Listener, C: Checks>(
         uploading: Arc::new(Semaphore::new(limits.uploads)),
         downloading: Arc::new(Semaphore::new(limits.downloads)),
         ceiling: Ceiling::new(limits.ceiling),
+        strangers: Arc::new(Semaphore::new(limits.strangers)),
+        enrolments: Places::new(1),
     });
     let mut said_full: Option<Instant> = None;
     loop {
-        let stream = match listener.accept().await {
-            Ok(stream) => stream,
+        let (stream, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
             // One connection has failed. A pause would let its peer hold up all the others.
             Err(error)
                 if matches!(
@@ -389,7 +491,7 @@ pub async fn listen<L: Listener, C: Checks>(
             continue;
         };
         let server = Arc::clone(&server);
-        let service = service_fn(move |request| serve(Arc::clone(&server), request));
+        let service = service_fn(move |request| serve(Arc::clone(&server), request, peer.ip()));
         let stream = Io::new(stream, limits.write, limits.answer);
         let connection = builder.serve_connection(stream, service);
         tokio::spawn(async move {
@@ -404,6 +506,7 @@ pub async fn listen<L: Listener, C: Checks>(
 async fn serve<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>(
     server: Arc<Server<C, W, S>>,
     request: Request<Incoming>,
+    peer: IpAddr,
 ) -> Result<Response<Content>, Closed> {
     let (head, body) = request.into_parts();
     let mut way = Way {
@@ -412,7 +515,7 @@ async fn serve<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>(
         // HTTP/1.0, and says neither.
         closes: head.version != Version::HTTP_11 || length(&body) != Some(0),
     };
-    let (answer, share) = match server.answer(&head, body, &mut way).await {
+    let (answer, share) = match server.answer(&head, body, &mut way, peer).await {
         Ok(answered) => answered,
         Err(Stop::Refused(refusal)) => (Answer::Refused(refusal), None),
         Err(Stop::Closed) => return Err("closed without an answer"),
@@ -430,46 +533,63 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         head: &Parts,
         body: Incoming,
         way: &mut Way,
+        peer: IpAddr,
     ) -> Result<(Answer, Option<AnswerShare>), Stop> {
+        self.served(head).await?;
+        // The calls of an enrolment and its two files, and the calls without a token, each with an order of its own.
+        if let Some(target) = path::enrol(&head.method, &head.uri) {
+            let answer = joining::answer(self, target?, head, body, way, peer).await?;
+            return Ok((answer, None));
+        }
+        // The three calls without a token have an order of their own from here on.
+        if let Some(call) = path::open(&head.method, &head.uri) {
+            let answer = open::answer(self, call?, head, body, way).await?;
+            return Ok((answer, None));
+        }
         let (route, token, proof) = self.before_the_proof(head).await?;
         // The path is all of the target: there is no query, and `hyper` has dropped a `#` and what is behind it.
         let url = format!("{}{}", self.base, head.uri.path());
+        // The two paths of a new password want a token from a login (row 9).
+        let purpose = match route {
+            Route::PasswordStart | Route::PasswordFinish => Purpose::NewPassword,
+            _ => Purpose::Any,
+        };
         let first = self
             .checks
-            .first_step(token, proof, head.method.as_str(), &url);
-        let (refusal, nonce) = match self.in_time(first).await? {
+            .first_step(token, proof, head.method.as_str(), &url, purpose);
+        match self.in_time(first).await? {
             FirstStep::Passed(caller, nonce) => {
                 way.nonce = Some(nonce);
-                return self.with_a_caller(route, caller, head, body, way).await;
+                self.with_a_caller(route, caller, head, body, way).await
             }
-            FirstStep::Revoked => (Refusal::Revoked, None),
-            FirstStep::WantsNonce(nonce) => (Refusal::WantsNonce, Some(nonce)),
-            FirstStep::NotValid => (Refusal::ProofNotValid, None),
-            FirstStep::Fault => (Refusal::Fault, None),
-            FirstStep::Suspended(nonce) => (Refusal::Suspended, Some(nonce)),
-            FirstStep::NotActive(nonce) => (Refusal::Forbidden, Some(nonce)),
-            FirstStep::PasswordLoginNeeded(nonce) => (Refusal::PasswordLoginNeeded, Some(nonce)),
-        };
-        way.nonce = nonce;
-        Err(refusal.into())
+            FirstStep::Refused(ended, nonce) => {
+                way.nonce = nonce;
+                Err(Refusal::from(ended).into())
+            }
+        }
     }
 
-    /// Rows 1b to 7, and of row 8 the bytes of the field.
-    async fn before_the_proof<'a>(
-        &self,
-        head: &'a Parts,
-    ) -> Result<(Route, C::Token, &'a str), Refusal> {
+    /// Rows 1b and 2.
+    async fn served(&self, head: &Parts) -> Result<(), Refusal> {
         if head.version != Version::HTTP_11 || only(&head.headers, HOST).is_none() {
             return Err(Refusal::NotRequest);
         }
         if !self.in_time(self.checks.serving()).await? {
             return Err(Refusal::NotServing);
         }
+        Ok(())
+    }
+
+    /// Rows 3 to 7, and of row 8 the bytes of the field.
+    async fn before_the_proof<'a>(
+        &self,
+        head: &'a Parts,
+    ) -> Result<(Route, C::Token, &'a str), Refusal> {
         let route = route(&head.method, &head.uri)?;
         let token = only(&head.headers, AUTHORIZATION)
             .and_then(credentials)
             .ok_or(Refusal::NoCredentials)?;
-        let token = self.in_time(self.checks.token(token)).await?;
+        let token = self.in_time(self.checks.token(token)).await??;
         let token = token.ok_or(Refusal::TokenNotValid)?;
         let proof = only(&head.headers, DPOP)
             .and_then(|proof| proof.to_str().ok())
@@ -525,8 +645,19 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
             Err(Failure::Gone) => return Err(Stop::Closed),
         };
         way.closes = false;
+        // Wiped wherever the request ends: it can be the record of a new password.
+        let mut bytes = Zeroizing::new(body.bytes);
 
-        let mut accepted = self.second_step(caller, body.sha256).await?;
+        let mut accepted = self.second_step(caller, body.sha256, way).await?;
+        if matches!(
+            route,
+            Route::Logout | Route::PasswordStart | Route::PasswordFinish
+        ) {
+            let answer = self
+                .of_the_login(route, accepted, bytes, (place, share), way)
+                .await?;
+            return Ok((answer, None));
+        }
         if let Route::Download { blob, .. } = &route {
             let places = (place, downloading);
             let answer = self.download(accepted, &account, blob, places).await?;
@@ -535,9 +666,9 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
 
         let mut answers = None;
         if route == Route::Api {
-            let room = hold(body.bytes.len());
+            let room = hold(bytes.len());
             let share;
-            (share, accepted) = self.answers_share(&account, room, accepted).await?;
+            (share, accepted) = self.answers_share(&account, room, accepted, way).await?;
             answers = Some(share);
         }
         // The thread owns the place and the shares while it runs, and gives them back only if it comes to an end. What it
@@ -545,7 +676,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         let owned = (place, share);
         let (request, route, owned, mut answers) = self
             .blocking(move |server| {
-                let request = server.work.read(&route, body.bytes);
+                let request = server.work.read(&route, mem::take(&mut *bytes));
                 (request, route, owned, answers)
             })
             .await
@@ -576,15 +707,50 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         .ok_or(Stop::Closed)
     }
 
+    /// Row 16 of logout and of the two halves of a password change: questions to the checks, which need no thread. In a
+    /// task of its own: a question that is sent goes on without its client, and holds the account's place, in `owned`,
+    /// until it is answered.
+    async fn of_the_login(
+        self: &Arc<Self>,
+        route: Route,
+        accepted: C::Accepted,
+        mut body: Zeroizing<Vec<u8>>,
+        owned: impl Send + 'static,
+        way: &mut Way,
+    ) -> Result<Answer, Refusal> {
+        let server = Arc::clone(self);
+        let asked = tokio::spawn(async move {
+            let told = match route {
+                Route::Logout => server.in_time(server.checks.log_out(accepted)).await,
+                Route::PasswordStart => {
+                    let body = mem::take(&mut *body);
+                    let start = server.checks.password_start(accepted, body);
+                    server.in_time(start).await
+                }
+                _ => {
+                    let finish = server.checks.password_finish(accepted, body);
+                    server.in_time(finish).await
+                }
+            };
+            drop(owned);
+            told
+        });
+        let (answer, nonce) = asked.await.map_err(|_| Refusal::Fault)??;
+        way.nonce = nonce.or(way.nonce.take());
+        Ok(answer)
+    }
+
     /// Row 14.
     pub async fn second_step(
         &self,
         caller: Caller<C::Step>,
         sha256: [u8; 32],
+        way: &mut Way,
     ) -> Result<C::Accepted, Refusal> {
-        let accepted = self
+        let (accepted, nonce) = self
             .in_time(self.checks.second_step(caller, sha256))
             .await?;
+        way.nonce = nonce.or(way.nonce.take());
         accepted.map_err(Refusal::from)
     }
 
@@ -595,6 +761,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         account: &str,
         hold: usize,
         caller: C::Accepted,
+        way: &mut Way,
     ) -> Result<(AnswerShare, C::Accepted), Refusal> {
         let mut share = pin!(self.ceiling.answer(account, hold));
         if let Poll::Ready(share) = poll_fn(|cx| Poll::Ready(share.as_mut().poll(cx))).await {
@@ -602,12 +769,13 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         }
         let share = timeout(self.limits.share, share).await;
         let share = share.map_err(|_| Refusal::NotServing)?;
-        let caller = self.in_time(self.checks.still_allowed(caller)).await??;
-        Ok((share, caller))
+        let (caller, nonce) = self.in_time(self.checks.still_allowed(caller)).await?;
+        way.nonce = nonce.or(way.nonce.take());
+        Ok((share, caller?))
     }
 
     /// The answer of a check. One that does not come in time is a fault of ours (SCR-064, decision 4).
-    async fn in_time<T>(&self, check: impl Future<Output = T>) -> Result<T, Refusal> {
+    pub(super) async fn in_time<T>(&self, check: impl Future<Output = T>) -> Result<T, Refusal> {
         let answer = timeout(self.limits.check, check).await;
         answer.map_err(|_| Refusal::Fault)
     }
@@ -629,7 +797,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
 }
 
 /// The declared length of a body, 0 for a request without one, and `None` for a chunked one.
-fn length(body: &Incoming) -> Option<usize> {
+pub(super) fn length(body: &Incoming) -> Option<usize> {
     let bytes = body.size_hint().exact()?;
     Some(usize::try_from(bytes).unwrap_or(usize::MAX))
 }
@@ -674,6 +842,19 @@ fn after_the_proof(
             };
         }
     };
+    fields_of_a_body(headers, kind, wrong_kind, length, most, too_long)?;
+    Ok((most, too_long))
+}
+
+/// Row 11 where a body belongs, and the declared length of row 12.
+pub(super) fn fields_of_a_body(
+    headers: &HeaderMap,
+    kind: &str,
+    wrong_kind: Refusal,
+    length: Option<usize>,
+    most: usize,
+    too_long: Refusal,
+) -> Result<(), Refusal> {
     if only(headers, CONTENT_TYPE).is_none_or(|here| here != kind) {
         return Err(wrong_kind);
     }
@@ -688,11 +869,11 @@ fn after_the_proof(
     if length.is_some_and(|bytes| bytes > most) {
         return Err(too_long);
     }
-    Ok((most, too_long))
+    Ok(())
 }
 
 /// The value of a field that is there exactly once.
-fn only(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
+pub(super) fn only(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?;
     values.next().is_none().then_some(value)

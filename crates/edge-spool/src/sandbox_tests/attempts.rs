@@ -154,6 +154,15 @@ fn attempt_on_modes_and_threads(
     let (tmp, routes) = (place.spool().join("tmp"), place.routes());
     let mode = |mode| did(move || fs::set_permissions(stored, Permissions::from_mode(mode)));
     match what {
+        // Both sockets are made before the program confines itself, so `setsockopt` is the one call of the attempt.
+        "set another option of the socket" => {
+            let socket = tokio::net::TcpSocket::new_v4().unwrap();
+            did(move || socket.set_reuseaddr(true))
+        }
+        "set an option of another level" => {
+            let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port())).unwrap();
+            did(move || stream.set_nodelay(true))
+        }
         "set the mode of a file" => mode(0o666),
         "set the set-user-id bit" => mode(0o4666),
         "set the set-group-id bit" => mode(0o2666),
@@ -372,6 +381,18 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
         "make a directory in the spool",
         "make a symbolic link",
         "command a device",
+    ] {
+        assert_eq!(outcome(what, &[]), "ended", "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// The card T15g3b allows `setsockopt` for the options of the connector and the signer, and for no other.
+#[test]
+fn an_option_that_the_connector_does_not_set_ends_the_process() {
+    for what in [
+        "set another option of the socket",
+        "set an option of another level",
     ] {
         assert_eq!(outcome(what, &[]), "ended", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");

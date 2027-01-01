@@ -136,7 +136,19 @@ fn a_crash_at_any_step_leaves_a_whole_event_or_none() {
                 }
                 ("logout", true) => {
                     assert_eq!(db.log_out(&access, NOW), Ok(Err(InvalidToken)));
-                    assert_eq!(count(&db.conn, "refresh_token"), 1);
+                    // The two *spent* ones of the phone and the laptop's newest.
+                    assert_eq!(count(&db.conn, "refresh_token"), 3);
+                    // Of the phone only *spent* rows are left, and the one that the logout spent is a late copy.
+                    let answer = db.refresh(PHONE, &sent, NOW + 500).unwrap();
+                    assert_eq!(name(&answer), "unknown");
+                    for token in [&first, &second] {
+                        let token = hash(&token.refresh_token);
+                        assert_eq!(db.find_refresh(PHONE, &token, NOW), Ok(Judgment::LateCopy));
+                        assert_eq!(
+                            db.find_refresh(PHONE, &token, NOW + 121),
+                            Ok(Judgment::Reused)
+                        );
+                    }
                 }
                 ("password", true) => {
                     let sent = hash(&first.access_token);

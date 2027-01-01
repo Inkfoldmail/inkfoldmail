@@ -1,10 +1,11 @@
-//! The bytes of a request and of an answer: the frames of SCR-051, Part 2, and of SCR-057.
+//! The bytes of a request and of an answer: the frames of SCR-051, Part 2, of SCR-057 and of SCR-084.
 
 use std::io;
 
 use inkfold_evp::{
-    Budget as FrameBudget, DkimSignatures, FrameError, KeydToOut, KeydToSession, OutToKeyd,
-    SealSignature, SessionToKeyd, SignDkim, SignSeal, SignTls, TlsSignature,
+    Budget as FrameBudget, DkimSignatures, FrameError, KeydToOut, KeydToSession, KeydToSpool,
+    LinkSignature, OutToKeyd, SealSignature, SessionToKeyd, SignDkim, SignLink, SignSeal, SignTls,
+    SpoolToKeyd, TlsSignature,
 };
 use inkfold_obs::Redacted;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -19,10 +20,11 @@ pub fn largest_request(role: Role) -> usize {
     match role {
         Role::EdgeSmtpd => SessionToKeyd::LARGEST_FRAME,
         Role::EdgeOut => OutToKeyd::LARGEST_FRAME,
+        Role::EdgeSpool => SpoolToKeyd::LARGEST_FRAME,
     }
 }
 
-/// The frames between this daemon and `edge-smtpd` (SCR-051) or `edge-out` (SCR-057).
+/// The frames between this daemon and `edge-smtpd` (SCR-051), `edge-out` (SCR-057) or `edge-spool` (SCR-084).
 pub struct IpcFrames;
 
 impl Frames for IpcFrames {
@@ -73,7 +75,14 @@ impl Frames for IpcFrames {
                 fields: fields.expose_redacted(),
             })
             .write(&mut bytes),
-            // It has the same bytes for both roles.
+            Answer::LinkSignature(signature) => {
+                let mut halves = [[0; 32]; 2];
+                halves
+                    .as_flattened_mut()
+                    .copy_from_slice(signature.expose_redacted());
+                KeydToSpool::LinkSignature(LinkSignature { signature: halves }).write(&mut bytes)
+            }
+            // It has the same bytes for every role.
             Answer::Refused(refusal) => KeydToSession::Refused(match refusal {
                 Refusal::NotAllowed => inkfold_evp::Refusal::NotAllowed,
                 Refusal::OverLimit => inkfold_evp::Refusal::OverLimit,
@@ -105,6 +114,11 @@ fn request(role: Role, bytes: &[u8]) -> Result<Option<Request>, Unreadable> {
                 OutToKeyd::SignDkim(frame) => sign_dkim(&frame),
             })
         }),
+        Role::EdgeSpool => SpoolToKeyd::read(bytes, &mut budget).map(|read| {
+            read.map(|(frame, _)| match frame {
+                SpoolToKeyd::SignLink(frame) => sign_link(&frame),
+            })
+        }),
     };
     read.map_err(|_: FrameError| Unreadable::Broken)
 }
@@ -112,6 +126,12 @@ fn request(role: Role, bytes: &[u8]) -> Result<Option<Request>, Unreadable> {
 fn sign_tls(frame: &SignTls<'_>) -> Request {
     Request::SignTls {
         scheme: frame.scheme,
+        transcript_hash: Redacted::new(frame.transcript_hash.to_vec()),
+    }
+}
+
+fn sign_link(frame: &SignLink<'_>) -> Request {
+    Request::SignLink {
         transcript_hash: Redacted::new(frame.transcript_hash.to_vec()),
     }
 }

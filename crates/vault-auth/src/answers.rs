@@ -17,7 +17,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use inkfold_authsvc::database::{
-    AuthDb, DeviceKey, Enrolled, Error, PasswordChange, Recovered, RefreshAnswer,
+    AuthAfterRestore, AuthDb, DeviceKey, Enrolled, Error, PasswordChange, Recovered, RefreshAnswer,
 };
 use inkfold_authsvc::login::{self, Record, password_finish};
 use inkfold_authsvc::tokens::{InvalidToken, Judgment, Origin, Pair, Rules, TokenHash};
@@ -173,6 +173,11 @@ impl Answers {
             counters,
             faults: std::sync::Mutex::default(),
         })
+    }
+
+    /// SCR-078, R2. Blocks: for the start, before anybody is answered.
+    pub fn close_all(&self, mark: &AuthAfterRestore) -> Result<(), Error> {
+        self.writer.blocking_lock().close_all(mark)
     }
 
     /// The whole frame of the answer. None only if even a refusal cannot be written.
@@ -363,8 +368,8 @@ impl Answers {
     /// before the budget of the account and before the password function, and moves neither.
     async fn register_start(&self, question: RegisterStart) -> Result<Frame, No> {
         let account = AccountId(question.account.0);
-        let record = on(&self.reader, move |db| db.record(account)).await??;
-        match (question.first, record.is_some()) {
+        let record = on(&self.reader, move |db| db.has_record(account)).await??;
+        match (question.first, record) {
             (true, true) => return Err(AuthRefusal::AlreadyStored.into()),
             // `vault-core` never asks this: a recovery key without a record cannot be stored.
             (false, false) => return Err(AuthRefusal::Failed.into()),

@@ -5,13 +5,20 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Card T23b4a (SCR-109, decision 1): the fetch of an MTA-STS policy.
+hyper = { version = "1.13.1", default-features = false, features = ["client", "http1"] }
 inkfold-evp = { path = "../inkfold-evp" }
+inkfold-mta = { path = "../inkfold-mta" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
+# Card T23b4b (SCR-109, section 3): `tls12` is for mail to other servers, and cargo turns it on for the whole workspace.
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 sha2 = { version = "0.11.3", default-features = false }
-tokio = { version = "1.55.1", default-features = false, features = ["io-util", "rt", "time"] }
+tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "=0.26.6", default-features = false }
 
 [dev-dependencies]
 inkfold-authcheck = { path = "../inkfold-authcheck" }
+inkfold-testkit = { path = "../inkfold-testkit" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tokio = { version = "1.55.1", default-features = false, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 

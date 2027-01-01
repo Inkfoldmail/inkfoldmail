@@ -25,16 +25,22 @@ pub enum Chain {
     BrokenAt(i64),
 }
 
-/// What an entry tells of. The numbers 5 and 7 come with another card.
+/// What an entry tells of.
 #[derive(Clone, Copy)]
 pub(super) enum Action {
     AccountSuspended,
     AccountReactivated,
     RoleChanged(Role),
     QuotaChanged(QuotaLimit),
+    DeviceRevoked(DeviceId),
     ReuseRevoked(DeviceId),
+    OffboardingStarted,
     InviteMade(Role),
     InviteWithdrawn,
+    /// The number of the domain. A domain is no account: the target is 16 zero bytes.
+    DomainAdded(i64),
+    /// As [`Self::DomainAdded`].
+    DomainActivated(i64),
 }
 
 impl Action {
@@ -45,9 +51,13 @@ impl Action {
             Self::AccountReactivated => (2, vec![]),
             Self::RoleChanged(role) => (3, vec![number(role)]),
             Self::QuotaChanged(limit) => (4, limit.get().to_be_bytes().into()),
+            Self::DeviceRevoked(DeviceId(id)) => (5, id.into()),
             Self::ReuseRevoked(DeviceId(id)) => (6, id.into()),
+            Self::OffboardingStarted => (7, vec![]),
             Self::InviteMade(role) => (8, vec![number(role)]),
             Self::InviteWithdrawn => (9, vec![]),
+            Self::DomainAdded(domain) => (10, domain.to_be_bytes().into()),
+            Self::DomainActivated(domain) => (11, domain.to_be_bytes().into()),
         }
     }
 }
@@ -68,11 +78,20 @@ pub(super) fn name(number: u8, detail: &[u8]) -> Option<&'static str> {
         (2, 0) => Some("accountReactivated"),
         (3, 1) if matches!(detail, [1..=3]) => Some("roleChanged"),
         (4, 8) => Some("quotaChanged"),
+        (5, 16) => Some("deviceRevoked"),
         (6, 16) => Some("reuseRevoked"),
+        (7, 0) => Some("offboardingStarted"),
         (8, 1) if matches!(detail, [1..=3]) => Some("inviteMade"),
         (9, 0) => Some("inviteWithdrawn"),
+        (10, 8) if domain(detail).is_some() => Some("domainAdded"),
+        (11, 8) if domain(detail).is_some() => Some("domainActivated"),
         _ => None,
     }
+}
+
+/// The number of a domain in the detail of an entry. None below 1.
+pub(super) fn domain(detail: &[u8]) -> Option<i64> {
+    Some(i64::from_be_bytes(detail.try_into().ok()?)).filter(|number| *number >= 1)
 }
 
 /// Adds an entry in the transaction of the change it tells of, which holds the write lock. `at` is in whole
@@ -189,7 +208,7 @@ pub(super) fn repeated<'a>(entry: &'a [u8], budget: &mut Budget) -> Option<[Valu
         1 if number != 6 => ValueRef::Blob(actor),
         _ => return None,
     };
-    if usize::from(length) != detail.len() {
+    if usize::from(length) != detail.len() || (matches!(number, 10 | 11) && *target != [0; 16]) {
         return None;
     }
     let action = ValueRef::Text(name(number, detail)?.as_bytes());

@@ -81,6 +81,7 @@ fn inv_7_a_line_for_each_kind_of_refusal_and_no_secret() {
     let daemon = Daemon::new(
         settings(71),
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,
@@ -212,6 +213,7 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
             Daemon::new(
                 settings,
                 P256.load(7),
+                link_key(),
                 seal_key(),
                 no_domains(),
                 IpcFrames,
@@ -261,7 +263,15 @@ fn inv_5_an_audit_that_hangs_leaves_a_line_that_comes_again() {
     };
     let entries = Arc::clone(&audit.entries);
     let (key, domains) = (P256.load(7), no_domains());
-    let daemon = Daemon::new(settings, key, seal_key(), domains, IpcFrames, audit);
+    let daemon = Daemon::new(
+        settings,
+        key,
+        link_key(),
+        seal_key(),
+        domains,
+        IpcFrames,
+        audit,
+    );
     let daemon = Arc::new(daemon.unwrap());
     for _ in 0..991 {
         assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(1)).is_none());
@@ -297,6 +307,7 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
     let daemon = Daemon::new(
         settings(u32::MAX - 2),
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,
@@ -306,7 +317,8 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
     for uid in [1, 2] {
         assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(uid)).is_none());
     }
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     runtime().block_on(async {
         let listener = UnixListener::bind(&path).unwrap();
         let mut serving = JoinSet::new();
@@ -319,12 +331,12 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
         };
         timeout(LONG, logged).await.unwrap();
     });
-    fs::remove_file(&path).unwrap();
 }
 
 /// A socket that takes datagrams: it looks ready and cannot accept.
 fn broken_listener() -> std::os::unix::net::UnixListener {
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     let socket = UnixDatagram::bind(&path).unwrap();
     socket.set_nonblocking(true).unwrap();
     let sender = UnixDatagram::unbound().unwrap();
@@ -343,6 +355,7 @@ fn polls_with(accept_pause: Duration, time: Duration) -> usize {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,

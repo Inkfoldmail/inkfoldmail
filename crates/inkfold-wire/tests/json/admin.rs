@@ -4,11 +4,13 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use inkfold_wire::{
-    AccountGet, AccountGetAnswer, AccountId, AccountObject, AccountPatch, AccountProperty,
-    AccountQuery, AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState,
-    AccountStateOrder, AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, Budget,
-    DomainGet, DomainGetAnswer, DomainId, DomainObject, DomainProperty, DomainState, Given,
-    Install, SetError, SetErrorName, UnsignedInt, Updated, write,
+    AccountGet, AccountGetAnswer, AccountId, AccountObject, AccountOffboard, AccountOffboardAnswer,
+    AccountPatch, AccountProperty, AccountQuery, AccountQueryAnswer, AccountRole, AccountSet,
+    AccountSetAnswer, AccountState, AccountStateOrder, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
+    AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, Budget, CreationId, DomainCreate,
+    DomainCreated, DomainGet, DomainGetAnswer, DomainId, DomainObject, DomainPatch, DomainProperty,
+    DomainSet, DomainSetAnswer, DomainState, Given, Install, SetError, SetErrorName, UnsignedInt,
+    Updated, write,
 };
 use proptest::collection::{btree_map, vec};
 use proptest::option;
@@ -27,6 +29,8 @@ use crate::support::{assert_error_hides, assert_refused, assert_same_text, read_
 const INSTALL: Member = ("accountId", Neither, r#""install""#);
 const ID: &str = r#""10111213-1415-1617-1819-1a1b1c1d1e1f""#;
 const IDS: &str = r#"["10111213-1415-1617-1819-1a1b1c1d1e1f"]"#;
+
+const DEVICE: &str = r#""dddab0c5fe1ec70989d926c1d6e988d2""#;
 
 /// A call or its answer comes back byte for byte.
 fn assert_example<T: Serialize + DeserializeOwned>(example: &str) {
@@ -47,11 +51,30 @@ fn the_examples_come_back_byte_for_byte() {
     assert_example::<AccountGetAnswer>(
         r#"["Account/get",{"accountId":"install","list":[{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]"#,
     );
+    assert_example::<AccountOffboard>(
+        r#"["Account/offboard",{"accountId":"install","ids":["10111213-1415-1617-1819-1a1b1c1d1e1f"]},"a2"]"#,
+    );
+    assert_example::<AccountOffboardAnswer>(
+        r#"["Account/offboard",{"accountId":"install","offboarded":["10111213-1415-1617-1819-1a1b1c1d1e1f"],"notOffboarded":{}},"a2"]"#,
+    );
     assert_example::<AuditLogQuery>(
         r#"["AuditLog/query",{"accountId":"install","before":null,"limit":1},"a3"]"#,
     );
     assert_example::<AuditLogQueryAnswer>(
-        r#"["AuditLog/query",{"accountId":"install","list":[{"seq":1,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}],"hasMore":false},"a3"]"#,
+        r#"["AuditLog/query",{"accountId":"install","list":[{"seq":1,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null,"domain":null}],"hasMore":false},"a3"]"#,
+    );
+    // SCR-003, part a, decision 4.
+    assert_example::<DomainSet>(
+        r#"["Domain/set",{"accountId":"install","create":{"d":{"name":"example.net"}}},"a4"]"#,
+    );
+    assert_example::<DomainSetAnswer>(
+        r#"["Domain/set",{"accountId":"install","created":{"d":{"id":"2","state":"pending"}},"notCreated":{},"updated":{},"notUpdated":{}},"a4"]"#,
+    );
+    assert_example::<DomainSet>(
+        r#"["Domain/set",{"accountId":"install","update":{"2":{"state":"active"}}},"a5"]"#,
+    );
+    assert_example::<DomainSetAnswer>(
+        r#"["Domain/set",{"accountId":"install","created":{},"notCreated":{},"updated":{"2":null},"notUpdated":{}},"a5"]"#,
     );
 }
 
@@ -175,6 +198,45 @@ fn a_query_of_accounts() {
     ]);
 }
 
+/// The member's examples of SCR-061, section 10, with `install`. SCR-073 has none of its own for these.
+#[test]
+fn a_revocation_by_an_administrator_comes_back_byte_for_byte() {
+    assert_example::<AdminDeviceRevoke>(
+        r#"["Device/revoke",{"accountId":"install","ids":["dddab0c5fe1ec70989d926c1d6e988d2"]},"c2"]"#,
+    );
+    assert_example::<AdminDeviceRevokeAnswer>(
+        r#"["Device/revoke",{"accountId":"install","revoked":["dddab0c5fe1ec70989d926c1d6e988d2"],"notRevoked":{}},"c2"]"#,
+    );
+}
+
+/// 1 to 16 ids, `install` and nothing else.
+#[test]
+fn a_revocation_and_an_offboarding() {
+    const DEVICES: &str = r#"["dddab0c5fe1ec70989d926c1d6e988d2"]"#;
+    assert_members::<AdminDeviceRevoke>(&[INSTALL, ("ids", Neither, DEVICES)]);
+    assert_members::<AccountOffboard>(&[INSTALL, ("ids", Neither, IDS)]);
+    assert_members::<AdminDeviceRevokeAnswer>(&[
+        INSTALL,
+        ("revoked", Neither, DEVICES),
+        ("notRevoked", Neither, "{}"),
+    ]);
+    assert_members::<AccountOffboardAnswer>(&[
+        INSTALL,
+        ("offboarded", Neither, IDS),
+        ("notOffboarded", Neither, "{}"),
+    ]);
+    let call = |id: &str, count| {
+        let ids = vec![id; count].join(",");
+        format!(r#"{{"accountId":"install","ids":[{ids}]}}"#)
+    };
+    for count in [1, 16] {
+        assert_same_text::<AdminDeviceRevoke>(&call(DEVICE, count));
+        assert_same_text::<AccountOffboard>(&call(ID, count));
+    }
+    assert_refused::<AdminDeviceRevoke>(&[&call(DEVICE, 0), &call(DEVICE, 17)]);
+    assert_refused::<AccountOffboard>(&[&call(ID, 0), &call(ID, 17)]);
+}
+
 #[test]
 fn a_set_of_accounts() {
     const UPDATE: &str = r#"{"10111213-1415-1617-1819-1a1b1c1d1e1f":{"quotaBytes":0}}"#;
@@ -260,10 +322,16 @@ fn a_query_of_the_log() {
         ("at", Neither, "1798000000"),
         ("actor", BeNull, ID),
         ("action", Neither, r#""roleChanged""#),
-        ("account", Neither, ID),
+        ("account", BeNull, ID),
         ("role", BeNull, r#""owner""#),
         ("quotaBytes", BeNull, "0"),
+        ("domain", BeNull, r#""2""#),
     ]);
+    // `domain` is the text of the number and not the number.
+    let entry = format!(
+        r#"{{"seq":1,"at":1,"actor":null,"action":"domainAdded","account":{ID},"role":null,"quotaBytes":null,"domain":"2"}}"#
+    );
+    assert_wrong::<AuditEntry>(&entry.replace(r#""domain":"2""#, r#""domain":2"#));
 }
 
 /// SCR-070, decision 10: the detail of the first is the role, the second has none.
@@ -271,7 +339,35 @@ fn a_query_of_the_log() {
 fn an_entry_tells_of_an_invite() {
     for (action, role) in [("inviteMade", r#""member""#), ("inviteWithdrawn", "null")] {
         assert_same_text::<AuditEntry>(&format!(
-            r#"{{"seq":1,"at":1,"actor":{ID},"action":"{action}","account":{ID},"role":{role},"quotaBytes":null}}"#
+            r#"{{"seq":1,"at":1,"actor":{ID},"action":"{action}","account":{ID},"role":{role},"quotaBytes":null,"domain":null}}"#
+        ));
+    }
+}
+
+/// SCR-003, part a, decision 7: numbers 10 and 11, with and without an actor.
+#[test]
+fn an_entry_tells_of_a_domain() {
+    for action in ["domainAdded", "domainActivated"] {
+        for actor in [ID, "null"] {
+            assert_same_text::<AuditEntry>(&format!(
+                r#"{{"seq":1,"at":1,"actor":{actor},"action":"{action}","account":null,"role":null,"quotaBytes":null,"domain":"2"}}"#
+            ));
+        }
+    }
+    let old = [
+        "accountSuspended",
+        "accountReactivated",
+        "roleChanged",
+        "quotaChanged",
+        "deviceRevoked",
+        "reuseRevoked",
+        "offboardingStarted",
+        "inviteMade",
+        "inviteWithdrawn",
+    ];
+    for action in old {
+        assert_same_text::<AuditEntry>(&format!(
+            r#"{{"seq":1,"at":1,"actor":null,"action":"{action}","account":{ID},"role":null,"quotaBytes":null,"domain":null}}"#
         ));
     }
 }
@@ -281,7 +377,7 @@ fn an_entry_tells_of_an_invite() {
 fn an_entry_has_no_place_for_a_device() {
     for name in ["device", "detail", "deviceId"] {
         assert_wrong::<AuditEntry>(&format!(
-            r#"{{"seq":1,"at":1,"actor":null,"action":"deviceRevoked","account":{ID},"role":null,"quotaBytes":null,"{name}":null}}"#
+            r#"{{"seq":1,"at":1,"actor":null,"action":"deviceRevoked","account":{ID},"role":null,"quotaBytes":null,"domain":null,"{name}":null}}"#
         ));
     }
 }
@@ -296,6 +392,57 @@ fn a_domain() {
     assert_members_but::<DomainObject>(&domain, &["name"]);
     let others = ["dkimSelectors", "dkim_selectors", "addresses"];
     assert_get::<DomainGet, DomainGetAnswer>(r#"["1","20"]"#, &domain, &others);
+}
+
+#[test]
+fn a_set_of_domains() {
+    const CREATE: &str = r#"{"d":{"name":"example.net"}}"#;
+    const UPDATE: &str = r#"{"2":{"state":"active"}}"#;
+    assert_members::<DomainSet>(&[
+        INSTALL,
+        ("create", BeLeftOut, CREATE),
+        ("update", BeLeftOut, UPDATE),
+    ]);
+    assert_no_more::<DomainSet>(&[("accountId", INSTALL.2)], &["destroy", "ifInState"]);
+    assert_members_but::<DomainCreate>(&[("name", Neither, r#""example.net""#)], &["name"]);
+    assert_no_more::<DomainCreate>(&[("name", r#""a.b""#)], &["state", "id", "dkimSelectors"]);
+    // The vault judges a name, for its entry alone.
+    for name in ["", "Example.org", "example", "a b.example"] {
+        assert_same_text::<DomainCreate>(&format!(r#"{{"name":"{name}"}}"#));
+    }
+    assert_members::<DomainPatch>(&[("state", Neither, r#""active""#)]);
+    assert_no_more::<DomainPatch>(&[("state", r#""active""#)], &["name", "dkimSelectors"]);
+    for state in ["pending", "active", "disabled"] {
+        assert_same_text::<DomainPatch>(&format!(r#"{{"state":"{state}"}}"#));
+    }
+    for state in [r#""gone""#, r#""Active""#, r#"{"active":null}"#] {
+        assert_wrong::<DomainPatch>(&format!(r#"{{"state":{state}}}"#));
+    }
+    assert_members::<DomainCreated>(&[
+        ("id", Neither, r#""2""#),
+        ("state", Neither, r#""pending""#),
+    ]);
+    assert_members::<DomainSetAnswer>(&[
+        INSTALL,
+        ("created", Neither, r#"{"d":{"id":"2","state":"pending"}}"#),
+        ("notCreated", Neither, r#"{"d":{"type":"overQuota"}}"#),
+        ("updated", Neither, r#"{"2":null}"#),
+        ("notUpdated", Neither, r#"{"2":{"type":"notFound"}}"#),
+    ]);
+}
+
+#[test]
+fn inv_7_an_error_of_the_reader_does_not_hold_the_name_of_a_domain() {
+    for text in [
+        r#"{"accountId":"install","create":{"d":{"name":"MARKER","name":"MARKER"}}}"#,
+        r#"{"accountId":"install","create":{"d":{"name":"MARKER","MARKER":1}}}"#,
+        r#"{"accountId":"install","create":{"d":"MARKER"}}"#,
+        r#"{"accountId":"install","create":{"d":{"name":["MARKER"]}}}"#,
+    ] {
+        let error = read_as::<DomainSet>(text).err();
+        let shown = error.map(|error| format!("{error} {error:?}"));
+        assert!(shown.is_some_and(|shown| !shown.contains("MARKER")));
+    }
 }
 
 /// Each value beside its text, both ways, and no other text.
@@ -320,7 +467,8 @@ fn a_closed_list_has_its_names_and_no_other() {
         AccountReactivated = "accountReactivated" RoleChanged = "roleChanged"
         QuotaChanged = "quotaChanged" DeviceRevoked = "deviceRevoked"
         ReuseRevoked = "reuseRevoked" OffboardingStarted = "offboardingStarted"
-        InviteMade = "inviteMade" InviteWithdrawn = "inviteWithdrawn");
+        InviteMade = "inviteMade" InviteWithdrawn = "inviteWithdrawn"
+        DomainAdded = "domainAdded" DomainActivated = "domainActivated");
     assert_refused::<AuditAction>(&[r#""inviteUsed""#]);
 }
 
@@ -355,8 +503,10 @@ fn inv_7_what_holds_a_login_or_a_name_has_no_debug_text() {
         Shown::<AccountGetAnswer>::DEBUG,
         Shown::<DomainObject>::DEBUG,
         Shown::<DomainGetAnswer>::DEBUG,
+        Shown::<DomainSet>::DEBUG,
+        Shown::<DomainCreate>::DEBUG,
     ];
-    assert_eq!(shown, [false; 4]);
+    assert_eq!(shown, [false; 6]);
     // The search does see one where there is one.
     let seen = [Shown::<AccountSet>::DEBUG, Shown::<AuditEntry>::DEBUG];
     assert_eq!(seen, [true; 2]);
@@ -377,6 +527,18 @@ fn account() -> impl Strategy<Value = AccountId> {
 
 fn domain() -> impl Strategy<Value = DomainId> {
     number().prop_map(DomainId)
+}
+
+fn creation() -> impl Strategy<Value = CreationId> {
+    "[a-z0-9]{1,8}".prop_filter_map("a creation id", |id| read_as(format!("\"{id}\"")).ok())
+}
+
+fn state() -> impl Strategy<Value = DomainState> {
+    select(vec![
+        DomainState::Pending,
+        DomainState::Active,
+        DomainState::Disabled,
+    ])
 }
 
 fn number() -> impl Strategy<Value = UnsignedInt> {
@@ -415,12 +577,13 @@ prop_compose! {
     fn entry()(
         (seq, at) in (number(), number()),
         actor in option::of(account()),
-        action in select(vec![AuditAction::RoleChanged, AuditAction::ReuseRevoked]),
-        account in account(),
+        action in select(vec![AuditAction::RoleChanged, AuditAction::ReuseRevoked, AuditAction::DomainAdded]),
+        account in option::of(account()),
         role in option::of(role()),
         quota_bytes in option::of(number()),
+        domain in option::of(domain()),
     ) -> AuditEntry {
-        AuditEntry { seq, at, actor, action, account, role, quota_bytes }
+        AuditEntry { seq, at, actor, action, account, role, quota_bytes, domain }
     }
 }
 
@@ -467,6 +630,20 @@ proptest! {
         let limit = limit.map(|limit| limit.try_into().unwrap());
         assert_same(&AuditLogQuery { account_id: Install, before, limit })?;
         assert_same(&AuditLogQueryAnswer { account_id: Install, list, has_more })?;
+    }
+
+    #[test]
+    fn a_set_of_domains_and_its_answer_come_back(
+        names in option::of(btree_map(creation(), any::<String>(), 0..4)),
+        update in option::of(btree_map(domain(), state().prop_map(|state| DomainPatch { state }), 0..4)),
+        created in btree_map(creation(), (domain(), state()).prop_map(|(id, state)| DomainCreated { id, state }), 0..4),
+        not_created in btree_map(creation(), Just(SetError::Only(SetErrorName::OverQuota)), 0..4),
+        updated in btree_map(domain(), Just(Updated::AsAsked), 0..4),
+        not_updated in btree_map(domain(), Just(SetError::Only(SetErrorName::NotFound)), 0..4),
+    ) {
+        let create = names.map(|names| names.into_iter().map(|(id, name)| (id, DomainCreate { name })).collect());
+        assert_same(&DomainSet { account_id: Install, create, update })?;
+        assert_same(&DomainSetAnswer { account_id: Install, created, not_created, updated, not_updated })?;
     }
 
     #[test]

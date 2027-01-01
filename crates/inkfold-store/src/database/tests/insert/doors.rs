@@ -3,12 +3,14 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicU8;
 
+use super::super::super::outbound::{Begin, OutboundState, Settle};
 use super::super::super::read::{Change, Usage};
 use super::sweep::everything;
 use super::*;
 use crate::{
     AccountHandle, AuthContext, CreateAccount, FirstKeys, InsertDelivery, Joined, KeysPatch,
-    MessageStore, NewDevice, SetQuotaLimit, SubmissionRefused, SubmissionSet, SweepAccount,
+    MessageStore, NewDevice, NewSubmission, OutboundQueue, PushHandle, SetQuotaLimit,
+    SubmissionRefused, SubmissionSet, SweepAccount,
 };
 
 /// An administrator's own account. To the store it is one like the others.
@@ -16,13 +18,14 @@ const ADMIN: AccountUuid = AccountUuid([0xad; 16]);
 const NOBODY: AccountUuid = AccountUuid([0xee; 16]);
 const EVERYBODY: [AccountUuid; 3] = [ALICE, BOB, ADMIN];
 
-/// The four calls without a user, and the store that they share.
+/// The calls without a user, and the store that they share.
 struct Doors {
     store: Arc<AccountStore>,
     insert: InsertDelivery,
     create: CreateAccount,
     sweep: SweepAccount,
     limit: SetQuotaLimit,
+    queue: OutboundQueue,
 }
 
 impl Doors {
@@ -36,6 +39,7 @@ impl Doors {
             create: CreateAccount::made_by_vault_core(Arc::clone(&store)),
             sweep: SweepAccount::made_by_vault_core(Arc::clone(&store)),
             limit: SetQuotaLimit::made_by_vault_core(Arc::clone(&store)),
+            queue: OutboundQueue::made_by_vault_core(Arc::clone(&store)),
             store,
         }
     }
@@ -82,9 +86,48 @@ fn three(source: usize) -> (Data, Doors, Arc<AtomicU8>) {
         assert_eq!(doors.create.create(a, 1_000), Created::Made);
         let inbox = doors.own(a).add_mailbox(Role::Inbox, &a.0);
         assert_eq!(inbox, Ok(1));
-        assert_eq!(deliver(&doors, &next, a, 1), Inserted::Committed);
+        assert_eq!(
+            deliver(&doors, &next, a, 1),
+            Inserted::Committed(PushHandles::default())
+        );
     }
     (data, doors, next)
+}
+
+/// Two submissions with the same ids in each account, and in each with its own bytes and key: [`WAITS`] is
+/// `queued` and [`GOES`] is `sending`.
+const WAITS: u8 = 0x33;
+const GOES: u8 = 0x34;
+
+/// The bytes of a submission: of another length in each account.
+fn sealed(a: AccountUuid, n: u8) -> Vec<u8> {
+    let place = EVERYBODY.iter().position(|one| *one == a).unwrap();
+    [a.0[0], n].repeat(1 + place)
+}
+
+fn submit(doors: &Doors) {
+    for a in EVERYBODY {
+        let handle = doors.own(a);
+        for n in [WAITS, GOES] {
+            let (body, mut budget) = (sealed(a, n), Budget::new(9));
+            let added = handle.add_upload(BlobId([n; 16]), &mut &body[..], &mut budget, i64::MAX);
+            assert_eq!(added, Ok(i64::try_from(body.len()).unwrap()));
+            let new = NewSubmission {
+                key_id: [a.0[0]; 32],
+                ..super::submission::new(n)
+            };
+            let set = SubmissionSet {
+                create: &[new],
+                cancel: &[],
+                now: SystemTime::now(),
+            };
+            let made = handle.set_submissions(&set, |done| Some(done.created[0]));
+            assert_eq!(made, Ok(Some(Ok("queued"))));
+        }
+        let step = Begin::Sending { edge_store: 1 };
+        let begun = doors.queue.begin(a, [GOES; 16], step, SystemTime::now());
+        assert_eq!(begun, Ok(true));
+    }
 }
 
 fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
@@ -96,7 +139,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 23] = [
+const METHODS: [(&str, Method); 28] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -117,6 +160,16 @@ const METHODS: [(&str, Method); 23] = [
             .into_iter()
             .map(i64::from)
             .collect()
+    }),
+    ("blob", |handle| {
+        let unknown = handle.blob(BlobId([9; 16])).err();
+        assert_eq!(unknown, Some(StoreError::NoSuchBlob));
+        // Message 1 has this blob in every account.
+        let (length, mut body) = handle.blob(BlobId([1; 16])).ok().unwrap();
+        let mut bytes = Vec::new();
+        body.read_to_end(&mut bytes).unwrap();
+        assert_eq!(length, bytes.len() as u64);
+        bytes.into_iter().map(i64::from).collect()
     }),
     ("usage", |handle| {
         let Usage { used, limit } = handle.usage().ok().unwrap();
@@ -256,11 +309,42 @@ const METHODS: [(&str, Method); 23] = [
         assert!(found[0].enc_label == own_list(handle));
         found.iter().map(|label| label.id[0].into()).collect()
     }),
+    ("set_push_handle", |handle| {
+        let own = PushHandle::new(&own_handle(handle));
+        let set = handle.set_push_handle([9; 16], &own, 1, &[[9; 16]]);
+        assert_eq!(set, Ok(()));
+        vec![]
+    }),
+    ("push_handle", |handle| {
+        let found = handle.push_handle([9; 16]).ok().flatten().unwrap();
+        assert_eq!(*found.bytes(), own_handle(handle));
+        found.bytes().iter().copied().map(i64::from).collect()
+    }),
+    ("delete_push_handle", |handle| {
+        assert_eq!(handle.delete_push_handle([9; 16]), Ok(()));
+        assert!(handle.push_handle([9; 16]).ok().unwrap().is_none());
+        vec![]
+    }),
+    ("change_push_handle", |handle| {
+        let device = [9; 16];
+        let own = PushHandle::new(&own_handle(handle));
+        let done = handle.change_push_handle(device, Some((&own, 1)), true, &[device], |done| {
+            Some(i64::from(done.destroyed))
+        });
+        assert!(handle.push_handle(device).unwrap().is_none());
+        vec![done.unwrap().unwrap()]
+    }),
 ];
 
 /// The account's id, which is the name of its inbox.
 fn own_list(handle: &AccountHandle) -> Vec<u8> {
     handle.mailboxes().ok().unwrap().list.remove(0).enc_name
+}
+
+/// The account's id, twice.
+fn own_handle(handle: &AccountHandle) -> [u8; 32] {
+    let own = own_list(handle);
+    std::array::from_fn(|at| own[at % own.len()])
 }
 
 /// Counts the connections that are asked for.
@@ -294,17 +378,18 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                 let expected = match name {
                     "changes" | "emails" => vec![1, 1],
                     "message" => vec![size],
-                    "body" => body(a, 1).into_iter().map(i64::from).collect(),
+                    "body" | "blob" => body(a, 1).into_iter().map(i64::from).collect(),
                     "usage" => vec![size, 1_000],
                     "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
                     "query" => vec![1, 1, 1],
                     "set_emails" | "devices" => vec![1, 2],
-                    "threads" | "alias_labels" => vec![1],
+                    "threads" | "alias_labels" | "change_push_handle" => vec![1],
                     "add_upload" => vec![2, size + 2],
                     "set_submissions" => vec![size + 2],
                     "set_mailboxes" | "submissions" | "open_submissions" => vec![3],
                     "enrol" | "add_device" | "keys" | "set_keys" | "rename_device"
-                    | "set_alias_labels" => vec![],
+                    | "set_alias_labels" | "set_push_handle" | "delete_push_handle" => vec![],
+                    "push_handle" => a.0.iter().chain(&a.0).copied().map(i64::from).collect(),
                     _ => vec![2],
                 };
                 assert_eq!(method(&handle), expected, "{name}");
@@ -336,7 +421,7 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
 }
 
 /// The public functions that are no way to an account's data, by file.
-const HARMLESS: [&str; 14] = [
+const HARMLESS: [&str; 19] = [
     "budget new",
     "budget remaining",
     "database new", // of a lease
@@ -350,10 +435,16 @@ const HARMLESS: [&str; 14] = [
     "doors made_by_vault_core",
     "doors made_by_vault_core",
     "doors made_by_vault_core",
+    "doors made_by_vault_core",
     // Two of a type that is private to the crate.
     "names blob",
     "names database_path",
     "names new",
+    // What is in the hand of one who has a handle already, and the sink, which only takes them.
+    "push bytes",
+    "push committed",
+    "push new",
+    "push open",
 ];
 
 /// The name without `.rs`, and the text, of each source file that is not a test's.
@@ -463,7 +554,7 @@ fn inv_11_every_public_call_is_in_the_matrix() {
     assert_eq!(found, expected);
 }
 
-/// The four calls for Alice's account, and what each says.
+/// The calls without a user for Alice's account, and what each says.
 type FourCall = (&'static str, fn(&Doors, &AtomicU8) -> &'static str);
 
 const INSERT: FourCall = ("insert", |doors, next| {
@@ -496,11 +587,111 @@ const SET: FourCall = ("set", |doors, _| name_of_set(doors.limit.set(ALICE, 500)
 const LOW: FourCall = ("set", |doors, _| name_of_set(doors.limit.set(ALICE, 1)));
 const NEGATIVE: FourCall = ("set", |doors, _| name_of_set(doors.limit.set(ALICE, -1)));
 
+const DUE: FourCall = ("due", |doors, _| match doors.queue.due(ALICE) {
+    Ok(rows) => {
+        // Alice's two, by id, with her sizes and keys.
+        let found: Vec<_> = rows
+            .iter()
+            .map(|row| (row.id, row.size, row.key_id))
+            .collect();
+        let size = 2;
+        let own = [WAITS, GOES].map(|n| ([n; 16], size, [ALICE.0[0]; 32]));
+        assert_eq!(found, own);
+        assert!(rows[1].state == OutboundState::Sending);
+        "Ok"
+    }
+    Err(why) => name_of_error(why),
+});
+const BEGIN: FourCall = ("begin", |doors, _| {
+    let step = Begin::KeyExpired;
+    name_of_written(
+        doors
+            .queue
+            .begin(ALICE, [WAITS; 16], step, SystemTime::now()),
+    )
+});
+const READ: FourCall = ("read", |doors, _| {
+    match doors.queue.read(ALICE, [GOES; 16]) {
+        Ok(mut reader) => {
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, sealed(ALICE, GOES));
+            "Ok"
+        }
+        Err(why) => name_of_error(why),
+    }
+});
+const UNREAD: FourCall = ("read", |doors, _| {
+    match doors.queue.read(ALICE, [WAITS; 16]) {
+        Ok(_) => "Ok",
+        Err(why) => name_of_error(why),
+    }
+});
+const SETTLE: FourCall = ("settle", |doors, _| {
+    let now = SystemTime::now();
+    let written = doors.queue.settle(ALICE, [GOES; 16], now, |row| {
+        assert_eq!(row.unwrap().key_id, [ALICE.0[0]; 32]);
+        Some(Settle::Delivered)
+    });
+    name_of_written(written)
+});
+
+fn name_of_written(result: Result<bool, StoreError>) -> &'static str {
+    match result {
+        Ok(written) => {
+            assert!(written);
+            "Ok"
+        }
+        Err(why) => name_of_error(why),
+    }
+}
+
+fn name_of_error(error: StoreError) -> &'static str {
+    match error {
+        StoreError::OverBudget => "OverBudget",
+        StoreError::OverQuota => "OverQuota",
+        StoreError::NoSpace => "NoSpace",
+        StoreError::NoSuchAccount => "NoSuchAccount",
+        StoreError::NoSuchBlob => "NoSuchBlob",
+        StoreError::BlobExists => "BlobExists",
+        StoreError::Reader(_kind) => "Reader",
+        StoreError::Disk(_kind) => "Disk",
+        StoreError::RelativePath => "RelativePath",
+        StoreError::SecondStore => "SecondStore",
+        StoreError::NotYourAccount => "NotYourAccount",
+        StoreError::NoSuchMessage => "NoSuchMessage",
+        StoreError::CannotCalculateChanges => "CannotCalculateChanges",
+        StoreError::StateMismatch => "StateMismatch",
+        StoreError::CommitFailed => "CommitFailed",
+        StoreError::TooLarge => "TooLarge",
+        StoreError::TooManyKeys => "TooManyKeys",
+        StoreError::KeywordLength => "KeywordLength",
+        StoreError::NameLength => "NameLength",
+        StoreError::LabelLength => "LabelLength",
+        StoreError::KeyLength => "KeyLength",
+        StoreError::NotEnrolled => "NotEnrolled",
+        StoreError::NoSuchDevice => "NoSuchDevice",
+        StoreError::MailboxExists => "MailboxExists",
+        StoreError::Busy => "Busy",
+        StoreError::NoConnection => "NoConnection",
+        StoreError::WrongDatabase => "WrongDatabase",
+        StoreError::Setting(_name) => "Setting",
+        StoreError::TemporaryObjects => "TemporaryObjects",
+        StoreError::NotMigrated => "NotMigrated",
+        StoreError::DatabaseNewer => "DatabaseNewer",
+        StoreError::DatabaseInUse => "DatabaseInUse",
+        StoreError::Database(_code) => "Database",
+    }
+}
+
 // `inv_11_no_result_carries_data`: these take every result apart, without `..` and `_`. A new variant, or a field
 // in one, does not compile, and whoever adds it has to think of INV-11 here.
 fn name_of_insert(result: Inserted) -> &'static str {
     match result {
-        Inserted::Committed => "Committed",
+        Inserted::Committed(handles) => {
+            drop(handles);
+            "Committed"
+        }
         Inserted::StoredAlready => "StoredAlready",
         Inserted::NoSpace => "NoSpace",
         Inserted::NotMigrated => "NotMigrated",
@@ -626,6 +817,25 @@ fn cases() -> Vec<Case> {
         (SET, Fail(Step::Begin, StoreError::Busy), "Busy"),
         (SET, Fail(Step::Commit, full), "NoSpace"),
         (NEGATIVE, Nothing, "Failed"),
+        (DUE, Nothing, "Ok"),
+        (DUE, old, "NotMigrated"),
+        (DUE, NoDirectory, "NoSuchAccount"),
+        (BEGIN, Nothing, "Ok"),
+        (BEGIN, Fail(Step::Begin, StoreError::Busy), "Busy"),
+        (BEGIN, Fail(Step::Commit, BROKEN), "CommitFailed"),
+        (BEGIN, Fail(Step::Charge, BROKEN), "Database"),
+        (BEGIN, old, "NotMigrated"),
+        (BEGIN, NoDirectory, "NoSuchAccount"),
+        (READ, Nothing, "Ok"),
+        (UNREAD, Nothing, "NoSuchBlob"),
+        (READ, old, "NotMigrated"),
+        (READ, NoDirectory, "NoSuchAccount"),
+        (SETTLE, Nothing, "Ok"),
+        (SETTLE, Fail(Step::Begin, StoreError::Busy), "Busy"),
+        (SETTLE, Fail(Step::Commit, BROKEN), "CommitFailed"),
+        (SETTLE, Fail(Step::Charge, BROKEN), "Database"),
+        (SETTLE, old, "NotMigrated"),
+        (SETTLE, NoDirectory, "NoSuchAccount"),
     ];
     let case = |(call, before, result)| Case {
         call,
@@ -642,8 +852,11 @@ fn inv_11_each_call_for_a_leaves_b_byte_for_byte() {
         let cases = cases().into_iter().filter(|case| case.call.0 == call);
         cases.map(|case| case.result).collect::<BTreeSet<_>>().len()
     };
-    let numbers = ["insert", "create", "sweep", "set"].map(results);
-    assert_eq!(numbers, [13, 5, 6, 7]);
+    let numbers = [
+        "insert", "create", "sweep", "set", "due", "begin", "read", "settle",
+    ]
+    .map(results);
+    assert_eq!(numbers, [13, 5, 6, 7, 3, 6, 4, 6]);
 
     on_both(|_, source| {
         for Case {
@@ -653,6 +866,7 @@ fn inv_11_each_call_for_a_leaves_b_byte_for_byte() {
         } in cases()
         {
             let (data, doors, next) = three(source);
+            submit(&doors);
             drop(doors);
             // A leftover of the same name in both, which a sweep takes.
             for a in [ALICE, BOB] {
@@ -695,10 +909,13 @@ proptest! {
     /// INV-11: "fuzzing with swapped ids".
     #[test]
     fn inv_11_swapped_ids_never_reach_another_account(
-        calls in prop::collection::vec((0..4_u8, 0..3_usize, 0..3_usize, 1..6_u8), 1..16),
+        calls in prop::collection::vec((0..8_u8, 0..3_usize, 0..3_usize, 1..6_u8), 1..32),
     ) {
         on_both(|_, source| {
             let (_data, doors, next) = three(source);
+            submit(&doors);
+            // Of each account: whether `WAITS` has its blob still, and whether `GOES` has.
+            let mut kept = [[true; 2]; 3];
             // The delivery ids of each account, in the order of its messages.
             let mut stored = [vec![1], vec![1], vec![1]];
             for (call, target, who, id) in &calls {
@@ -707,13 +924,40 @@ proptest! {
                     0 => drop(doors.sweep.sweep(a, later())),
                     1 => assert_eq!(doors.limit.set(a, 5_000), LimitSet::Set),
                     2 => assert_eq!(doors.create.create(a, 1), Created::ExistsAlready),
-                    _ => {
+                    3 => {
                         let known = stored[*target].contains(id);
-                        let expected = if known { Inserted::StoredAlready } else { Inserted::Committed };
+                        let expected = if known { Inserted::StoredAlready } else { Inserted::Committed(PushHandles::default()) };
                         assert_eq!(deliver(&doors, &next, a, *id), expected);
                         if !known {
                             stored[*target].push(*id);
                         }
+                    }
+                    4 => {
+                        let rows = doors.queue.due(a).ok().unwrap();
+                        let found: Vec<_> = rows.iter().map(|row| (row.id[0], row.size, row.key_id)).collect();
+                        let size = |n: u8| i64::try_from(sealed(a, n).len()).unwrap();
+                        let own = [WAITS, GOES].into_iter().zip(kept[*target]);
+                        let own: Vec<_> = own.filter(|(_, kept)| *kept).map(|(n, _)| (n, size(n), [a.0[0]; 32])).collect();
+                        assert_eq!(found, own);
+                    }
+                    5 => {
+                        let step = Begin::KeyExpired;
+                        let begun = doors.queue.begin(a, [WAITS; 16], step, SystemTime::now());
+                        assert_eq!(begun, Ok(std::mem::take(&mut kept[*target][0])));
+                    }
+                    6 => {
+                        let found = doors.queue.read(a, [GOES; 16]).map(|mut reader| {
+                            let mut bytes = Vec::new();
+                            reader.read_to_end(&mut bytes).unwrap();
+                            bytes
+                        });
+                        let expected = kept[*target][1].then(|| sealed(a, GOES));
+                        assert_eq!(found.ok(), expected);
+                    }
+                    _ => {
+                        let now = SystemTime::now();
+                        let settled = doors.queue.settle(a, [GOES; 16], now, |_| Some(Settle::Delivered));
+                        assert_eq!(settled, Ok(std::mem::take(&mut kept[*target][1])));
                     }
                 }
                 let auth = AuthContext::made_by_vault_core(EVERYBODY[*who]);
@@ -734,7 +978,9 @@ proptest! {
                 }
                 let changes = handle.changes(ItemType::EncryptedEmail, 0, most(9)).ok().unwrap();
                 assert_eq!(changes.rows.len(), own.len());
-                let used = own.len() * (SMALL + 2 * (1 + target));
+                // The mail, and each submission that has its blob still: `sealed` has this many bytes.
+                let waiting = kept[*target].iter().filter(|kept| **kept).count();
+                let used = own.len() * (SMALL + 2 * (1 + target)) + waiting * 2 * (1 + target);
                 assert_eq!(handle.usage().ok().unwrap().used, i64::try_from(used).unwrap());
             }
         });
@@ -769,7 +1015,10 @@ fn a_message_has_its_own_mailboxes() {
                 role,
                 ..mail(id, b"body")
             };
-            assert_eq!(mail.send(&store, &mut &b"body"[..]), Inserted::Committed);
+            assert_eq!(
+                mail.send(&store, &mut &b"body"[..]),
+                Inserted::Committed(PushHandles::default())
+            );
             let message = store.message(ALICE, id.into()).ok().unwrap();
             assert_eq!(message.mailboxes, [i64::from(id)]);
         }
@@ -798,7 +1047,10 @@ fn changes_loses_nothing_at_any_page_size() {
     on_both(|data, source| {
         let store = data.on(source);
         for id in 1..8 {
-            assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+            assert_eq!(
+                send(&store, id, b"body"),
+                Inserted::Committed(PushHandles::default())
+            );
         }
         // Message 3 is changed, and then message 1 destroyed.
         data.sql(
@@ -840,12 +1092,18 @@ fn changes_loses_nothing_at_any_page_size() {
 fn changes_and_state_are_read_together() {
     on_both(|data, source| {
         let mut store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         let other = data.on(source);
         // Settled now: it could not empty the log beside the reader below.
         drop(other.writer(ALICE).unwrap());
         meanwhile(&mut store, Step::Ask, move || {
-            assert_eq!(send(&other, 2, b"body"), Inserted::Committed);
+            assert_eq!(
+                send(&other, 2, b"body"),
+                Inserted::Committed(PushHandles::default())
+            );
         });
         for expected in [1, 2] {
             let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, most(9));
@@ -861,7 +1119,10 @@ fn an_id_ahead_is_refused() {
     on_both(|data, source| {
         let store = data.on(source);
         for id in 1..4 {
-            assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+            assert_eq!(
+                send(&store, id, b"body"),
+                Inserted::Committed(PushHandles::default())
+            );
         }
         let rows = |since| {
             let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, most(9));
@@ -1007,7 +1268,10 @@ fn inv_11_mail_of_another_account_is_not_there() {
         // Both have message 1 and mailbox 1. Only Bob has message 2, mailbox 2, and a hint.
         let bob = doors.own(BOB);
         assert_eq!(bob.add_mailbox(Role::Junk, b"x"), Ok(2));
-        assert_eq!(deliver(&doors, &next, BOB, 2), Inserted::Committed);
+        assert_eq!(
+            deliver(&doors, &next, BOB, 2),
+            Inserted::Committed(PushHandles::default())
+        );
         let to = |mailbox, thread_hint| EmailPatch {
             keywords: [("$seen", true)].into(),
             mailboxes: [(mailbox, true)].into(),
@@ -1036,15 +1300,64 @@ fn inv_11_mail_of_another_account_is_not_there() {
         };
         let (ok, not_found) = (Ok(()), Err(EmailRefused::NotFound));
         let will_destroy = Err(EmailRefused::WillDestroy);
-        let forbidden = Err(EmailRefused::Forbidden);
-        assert_eq!(set(&bob), (vec![will_destroy, ok], vec![forbidden]));
-        assert_eq!(read(&bob), (2, Some(1), 1, 1));
+        assert_eq!(set(&bob), (vec![will_destroy, ok], vec![ok]));
+        assert_eq!(read(&bob), (1, Some(1), 1, 1));
         let before = everything(&data, BOB);
         let alice = doors.own(ALICE);
         let bad = Err(EmailRefused::BadMailboxes);
         assert_eq!(set(&alice), (vec![not_found, bad], vec![not_found]));
         assert_eq!(read(&alice), (1, Some(0), 0, 0));
         assert!(before == everything(&data, BOB), "another account changed");
+    });
+}
+
+#[test]
+fn inv_11_destroy_of_another_accounts_id_is_not_found() {
+    on_both(|_, source| {
+        let (data, doors, next) = three(source);
+        // Both have message 1, with a blob of the same name. Only Bob has message 2.
+        assert_eq!(
+            deliver(&doors, &next, BOB, 2),
+            Inserted::Committed(PushHandles::default())
+        );
+        let before = everything(&data, BOB);
+        let alice = doors.own(ALICE);
+        let set = EmailSet {
+            if_in_state: None,
+            update: &[],
+            destroy: &[2, 1],
+        };
+        let done = alice.set_emails(&set, |done| Some(done.destroyed.clone()));
+        let destroyed = vec![Err(EmailRefused::NotFound), Ok(())];
+        assert_eq!(done, Ok(Some(destroyed)));
+        assert_eq!(read(&alice, 1), Err(StoreError::NoSuchMessage));
+        assert!(before == everything(&data, BOB), "another account changed");
+        let bobs = read(&doors.own(BOB), 1);
+        assert_eq!(bobs, Ok(body(BOB, 1)));
+    });
+}
+
+#[test]
+fn a_download_that_is_open_reads_to_its_end() {
+    on_both(|_, source| {
+        let (_data, doors, _) = three(source);
+        let alice = doors.own(ALICE);
+        let (length, mut download) = alice.blob(BlobId([1; 16])).ok().unwrap();
+        let mut first = [0];
+        download.read_exact(&mut first).unwrap();
+        let set = EmailSet {
+            if_in_state: None,
+            update: &[],
+            destroy: &[1],
+        };
+        let done = alice.set_emails(&set, |done| Some(done.destroyed.clone()));
+        assert_eq!(done, Ok(Some(vec![Ok(())])));
+        let gone = alice.blob(BlobId([1; 16])).err();
+        assert_eq!(gone, Some(StoreError::NoSuchBlob));
+        let mut bytes = first.to_vec();
+        download.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, body(ALICE, 1));
+        assert_eq!(length, bytes.len() as u64);
     });
 }
 

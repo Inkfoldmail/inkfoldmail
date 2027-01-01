@@ -1,5 +1,5 @@
-//! The socket on which `edge-smtpd` hands over mail (SCR-059, S2 to S4). Its directory is the wall: whoever may pass
-//! through it may connect. The deployment makes the directory; nobody here makes or repairs it.
+//! The spool sockets for `edge-smtpd` and `edge-out` (SCR-059, S2 to S4). The deployment makes their directories.
+//! Each directory limits who can connect. The spool never makes or repairs it.
 
 use std::fs::{self, File, Permissions, TryLockError};
 use std::io::{self, ErrorKind};
@@ -13,18 +13,50 @@ use inkfold_obs::error;
 const NAME: &str = "socket";
 /// Constants of the edge image (SCR-059, S5). The group of each process has the number of its UID.
 pub const EDGE_SMTPD: u32 = 47_101;
+pub const EDGE_OUT: u32 = 47_102;
+pub const EDGE_KEYD: u32 = 47_104;
 pub const EDGE_SPOOL: u32 = 47_105;
 /// All twelve bits: the owner makes and removes files, the group passes through, nobody else gets in.
 const DIRECTORY_MODE: u32 = 0o710;
 /// `connect` needs the right to write, and the `umask` could take it away.
 const SOCKET_MODE: u32 = 0o666;
 
-/// Binds the socket in `directory`, which has to belong to `owner`, this daemon, and to `group`, that of the caller.
-/// The lock on the directory is held until the process ends. For `run`, which holds the lock of the spool by then.
-/// `run` logs the number of the system's error. A failure without one has a line here.
+/// The directory and the IDs that the deployment must give it.
+#[derive(Clone, Copy)]
+pub struct Directory<'a> {
+    pub path: &'a Path,
+    pub owner: u32,
+    pub group: u32,
+}
+
+/// Locks both directories before either socket is touched. The spool lock is already held.
+pub fn bind_pair(
+    first: Directory<'_>,
+    second: Directory<'_>,
+) -> io::Result<(UnixListener, UnixListener)> {
+    bind_pair_with(first, second, File::try_lock).map_err(Refused::log)
+}
+
+fn bind_pair_with(
+    first: Directory<'_>,
+    second: Directory<'_>,
+    mut take: impl FnMut(&File) -> Result<(), TryLockError>,
+) -> Result<(UnixListener, UnixListener), Refused> {
+    let first = lock(first, &mut take)?;
+    let second = lock(second, &mut take)?;
+    first.recheck()?;
+    second.recheck()?;
+    let inbound = first.bind()?;
+    let outbound = second.bind()?;
+    // Only the end of the process releases either directory.
+    std::mem::forget((first.held, second.held));
+    Ok((inbound, outbound))
+}
+
+/// The single-directory binder used by tests that only start one listener.
+#[cfg(test)]
 pub fn bind(directory: &Path, owner: u32, group: u32) -> io::Result<UnixListener> {
     let (socket, lock) = open(directory, owner, group, File::try_lock).map_err(Refused::log)?;
-    // Only the end of the process closes it. A daemon calls this once for each directory.
     std::mem::forget(lock);
     Ok(socket)
 }
@@ -61,41 +93,78 @@ impl Refused {
     }
 }
 
-/// [`bind`] without the log. The lock is given back with the file. `lock` is a value, because no test can make a file
-/// system refuse one.
+/// A lock and the path and IDs to which it must still belong at bind time.
+struct Locked {
+    directory: PathBuf,
+    owner: u32,
+    group: u32,
+    held: File,
+}
+
+fn lock(
+    directory: Directory<'_>,
+    take: impl FnOnce(&File) -> Result<(), TryLockError>,
+) -> Result<Locked, Refused> {
+    let Directory { path, owner, group } = directory;
+    // Without a slash at the end, because `lstat` follows a link that has one.
+    let directory: PathBuf = path.components().collect();
+    check(&directory, owner, group)?;
+    let held = File::open(&directory)?;
+    take(&held).map_err(|error| match error {
+        TryLockError::WouldBlock => Refused::Held,
+        TryLockError::Error(error) => Refused::Io(error),
+    })?;
+    Ok(Locked {
+        directory,
+        owner,
+        group,
+        held,
+    })
+}
+
+impl Locked {
+    fn recheck(&self) -> Result<(), Refused> {
+        let locked = self.held.metadata()?;
+        if check(&self.directory, self.owner, self.group)? != (locked.dev(), locked.ino()) {
+            return Err(Refused::BadDirectory);
+        }
+        Ok(())
+    }
+
+    fn bind(&self) -> Result<UnixListener, Refused> {
+        let path = self.directory.join(NAME);
+        let address = SocketAddr::from_pathname(&path).map_err(|_| Refused::PathTooLong)?;
+        match fs::symlink_metadata(&path) {
+            // Nobody else serves this directory while the lock is held, so a crash left it.
+            Ok(left) if left.file_type().is_socket() => fs::remove_file(&path)?,
+            Ok(_) => return Err(Refused::NoSocket),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        // Until the next line the `umask` decides. A caller can be shut out for that moment.
+        let socket = UnixListener::bind_addr(&address)?;
+        fs::set_permissions(&path, Permissions::from_mode(SOCKET_MODE))?;
+        Ok(socket)
+    }
+}
+
+#[cfg(test)]
 fn open(
     directory: &Path,
     owner: u32,
     group: u32,
-    lock: impl FnOnce(&File) -> Result<(), TryLockError>,
+    take: impl FnOnce(&File) -> Result<(), TryLockError>,
 ) -> Result<(UnixListener, File), Refused> {
-    // Without a slash at the end, because `lstat` follows a link that has one.
-    let directory: PathBuf = directory.components().collect();
-    check(&directory, owner, group)?;
-    let held = File::open(&directory)?;
-    lock(&held).map_err(|error| match error {
-        TryLockError::WouldBlock => Refused::Held,
-        TryLockError::Error(error) => Refused::Io(error),
-    })?;
-    // The lock has to be on the directory that lies there now, not on one that was there a moment ago.
-    let locked = held.metadata()?;
-    if check(&directory, owner, group)? != (locked.dev(), locked.ino()) {
-        return Err(Refused::BadDirectory);
-    }
-
-    let path = directory.join(NAME);
-    let address = SocketAddr::from_pathname(&path).map_err(|_| Refused::PathTooLong)?;
-    match fs::symlink_metadata(&path) {
-        // Nobody else serves this directory while the lock is held, so a crash left it.
-        Ok(left) if left.file_type().is_socket() => fs::remove_file(&path)?,
-        Ok(_) => return Err(Refused::NoSocket),
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    // Until the next line the `umask` decides. A caller can be shut out for that moment; nobody else gets in.
-    let socket = UnixListener::bind_addr(&address)?;
-    fs::set_permissions(&path, Permissions::from_mode(SOCKET_MODE))?;
-    Ok((socket, held))
+    let held = lock(
+        Directory {
+            path: directory,
+            owner,
+            group,
+        },
+        take,
+    )?;
+    held.recheck()?;
+    Ok((held.bind()?, held.held))
 }
 
 /// Says which directory it is, if it is as it must be. Follows no link.

@@ -76,6 +76,7 @@ impl Resolver for &FakeDns {
             Question::Mx(name) => ("MX", name),
             Question::Aaaa(name) => ("AAAA", name),
             Question::Ptr(_) => ("PTR", ""),
+            Question::Caa(name) => ("CAA", name),
         };
         let name = name.trim_end_matches('.');
         let number = {
@@ -124,17 +125,17 @@ struct FakeStored(FakeMessage, Told);
 impl Store for FakeStore {
     type Message = FakeStored;
 
-    async fn begin(&mut self, envelope: Envelope) -> FakeStored {
+    async fn begin(&mut self, envelope: Envelope, _: IpAddr) -> FakeStored {
         FakeStored(self.0.begin(envelope).await, Arc::clone(&self.1))
     }
 }
 
 impl Stored for FakeStored {
-    async fn piece(&mut self, bytes: &[u8]) {
-        self.0.piece(bytes).await;
+    async fn piece(&mut self, bytes: &[u8]) -> Option<Outcome> {
+        self.0.piece(bytes).await
     }
 
-    async fn end(self, authentication: Authentication) -> Outcome {
+    async fn end(self, authentication: Authentication, _: Instant) -> Outcome {
         self.1.lock().unwrap().push(authentication);
         self.0.end().await
     }

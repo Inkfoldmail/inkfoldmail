@@ -118,6 +118,8 @@ const KIND: c_int = 0xf;
 /// None of these bits is set in an opening that only reads: the access mode, `O_CREAT`, `O_TRUNC`, and the own bit of
 /// `O_TMPFILE`. A number, because `libc` has other bits in two of these names (SCR-102, decision 1).
 const MORE_THAN_READS: c_int = 0o2000_1103;
+/// The request that sets a descriptor's blocking mode. A number, because `libc` gives it two types.
+const FIONBIO: c_int = 0x5421;
 
 /// The calls that are answered as by a kernel that has not got them. glibc then starts a thread with `clone`, whose
 /// flags the filter can read (SCR-075, decision 5).
@@ -174,12 +176,14 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_fstat, ANY),
     // Every lock and channel.
     (libc::SYS_futex, ANY),
-    // The resolver. The seed of a hash map.
+    // The resolver. The seed of a hash map. TLS.
     (libc::SYS_getrandom, ANY),
-    // `handover`: the UID of the spool. The resolver: whether the connection came up.
+    // `handover` and `tls`: the UID of the spool and of the key daemon. The resolver: whether the connection came up.
     (libc::SYS_getsockopt, ANY),
     // The start of a thread.
     (libc::SYS_gettid, ANY),
+    // `tls`: the connection to the key daemon becomes a blocking one (`std`'s `set_nonblocking`). No other request.
+    (libc::SYS_ioctl, &[&[(1, WHOLE, FIONBIO)]]),
     // The port of mail, once there is a Directory (card T12c5b).
     (libc::SYS_listen, ANY),
     // The allocator, and the stack of a thread.
@@ -189,9 +193,17 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // glibc looks at a file with it.
-    #[cfg(target_env = "gnu")]
+    // glibc looks at a file with it, and so does musl on aarch64: the TLS library needs one metadata call during
+    // the first handshake. The path is in memory, so no argument rule is possible. Test 13 guards a change of the
+    // provider in CI.
+    #[cfg(any(target_env = "gnu", target_arch = "aarch64"))]
     (libc::SYS_newfstatat, ANY),
+    // The same with musl on x86-64.
+    #[cfg(all(target_env = "musl", target_arch = "x86_64"))]
+    (libc::SYS_stat, ANY),
+    // The folder and the file of the Directory are looked at without following a link (card T12c3a).
+    #[cfg(all(target_env = "musl", target_arch = "x86_64"))]
+    (libc::SYS_lstat, ANY),
     // The files of the view, for reading only. No opening makes a file or cuts one (INV-1).
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_open, &[&[(1, MORE_THAN_READS, 0)]]),
@@ -220,8 +232,12 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
-    // The resolver over TCP: `TCP_NODELAY`, and no other option.
-    (libc::SYS_setsockopt, &[&[(1, WHOLE, libc::IPPROTO_TCP), (2, WHOLE, libc::TCP_NODELAY)]]),
+    // The resolver over TCP: `TCP_NODELAY`. `signer`: the limits of a read and a write. No other option.
+    (libc::SYS_setsockopt, &[
+        &[(1, WHOLE, libc::IPPROTO_TCP), (2, WHOLE, libc::TCP_NODELAY)],
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_RCVTIMEO)],
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_SNDTIMEO)],
+    ]),
     // `session`: its last words.
     (libc::SYS_shutdown, ANY),
     // The start and the end of a thread.

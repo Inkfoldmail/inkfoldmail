@@ -5,7 +5,8 @@
 //! `Device`, `PushSubscription`, `Alias` and `KeyLookup`; and the messages of the WebSocket. The objects of the
 //! administration (SCR-073) are `Account…`, `Audit…` and `Domain…`. The bodies of `/enrol/*`, `/link/*` and
 //! `/recovery/*`, `Invite/set` and the texts of the two QR codes are those of SCR-070, SCR-071 and SCR-101. The
-//! secret in such a text is held by the caller, as `Zeroizing`, and by no type of this crate.
+//! secret in such a text is held by the caller, as `Zeroizing`, and by no type of this crate. `TokenText` holds a
+//! token and wipes it on drop. The bodies of `/auth/*` are those of SCR-060.
 //!
 //! An object in an answer is called `…Object`, because the [`Mailbox`] of this crate is that of the routing
 //! record. A type cannot say which members were asked for: whoever answers a `/get` gives exactly those.
@@ -117,6 +118,7 @@ mod integers;
 mod jmap;
 mod joining;
 mod json;
+mod login;
 mod objects;
 mod problem;
 mod routing;
@@ -133,26 +135,28 @@ pub use ids::{
 };
 pub use integers::{Between, Int, UnsignedInt};
 pub use jmap::{
-    AccountGet, AccountGetAnswer, AccountObject, AccountPatch, AccountProperty, AccountQuery,
-    AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState, AccountStateOrder,
+    AccountGet, AccountGetAnswer, AccountObject, AccountOffboard, AccountOffboardAnswer,
+    AccountPatch, AccountProperty, AccountQuery, AccountQueryAnswer, AccountRole, AccountSet,
+    AccountSetAnswer, AccountState, AccountStateOrder, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
     AliasGet, AliasGetAnswer, AliasId, AliasObject, AliasPatch, AliasProperty, AliasSet,
     AliasSetAnswer, AliasState, AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer,
     Cancel, Changes, ChangesArgs, DeviceGet, DeviceGetAnswer, DeviceObject, DevicePatch,
     DeviceProperty, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer,
-    DeviceSet, DeviceSetAnswer, DomainGet, DomainGetAnswer, DomainId, DomainObject, DomainProperty,
-    DomainState, EmailFilter, EmailGet, EmailGetAnswer, EmailObject, EmailPatch, EmailProperty,
-    EmailQuery, EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort, EmailSortProperty, EncLabel,
-    EncName, False, Get, GetAnswer, GetAnswerWithState, Given, Install, KeyBundle, KeyGet,
-    KeyGetAnswer, KeyHashes, KeyLookupAnswer, KeyLookupQuery, KeyObject, KeyPatch, KeyProperty,
-    KeySet, KeySetAnswer, Keyword, Kill, LookupAddress, MailboxCreate, MailboxGet,
-    MailboxGetAnswer, MailboxObject, MailboxPatch, MailboxProperty, MailboxRole, MailboxSet,
-    MailboxSetAnswer, MailboxSort, MethodError, MethodErrorType, PushCreate, PushGet,
-    PushGetAnswer, PushObject, PushProperty, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer,
-    QuotaObject, QuotaProperty, RecipientCount, SetError, SetErrorName, SignedDeviceList,
-    SubmissionCreate, SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionObject,
-    SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer, SubmissionState,
-    ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty, True, Updated, WrappedAik,
-    WrappedArks, WrappedMek, WrappedOpenpgp, WrappedThreadHmac, never_null,
+    DeviceSet, DeviceSetAnswer, DomainCreate, DomainCreated, DomainGet, DomainGetAnswer, DomainId,
+    DomainObject, DomainPatch, DomainProperty, DomainSet, DomainSetAnswer, DomainState,
+    EmailFilter, EmailGet, EmailGetAnswer, EmailObject, EmailPatch, EmailProperty, EmailQuery,
+    EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort, EmailSortProperty, EncLabel, EncName,
+    False, Get, GetAnswer, GetAnswerWithState, Given, Install, KeyBundle, KeyGet, KeyGetAnswer,
+    KeyHashes, KeyLookupAnswer, KeyLookupQuery, KeyObject, KeyPatch, KeyProperty, KeySet,
+    KeySetAnswer, Keyword, Kill, LookupAddress, MailboxCreate, MailboxGet, MailboxGetAnswer,
+    MailboxObject, MailboxPatch, MailboxProperty, MailboxRole, MailboxSet, MailboxSetAnswer,
+    MailboxSort, MethodError, MethodErrorType, PushCreate, PushGet, PushGetAnswer, PushObject,
+    PushProperty, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty,
+    RecipientCount, SetError, SetErrorName, SignedDeviceList, SubmissionCreate, SubmissionFailure,
+    SubmissionGet, SubmissionGetAnswer, SubmissionObject, SubmissionPatch, SubmissionProperty,
+    SubmissionSet, SubmissionSetAnswer, SubmissionState, ThreadGet, ThreadGetAnswer, ThreadId,
+    ThreadObject, ThreadProperty, True, Updated, WrappedAik, WrappedArks, WrappedMek,
+    WrappedOpenpgp, WrappedThreadHmac, never_null,
 };
 pub use joining::{
     ENROL_ACCOUNT_BODY, EnrolAccount, EnrolmentBinding, Handover, Host, InviteCreate,
@@ -163,6 +167,10 @@ pub use joining::{
     RegistrationStartAnswer, SMALL_BODY,
 };
 pub use json::{Budget, Error, read, write};
+pub use login::{
+    Dpop, LoginFinish, LoginStart, LoginStartAnswer, PasswordFinish, RefreshRequest, TokenPair,
+    TokenText,
+};
 pub use problem::{LimitName, Problem, ProblemKind, ProblemName};
 pub use routing::{Mailbox, RoutingError, RoutingRecord, SizeBucket};
 pub use session::{

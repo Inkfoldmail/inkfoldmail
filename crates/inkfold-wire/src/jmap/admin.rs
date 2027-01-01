@@ -1,5 +1,6 @@
-//! The administration (SCR-073, change 3): `Account/get`, `/query`, `/set`, `AuditLog/query` and `Domain/get`.
-//! None of these types has a state. `Account/offboard` has no type here: it comes with its own task card.
+//! The administration (SCR-073, change 3): `Account/get`, `/query`, `/set`, `/offboard`, `Device/revoke` with
+//! `"install"`, `AuditLog/query`, `Domain/get` and `Domain/set` (SCR-003, part a, decision 4). None of these
+//! types has a state.
 //!
 //! What holds a login or the name of a domain has no `Debug`, so that none comes into a log (INV-7).
 
@@ -7,9 +8,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::device::one_to_sixteen;
 use super::{Get, GetAnswer, Given, SetError, Updated, closed_list, never_null};
 use crate::text::{TextForm, text_form};
-use crate::{AccountId, Between, Budget, Error, UnsignedInt, read};
+use crate::{AccountId, Between, Budget, CreationId, DeviceId, Error, UnsignedInt, read};
 
 /// The `accountId` of every administration call and of its answer: `install`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -253,8 +255,48 @@ pub struct AccountSetAnswer {
     pub not_updated: BTreeMap<AccountId, SetError>,
 }
 
+/// The arguments of `Device/revoke` with `"install"`: devices of other accounts. The member's own call is
+/// [`DeviceRevoke`](super::DeviceRevoke).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AdminDeviceRevoke {
+    pub account_id: Install,
+    /// 1 to 16.
+    #[serde(deserialize_with = "one_to_sixteen")]
+    pub ids: Vec<DeviceId>,
+}
+
+/// The answer to it. Every member is there, empty when there is nothing to say.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AdminDeviceRevokeAnswer {
+    pub account_id: Install,
+    pub revoked: Vec<DeviceId>,
+    pub not_revoked: BTreeMap<DeviceId, SetError>,
+}
+
+/// The arguments of `Account/offboard`. There is no way back from it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AccountOffboard {
+    pub account_id: Install,
+    /// 1 to 16.
+    #[serde(deserialize_with = "one_to_sixteen")]
+    pub ids: Vec<AccountId>,
+}
+
+/// The answer to `Account/offboard`. Every member is there, empty when there is nothing to say.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AccountOffboardAnswer {
+    pub account_id: Install,
+    pub offboarded: Vec<AccountId>,
+    pub not_offboarded: BTreeMap<AccountId, SetError>,
+}
+
 closed_list! {
-    /// What was done (SCR-072, change 5, numbers 1 to 7; SCR-070, decision 10, numbers 8 and 9).
+    /// What was done (SCR-072, change 5, numbers 1 to 7; SCR-070, decision 10, numbers 8 and 9; SCR-003, part a,
+    /// decision 7, numbers 10 and 11).
     pub enum AuditAction {
         AccountSuspended = "accountSuspended",
         AccountReactivated = "accountReactivated",
@@ -265,6 +307,8 @@ closed_list! {
         OffboardingStarted = "offboardingStarted",
         InviteMade = "inviteMade",
         InviteWithdrawn = "inviteWithdrawn",
+        DomainAdded = "domainAdded",
+        DomainActivated = "domainActivated",
     }
 }
 
@@ -304,8 +348,9 @@ pub struct AuditEntry {
     #[serde(deserialize_with = "Option::deserialize")]
     pub actor: Option<AccountId>,
     pub action: AuditAction,
-    /// To whom it was done.
-    pub account: AccountId,
+    /// To whom it was done. `null` for an entry about a domain.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub account: Option<AccountId>,
     /// The new role, for [`AuditAction::RoleChanged`], and that of the invite, for [`AuditAction::InviteMade`]. No
     /// other action has one.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -313,6 +358,9 @@ pub struct AuditEntry {
     /// The new limit, for [`AuditAction::QuotaChanged`] only.
     #[serde(deserialize_with = "Option::deserialize")]
     pub quota_bytes: Option<UnsignedInt>,
+    /// The domain, for [`AuditAction::DomainAdded`] and [`AuditAction::DomainActivated`].
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub domain: Option<DomainId>,
 }
 
 closed_list! {
@@ -356,4 +404,56 @@ pub struct DomainObject {
         skip_serializing_if = "Option::is_none"
     )]
     pub state: Option<DomainState>,
+}
+
+/// The arguments of `Domain/set`. Nothing is removed.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DomainSet {
+    pub account_id: Install,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub create: Option<BTreeMap<CreationId, DomainCreate>>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub update: Option<BTreeMap<DomainId, DomainPatch>>,
+}
+
+/// A new domain. The type does not judge the name: the vault does, for this entry alone.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DomainCreate {
+    pub name: String,
+}
+
+/// What changes in a domain. A word that is no state is refused here; which states may be ordered, the vault says.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DomainPatch {
+    pub state: DomainState,
+}
+
+/// A domain that was made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DomainCreated {
+    pub id: DomainId,
+    pub state: DomainState,
+}
+
+/// The answer to `Domain/set`. Every member is there, empty when there is nothing to say.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DomainSetAnswer {
+    pub account_id: Install,
+    pub created: BTreeMap<CreationId, DomainCreated>,
+    pub not_created: BTreeMap<CreationId, SetError>,
+    pub updated: BTreeMap<DomainId, Updated>,
+    pub not_updated: BTreeMap<DomainId, SetError>,
 }

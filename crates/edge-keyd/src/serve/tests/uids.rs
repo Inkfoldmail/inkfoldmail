@@ -20,13 +20,12 @@ fn call(socket: PathBuf, uid: u32) {
         mine: uid,
         entries: Arc::default(),
         kept: Arc::default(),
+        _dir: None,
     };
     let mut client = match uid {
         OUT => Client::connect(&running.other()),
         _ => running.connect(),
     };
-    // The file belongs to root, so its `Drop` must not run.
-    std::mem::forget(running);
     match uid {
         SMTPD => {
             assert!(client.signs());
@@ -50,11 +49,10 @@ fn call(socket: PathBuf, uid: u32) {
 #[ignore = "needs root"]
 fn each_real_uid_gets_what_its_role_may_have() {
     if let Some(socket) = std::env::var_os(SOCKET) {
-        // Its own file says who this process is.
-        let own = new_path();
-        fs::write(&own, "").unwrap();
-        let uid = fs::metadata(&own).unwrap().uid();
-        fs::remove_file(&own).unwrap();
+        // Its own directory says who this process is.
+        let own = Dir::new();
+        let uid = fs::metadata(&own.0).unwrap().uid();
+        drop(own);
         return call(socket.into(), uid);
     }
     let running = dkim::start(FakeAudit::default(), |settings| {

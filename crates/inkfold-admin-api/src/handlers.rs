@@ -1,4 +1,5 @@
-//! `Account/get`, `/query`, `/set`, `AuditLog/query` and `Domain/get` (SCR-073, change 3). Who may see and
+//! `Account/get`, `/query`, `/set`, `/offboard`, `Device/revoke`, `AuditLog/query` and `Domain/get` (SCR-073,
+//! change 3). Who may see and
 //! change what is decided by [`AdminScope`], in the transaction that does it; nothing is decided again here.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,11 +39,12 @@ pub trait Limits {
 
 /// Runs one call that [`judge`](crate::judge) let through. `now` is the time in seconds since 1970.
 ///
-/// `Device/revoke` and `Account/offboard` have rows and no handler yet: `unknownMethod`.
+/// `Account/offboard` is one transaction for the call (ruled by the CTO, 2026-12-30): after a method error nothing
+/// is changed and nothing is logged.
 ///
 /// # Errors
 ///
-/// `invalidArguments`, `requestTooLarge`, `forbidden`, `unknownMethod` or `serverFail`. If a later part of an
+/// `invalidArguments`, `requestTooLarge`, `forbidden` or `serverFail`. If a later part of an
 /// `Account/set` fails after limits were ordered, the call is `forbidden` or `serverFail` and the orders stand
 /// (ruled by the CTO, 2026-12-30, corrected the same day). One that took effect is in the log; one that waits shows
 /// as `quotaPending` and is logged when it takes effect. Whoever may still read the accounts sees it through
@@ -80,9 +82,15 @@ fn handle_within(
             audit_log_query(scope, &arguments.into_type().map_err(invalid)?)
         }
         AdminMethod::DomainGet => domain_get(scope, arguments.into_type().map_err(invalid)?),
-        AdminMethod::DeviceRevoke | AdminMethod::AccountOffboard => {
-            Err(MethodErrorType::UnknownMethod)
+        AdminMethod::DeviceRevoke => {
+            device_revoke(scope, now, arguments.into_type().map_err(invalid)?)
         }
+        AdminMethod::AccountOffboard => {
+            account_offboard(scope, now, arguments.into_type().map_err(invalid)?)
+        }
+        // This crate may not name `InviteScope` (`xtask/layers.txt`), so the join card sends `Invite/set` to
+        // `vault-core` before it calls `handle`. To be here is a fault of that join (card T37e3, OP-2).
+        AdminMethod::InviteSet => Err(MethodErrorType::ServerFail),
     }
 }
 
@@ -291,23 +299,89 @@ fn account_set(
     written.ok_or(MethodErrorType::ServerFail)
 }
 
+fn device_revoke(
+    scope: &AdminScope<'_>,
+    now: i64,
+    request: wire::AdminDeviceRevoke,
+) -> Result<Answer, MethodErrorType> {
+    let ids = unique(request.ids);
+    let asked: Vec<_> = ids.iter().map(|id| tenancy::DeviceId(id.0)).collect();
+    let mut written = None;
+    scope
+        .revoke_devices(&asked, now, |outcomes| {
+            let mut done = wire::AdminDeviceRevokeAnswer {
+                account_id: Install,
+                revoked: Vec::new(),
+                not_revoked: BTreeMap::new(),
+            };
+            for (id, outcome) in ids.iter().zip(outcomes) {
+                match outcome {
+                    Ok(()) => done.revoked.push(*id),
+                    Err(refusal) => {
+                        done.not_revoked.insert(*id, set_error(*refusal));
+                    }
+                }
+            }
+            written = Answer::of(&done).ok();
+            written.is_some()
+        })
+        .map_err(failed)?;
+    written.ok_or(MethodErrorType::ServerFail)
+}
+
+fn account_offboard(
+    scope: &AdminScope<'_>,
+    now: i64,
+    request: wire::AccountOffboard,
+) -> Result<Answer, MethodErrorType> {
+    let mut done = wire::AccountOffboardAnswer {
+        account_id: Install,
+        offboarded: Vec::new(),
+        not_offboarded: BTreeMap::new(),
+    };
+    let ids = unique(request.ids);
+    let asked: Vec<_> = ids.iter().map(|id| tenancy::AccountId(id.0)).collect();
+    let mut written = None;
+    scope
+        .offboard(&asked, now, |outcomes| {
+            for (id, outcome) in ids.iter().zip(outcomes) {
+                match outcome {
+                    Ok(()) => done.offboarded.push(*id),
+                    Err(refusal) => {
+                        done.not_offboarded.insert(*id, set_error(*refusal));
+                    }
+                }
+            }
+            written = Answer::of(&done).ok();
+            written.is_some()
+        })
+        .map_err(failed)?;
+    written.ok_or(MethodErrorType::ServerFail)
+}
+
 /// Puts what became of one entry into the answer.
 fn enter(done: &mut wire::AccountSetAnswer, id: wire::AccountId, outcome: Result<(), Refusal>) {
+    match outcome {
+        Ok(()) => {
+            done.updated.insert(id, wire::Updated::AsAsked);
+        }
+        Err(refusal) => {
+            done.not_updated.insert(id, set_error(refusal));
+        }
+    }
+}
+
+fn set_error(refusal: Refusal) -> SetError {
     let invalid = |property: &str| SetError::InvalidProperties {
         properties: vec![property.to_owned()],
     };
-    let error = match outcome {
-        Ok(()) => {
-            done.updated.insert(id, wire::Updated::AsAsked);
-            return;
-        }
-        Err(Refusal::NotFound) => SetError::Only(SetErrorName::NotFound),
-        Err(Refusal::Forbidden) => SetError::Only(SetErrorName::Forbidden),
-        Err(Refusal::State) => invalid("state"),
-        Err(Refusal::Role) => invalid("role"),
-        Err(Refusal::Limit) => invalid("quotaBytes"),
-    };
-    done.not_updated.insert(id, error);
+    match refusal {
+        Refusal::NotFound => SetError::Only(SetErrorName::NotFound),
+        Refusal::Forbidden => SetError::Only(SetErrorName::Forbidden),
+        Refusal::State => invalid("state"),
+        Refusal::Role => invalid("role"),
+        Refusal::Limit => invalid("quotaBytes"),
+    }
 }
 
 fn audit_log_query(
@@ -346,6 +420,8 @@ fn audit_entry(entry: &tenancy::Entry) -> Result<wire::AuditEntry, MethodErrorTy
         "offboardingStarted" => A::OffboardingStarted,
         "inviteMade" => A::InviteMade,
         "inviteWithdrawn" => A::InviteWithdrawn,
+        "domainAdded" => A::DomainAdded,
+        "domainActivated" => A::DomainActivated,
         _ => return Err(MethodErrorType::ServerFail),
     };
     Ok(wire::AuditEntry {
@@ -353,9 +429,13 @@ fn audit_entry(entry: &tenancy::Entry) -> Result<wire::AuditEntry, MethodErrorTy
         at: number(entry.at)?,
         actor: entry.actor.map(|id| wire::AccountId(id.0)),
         action,
-        account: wire::AccountId(entry.account.0),
+        account: entry.account.map(|id| wire::AccountId(id.0)),
         role: entry.role.map(role),
         quota_bytes: entry.quota.map(|limit| number(limit.get())).transpose()?,
+        domain: entry
+            .domain
+            .map(|id| number(id).map(wire::DomainId))
+            .transpose()?,
     })
 }
 

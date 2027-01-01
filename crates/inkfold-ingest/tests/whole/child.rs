@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, SystemTime};
 
 use inkfold_evp::{AuditHead, FRAME, HANDSHAKE, PING_EVERY, SILENT};
-use inkfold_ingest::{Ingest, Links, Listen, Port, Terms, Times};
-use inkfold_store::{AccountUuid, InsertDelivery, LimitSet, SetQuotaLimit};
+use inkfold_ingest::{Ingest, Links, Listen, OutSaid, Own, OwnFrame, OwnLink, Port, Terms, Times};
+use inkfold_store::{AccountUuid, InsertDelivery, LimitSet, PushHandles, PushSink, SetQuotaLimit};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Builder;
 use tokio::sync::watch;
@@ -53,6 +53,36 @@ impl Port for Heard {
     }
 }
 
+/// The vault has nothing of its own to say here.
+struct Quiet;
+
+impl Own for Quiet {
+    type Link = Self;
+    fn start(&self, _: usize) -> Self {
+        Quiet
+    }
+}
+
+impl OwnLink for Quiet {
+    fn ready(&self) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
+    fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
+        std::future::ready(None)
+    }
+    fn heard(&self, _: OutSaid) -> bool {
+        true
+    }
+    fn written(&self) {}
+}
+
+/// No push here.
+struct NoPush;
+
+impl PushSink for NoPush {
+    fn committed(&self, _: AccountUuid, _: PushHandles) {}
+}
+
 /// The child's end of the two pipes: `raise` sets the quota limit. When the parent is gone, so is the child.
 fn obey(limit: &SetQuotaLimit) {
     for line in std::io::stdin().lock().lines() {
@@ -85,7 +115,7 @@ fn the_vault_process() {
         Some((u128::from(started) << 64 | u128::from(name)).to_le_bytes())
     };
     let insert = InsertDelivery::made_by_vault_core(Arc::clone(&store), random);
-    let take = Arc::new(Ingest::new(insert));
+    let take = Arc::new(Ingest::new(insert, Arc::new(NoPush)));
     let limit = SetQuotaLimit::made_by_vault_core(Arc::clone(&store));
     std::thread::spawn(move || obey(&limit));
     let runtime = Builder::new_current_thread().enable_all().build().unwrap();
@@ -106,7 +136,7 @@ fn the_vault_process() {
         let runs = migration.subscribe();
         let mut links = Links::new(1);
         match links
-            .serve(&socket, &take, &Heard, &|_| {}, &runs, terms)
+            .serve(&socket, &take, &Heard, &Quiet, &|_| {}, &runs, terms)
             .await {}
     });
 }

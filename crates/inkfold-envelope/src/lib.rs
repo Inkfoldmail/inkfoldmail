@@ -3,14 +3,16 @@
 //!
 //! The header and the order of the reader's checks are those of SCR-046. **Not reviewed by a
 //! cryptographer.** The plaintext and the routing bytes are bytes to `seal` and `open`: [`Plaintext`] has the
-//! fields of the plaintext, those of the routing record are in `inkfold-wire`, and padding comes with T05c. The
-//! interface is provisional until the contracts are frozen.
+//! fields of the plaintext, those of the routing record are in `inkfold-wire`. [`smallest_bucket`] says which
+//! padding bucket a message gets (SCR-138); `inkfold-pgp` pads it (card T05c). The interface is provisional
+//! until the contracts are frozen.
 
 mod error;
 mod plaintext;
 
 use inkfold_crypto::hpke::{self, Secret, Suite};
 use inkfold_crypto::labels;
+pub use inkfold_wire::SizeBucket;
 
 pub use error::Error;
 pub use plaintext::{
@@ -33,6 +35,16 @@ pub const BUCKET_SIZES: [usize; 8] = [
     16 << 20,
     64 << 20,
 ];
+
+/// The smallest bucket whose size is at least `smallest_body`, or `None` above the largest: nothing is
+/// sealed then. `smallest_body` is what `inkfold_pgp::smallest_body` gives for the length of the message.
+#[must_use]
+pub fn smallest_bucket(smallest_body: u64) -> Option<SizeBucket> {
+    let number = BUCKET_SIZES
+        .iter()
+        .position(|&size| size as u64 >= smallest_body)?;
+    SizeBucket::try_from(u8::try_from(number).ok()?).ok()
+}
 
 /// The routing record as it is stored, byte for byte. An envelope opens only beside the routing bytes it
 /// was sealed with. It has no `Debug`, because the bytes name an account.

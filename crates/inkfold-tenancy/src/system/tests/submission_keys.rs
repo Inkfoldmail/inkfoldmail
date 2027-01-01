@@ -47,3 +47,17 @@ fn a_key_that_comes_meanwhile_is_not_deleted() {
     .unwrap();
     assert_eq!(db.newest_submission_key(), Ok(Some(b"new".to_vec())));
 }
+
+#[test]
+fn every_kept_key_is_given_newest_first() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    assert_eq!(db.submission_keys(), Ok(Vec::new()));
+    for key in [b"old", b"mid", b"new"] {
+        db.add_submission_key(key).unwrap();
+    }
+    assert_eq!(
+        db.submission_keys(),
+        Ok(vec![b"new".to_vec(), b"mid".to_vec(), b"old".to_vec()])
+    );
+}

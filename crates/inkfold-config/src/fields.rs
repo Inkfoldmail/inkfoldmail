@@ -18,14 +18,22 @@ mod tests;
 /// Where [`Schema`] has a list.
 pub(crate) const LISTS: Lists = Lists {
     arrays: &["edge_certificates"],
-    tables: &[&["dkim"], &["edge", "seal_keys"]],
+    tables: &[&["dkim"], &["edge", "seal_keys"], &["pins"]],
 };
 
 /// The spec's 8 GB (B5.3).
 const SPOOL_BYTES: u64 = 8_000_000_000;
 
-/// The most a test install has keys for (SCR-074, part 2, rule 6), and the number in the sum of SCR-033, decision 1.
-const MAX_DKIM: usize = 7;
+/// The number of `domains` of the Directory (SCR-088), for every install (SCR-003, part a, decision 6). In the sum of
+/// SCR-033, decision 1, it is 160 items for 20 `dkim` entries: 434 without the list `pins`, and 1,934 with its 250
+/// entries, below the 2,048 of the budget (SCR-004, part b, K1).
+const MAX_DKIM: usize = 20;
+
+/// One for each account that an install can have (SCR-004, part b, K1).
+const MAX_PINS: usize = 250;
+
+/// The bytes of the certificate of the listener for clients, at most (SCR-112, decision 2).
+const MAX_CLIENT_CERTIFICATE: usize = 2_048;
 
 /// The one schema.
 #[derive(Deserialize)]
@@ -43,6 +51,8 @@ pub(crate) struct Schema {
     link: Option<LinkText>,
     client: Option<ClientText>,
     public: Option<PublicText>,
+    #[serde(default)]
+    pins: Vec<PinText>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +103,7 @@ struct ClientText {
     api_name: String,
     web_name: Option<String>,
     web_listen: Option<String>,
+    certificate: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -100,6 +111,13 @@ struct ClientText {
 struct PublicText {
     gate_listen: String,
     pages_listen: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinText {
+    account: String,
+    aik: String,
 }
 
 /// Every value of one file, each in its range.
@@ -112,6 +130,7 @@ pub(crate) struct Fields {
     pub(crate) link: Option<Link>,
     pub(crate) client: Option<Client>,
     pub(crate) public: Option<Public>,
+    pub(crate) pins: Vec<Pin>,
 }
 
 /// How clients reach the vault (M-9).
@@ -178,6 +197,8 @@ pub struct Client {
     pub api_name: HostName,
     /// `web_name`, which is not `api_name`, and `web_listen`. The file has both or neither.
     pub web: Option<(HostName, SocketAddr)>,
+    /// The certificate of the listener for clients: DER, not looked into.
+    pub certificate: Option<Vec<u8>>,
 }
 
 /// The table `public`.
@@ -185,6 +206,19 @@ pub struct Client {
 pub struct Public {
     pub gate_listen: SocketAddr,
     pub pages_listen: SocketAddr,
+}
+
+/// One entry of the list `pins`: the account identity key that the edge takes for one account. No account and no key is
+/// in the list twice. It has no `Debug` (INV-7):
+///
+/// ```compile_fail,E0277
+/// fn shown<T: core::fmt::Debug>() {}
+/// shown::<inkfold_config::Pin>();
+/// ```
+#[derive(Clone)]
+pub struct Pin {
+    pub account: [u8; 16],
+    pub aik: [u8; 32],
 }
 
 impl Schema {
@@ -213,6 +247,7 @@ impl Schema {
                     pages_listen: reached(&text.pages_listen)?,
                 })
             })?,
+            pins: pins(self.pins).ok_or(Error::Value)?,
         })
     }
 }
@@ -266,6 +301,23 @@ fn dkim(list: Vec<DkimText>) -> Option<Vec<Dkim>> {
     Some(entries)
 }
 
+fn pins(list: Vec<PinText>) -> Option<Vec<Pin>> {
+    if list.len() > MAX_PINS {
+        return None;
+    }
+    let mut entries: Vec<Pin> = Vec::with_capacity(list.len());
+    for text in list {
+        let account: [u8; 16] = hex(&text.account)?.try_into().ok()?;
+        let aik = key(&text.aik)?;
+        let twice = |entry: &Pin| entry.account == account || entry.aik == aik;
+        if entries.iter().any(twice) {
+            return None;
+        }
+        entries.push(Pin { account, aik });
+    }
+    Some(entries)
+}
+
 fn link(text: &LinkText) -> Option<Link> {
     if !(1..=2).contains(&text.edge_certificates.len()) {
         return None;
@@ -295,10 +347,17 @@ fn client(text: ClientText) -> Option<Client> {
     if web.as_ref().is_some_and(|(name, _)| *name == api_name) {
         return None;
     }
+    let certificate = match text.certificate {
+        Some(text) => {
+            Some(hex(&text).filter(|der| (1..=MAX_CLIENT_CERTIFICATE).contains(&der.len()))?)
+        }
+        None => None,
+    };
     Some(Client {
         listen: reached(&text.listen)?,
         api_name,
         web,
+        certificate,
     })
 }
 

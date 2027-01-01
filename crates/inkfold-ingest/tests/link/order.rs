@@ -177,9 +177,9 @@ fn what_came_whole_before_a_refused_frame_is_answered_and_nothing_behind_it_is_r
     }
 }
 
-/// Until card T25c takes them.
+/// The holder of [`OwnLink::heard`] judges them.
 #[test]
-fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
+fn a_frame_of_outgoing_mail_is_passed_on() {
     let store = EdgeToVault::OutStore(OutStore {
         store: [1; 16],
         accepted: 1,
@@ -187,15 +187,16 @@ fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
     let status = EdgeToVault::OutStatus(OutStatus {
         submission_id: [1; 16],
         account: Uuid([2; 16]),
-        code: OutCode::Send,
+        code: OutCode::Send(1),
     });
     for frame in [store, status] {
         paused(async {
             let vault = Vault::new(Arc::new(Shelf::default()));
             let (mut edge, link) = vault.link();
             edge.say(&bytes(&frame)).await;
-            let refused = End::Refused(FrameError::UnknownType);
-            assert_eq!(end(link).await, refused);
+            edge.only_pong().await;
+            assert!(!link.is_finished());
+            assert_eq!(vault.own.state.lock().unwrap().heard, 1);
         });
     }
 }

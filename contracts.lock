@@ -1,11 +1,15 @@
 # SHA-256 of every contract file (spec B11.4). Written by `cargo xtask contract-hash --update`.
 # A change here needs an accepted SCR (scr/README.md).
-937675c92e58ff86100121177b6af79a130de39d7ac60cafd1ec445ef00752f4  spec/account.sql
+dd945731d2e0a396b9043b7b48bab4018ab7e9c998149459cf5076f0affc6556  spec/account.sql
 dbe6042c30017d0811473207882d5127f5fb1652ae65a62c0197ab99afff0aa2  spec/auth.sql
-6df41a2715783b5d6943f901bc1bdff39e85388edb6ac36578ecd7d00bc4b9de  spec/system.sql
+a548d1495227d8fb99c8664c5cb06c3ffdc4a1c01db8341b52e7fc821bf221ce  spec/system.sql
+cc0a70cdad05422883af2fb57a515b0deb01d4e4229a0ec4b334c924c5989f7b  vectors/address/mailbox.txt
 6a68e1137e8d1a801304671e8b52d7982b7b5855c76155f703484a10355c0e44  vectors/ark.json
 f8c793cc7fbdbc83bee873c8a5134fcc493b3f964a54848a5fefb9b789e5675b  vectors/ark.py
 71e9f109b3b4aa046acdb6cb8dde44fc10924a10f562ec228b8f44d2053b99f4  vectors/public-seeds.txt
+febe6234fa16fa893039a122d8c40a104738e73b31ae9cf9da7373a4aa715404  vectors/third-party/addresses/README.md
+eb6a86019369dfaa928ce6122a9ffa64a60478654ea3122efd146892695d955b  vectors/third-party/addresses/iana-ipv4-special-registry-1.csv
+bf56772aef97fbf9b4a27c98b8511f2bb1ba96da4b9ccc12ab203a2496faba66  vectors/third-party/addresses/iana-ipv6-special-registry-1.csv
 7e54f9a92d571aeeb4350ab3c5f122cd82b3028e8058834c5392ec6a996569a4  vectors/third-party/authcheck/README.md
 67342cd6f00816a82da19bd0cf97eab8783b6accd6130ed7448fb9f8fa68ca80  vectors/third-party/authcheck/arc-validation-tests.LICENSE
 aa616b2f4dce12a2298f9bb3755e5067a0e988ac99e6e37da1badcc4dff54ccd  vectors/third-party/authcheck/arc-validation-tests.json

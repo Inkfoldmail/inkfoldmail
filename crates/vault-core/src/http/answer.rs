@@ -8,11 +8,12 @@ use std::time::Duration;
 use hyper::body::{Body, Bytes, Frame, SizeHint};
 use hyper::header::{
     ALLOW, CACHE_CONTROL, CONNECTION, CONTENT_DISPOSITION, CONTENT_TYPE, HeaderName, HeaderValue,
-    WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
+    RETRY_AFTER, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::{Response, StatusCode};
 use tokio::sync::mpsc::Receiver;
 use tokio::time::{Sleep, sleep};
+use zeroize::Zeroize;
 
 use super::ceiling::AnswerShare;
 
@@ -50,6 +51,14 @@ pub enum Refusal {
     /// `maxConcurrentUpload`.
     TooManyUploads,
     OverQuota,
+    /// A password change that must wait so many seconds.
+    Wait(u64),
+    /// A login that did not work, also a finish without a start.
+    LoginFailed,
+    /// The invite was used with another body (SCR-070, decision 6).
+    InviteUsed,
+    DeviceExists,
+    EdgeUnreachable,
     Fault,
 }
 
@@ -121,6 +130,26 @@ impl Refusal {
                 StatusCode::FORBIDDEN,
                 r#"{"type":"urn:ietf:params:jmap:error:overQuota","status":403}"#,
             ),
+            Self::Wait(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"type":"urn:ietf:params:jmap:error:rateLimit","status":429}"#,
+            ),
+            Self::LoginFailed => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:loginFailed","status":403}"#,
+            ),
+            Self::InviteUsed => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:inviteUsed","status":403}"#,
+            ),
+            Self::DeviceExists => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:deviceExists","status":403}"#,
+            ),
+            Self::EdgeUnreachable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                r#"{"type":"urn:x-inkfoldmail:error:edgeUnreachable","status":503}"#,
+            ),
             Self::Fault => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"type":"urn:ietf:params:jmap:error:serverFail","status":500}"#,
@@ -146,8 +175,12 @@ pub enum Answer {
     Refused(Refusal),
     /// `200` with these bytes, which are JSON.
     Done(Vec<u8>),
+    /// As `Done`, for bytes that are wiped when they are sent.
+    Secret(Secret),
     /// `200` with a blob.
     Blob(Pieces),
+    /// `200` with bytes of this content type that are the same for everybody.
+    File(&'static str, Bytes),
     /// `204`.
     Nothing,
 }
@@ -158,11 +191,43 @@ impl fmt::Debug for Answer {
         match self {
             Self::Refused(refusal) => refusal.fmt(f),
             Self::Done(bytes) => write!(f, "Done({} bytes)", bytes.len()),
+            Self::Secret(secret) => write!(f, "Secret({} bytes)", secret.0.len()),
             Self::Blob(blob) => write!(f, "Blob({} bytes)", blob.left),
+            Self::File(_, bytes) => write!(f, "File({} bytes)", bytes.len()),
             Self::Nothing => f.write_str("Nothing"),
         }
     }
 }
+
+/// The bytes of an answer with tokens. Wiped on drop: `hyper` drops them when it has taken them into its own buffer,
+/// which we cannot wipe.
+pub struct Secret(Vec<u8>);
+
+impl Secret {
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+}
+
+impl AsRef<[u8]> for Secret {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.as_mut_slice().zeroize();
+        #[cfg(test)]
+        WIPED.with_borrow_mut(|wiped| wiped.push(self.0.clone()));
+        // The spare room too.
+        self.0.zeroize();
+    }
+}
+
+// What each `Secret` of this thread had in it after its wipe.
+#[cfg(test)]
+thread_local!(pub static WIPED: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) });
 
 /// A nonce for a proof: visible ASCII, so that writing it into its field cannot fail.
 #[derive(Clone, PartialEq, Eq)]
@@ -189,7 +254,7 @@ impl Nonce {
 /// `share` is held until the last byte of the answer is sent or given up.
 ///
 /// `closes`: the server will not read the rest of the request, so a refusal ends the connection and says so.
-pub fn respond(
+pub(super) fn respond(
     answer: Answer,
     share: Option<AnswerShare>,
     nonce: Option<Nonce>,
@@ -205,11 +270,24 @@ pub fn respond(
             response.headers_mut().insert(CONTENT_TYPE, JSON);
             return response;
         }
+        Answer::Secret(secret) => {
+            let body = Content::Whole(Some(Bytes::from_owner(secret)));
+            let mut response = finish(StatusCode::OK, body, nonce);
+            response.headers_mut().insert(CONTENT_TYPE, JSON);
+            return response;
+        }
         Answer::Blob(blob) => {
             let mut response = finish(StatusCode::OK, Content::Blob(blob), nonce);
             let fields = response.headers_mut();
             fields.insert(CONTENT_TYPE, OCTETS);
             fields.insert(CONTENT_DISPOSITION, BLOB);
+            return response;
+        }
+        Answer::File(kind, bytes) => {
+            let body = Content::Whole(Some(bytes));
+            let mut response = finish(StatusCode::OK, body, nonce);
+            let kind = HeaderValue::from_static(kind);
+            response.headers_mut().insert(CONTENT_TYPE, kind);
             return response;
         }
         Answer::Nothing => return finish(StatusCode::NO_CONTENT, Content::Whole(None), nonce),
@@ -227,10 +305,19 @@ pub fn respond(
     if let Refusal::WrongMethod(method) = refusal {
         fields.insert(ALLOW, HeaderValue::from_static(method));
     }
+    if let Refusal::Wait(seconds) = refusal {
+        fields.insert(RETRY_AFTER, HeaderValue::from(seconds));
+    }
     if let Some(challenge) = refusal.challenge() {
         fields.insert(WWW_AUTHENTICATE, HeaderValue::from_static(challenge));
     }
     response
+}
+
+/// An answer as it is written, for the tests outside `http`.
+#[cfg(test)]
+pub(crate) fn written(answer: Answer) -> Response<Content> {
+    respond(answer, None, None, false)
 }
 
 /// The fields that every answer of ours has.
@@ -320,5 +407,32 @@ impl Body for Content {
             Self::Blob(blob) => Ok(blob.left),
         };
         bytes.map_or_else(|_| SizeHint::default(), SizeHint::with_exact)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::poll_fn;
+
+    use super::*;
+
+    /// The bytes of an answer with tokens are wiped when the last of them is dropped, and not before.
+    #[test]
+    fn inv_7_the_bytes_of_an_answer_with_tokens_are_wiped_when_sent() {
+        let answer = Answer::Secret(Secret::new(b"tokens".to_vec()));
+        assert_eq!(format!("{answer:?}"), "Secret(6 bytes)");
+        let mut response = respond(answer, None, None, false);
+        let body = Pin::new(response.body_mut());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut body = body;
+        let frame = runtime.block_on(poll_fn(|cx| body.as_mut().poll_frame(cx)));
+        let sent = frame.unwrap().unwrap().into_data().unwrap();
+        drop(response);
+        assert_eq!(&sent[..], b"tokens");
+        assert!(WIPED.with_borrow(Vec::is_empty));
+        drop(sent);
+        assert_eq!(WIPED.take(), [vec![0; 6]]);
     }
 }

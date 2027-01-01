@@ -219,6 +219,25 @@ fn is_domain(name: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with("xn--"))
 }
 
+/// Whether a new domain may have this name (SCR-003, part a, decision 4). It is stricter than [`is_domain`], which
+/// reads a Directory, and takes no name that the configuration refuses. A capital letter is refused and not lowered.
+#[must_use]
+pub fn is_new_domain(name: &str) -> bool {
+    let allowed = |byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
+    // The length first (INV-5).
+    name.len() <= MAX_DOMAIN_LEN
+        && name
+            .rsplit_once('.')
+            .is_some_and(|(_, last)| !last.bytes().all(|byte| byte.is_ascii_digit()))
+        && name.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && label.bytes().all(allowed)
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && !label.starts_with("xn--")
+        })
+}
+
 /// A Directory whose signature and form hold. Whether the edge takes it says [`decide`], and only what that gives can be
 /// asked for an address.
 pub struct Directory {
@@ -387,6 +406,13 @@ impl Current {
         &self.0
     }
 
+    /// Whether `domain`, in any case of letters, is one of the Directory's domains. The comparison of the lookup.
+    #[must_use]
+    pub fn has_domain(&self, domain: &[u8]) -> bool {
+        let lowered = || domain.iter().map(u8::to_ascii_lowercase);
+        self.0.domains.iter().any(|name| name.bytes().eq(lowered()))
+    }
+
     /// Looks up a mailbox, given as the address parser gives its two halves: without quotes and comments, and with
     /// nothing cut off or lowered. `now` is as in [`decide`].
     ///
@@ -421,10 +447,11 @@ impl Current {
 }
 
 /// The `hmac_addr` of an address, for whoever makes a [`Row`]. The halves are as in [`Current::find`], and `domains` are
-/// those that go into the Directory. `None` if the install can have no such address: what the lookup never finds, and a
+/// all domains of the install, also those that are not active. `None` if the install can have no such address: what the lookup never finds, and a
 /// local part with a `+`, because the lookup cuts that off.
 ///
-/// The caller bounds the text of the address before this call (INV-5), and neither stores nor logs it.
+/// The caller bounds the text of the address before this call (INV-5), and does not log it. It does not store it either,
+/// but for a primary address, whose text is also the account's login (SCR-003, part a, decision 1).
 #[must_use]
 pub fn row_key(
     dir_key: &[u8; 32],

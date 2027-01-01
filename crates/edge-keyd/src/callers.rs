@@ -5,13 +5,13 @@ use std::fmt;
 inkfold_obs::claim_carries_no_mail_data! {
     /// A process that may connect.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Role { EdgeSmtpd, EdgeOut }
+    pub enum Role { EdgeSmtpd, EdgeOut, EdgeSpool }
 }
 
 inkfold_obs::claim_carries_no_mail_data! {
     /// What a request asks for.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Operation { SignTls, SignSeal, SignDkim }
+    pub enum Operation { SignTls, SignSeal, SignDkim, SignLink }
 }
 
 impl Role {
@@ -21,6 +21,7 @@ impl Role {
             (self, operation),
             (Self::EdgeSmtpd, Operation::SignTls | Operation::SignSeal)
                 | (Self::EdgeOut, Operation::SignDkim)
+                | (Self::EdgeSpool, Operation::SignLink)
         )
     }
 }
@@ -36,10 +37,12 @@ pub enum Caller {
 }
 
 /// The UID of each role.
+#[expect(clippy::struct_field_names, reason = "each field is the UID of a role")]
 #[derive(Debug)]
 pub struct Callers {
     edge_smtpd: u32,
     edge_out: u32,
+    edge_spool: u32,
 }
 
 /// Two roles have one UID, or a role has UID 0. Each process of the edge has a UID of its own (B3.1).
@@ -55,13 +58,19 @@ impl fmt::Display for UidsRefused {
 impl std::error::Error for UidsRefused {}
 
 impl Callers {
-    pub fn new(edge_smtpd: u32, edge_out: u32) -> Result<Self, UidsRefused> {
-        if edge_smtpd == edge_out || edge_smtpd == 0 || edge_out == 0 {
+    pub fn new(edge_smtpd: u32, edge_out: u32, edge_spool: u32) -> Result<Self, UidsRefused> {
+        let uids = [edge_smtpd, edge_out, edge_spool];
+        if edge_smtpd == edge_out
+            || edge_spool == edge_smtpd
+            || edge_spool == edge_out
+            || uids.contains(&0)
+        {
             return Err(UidsRefused);
         }
         Ok(Self {
             edge_smtpd,
             edge_out,
+            edge_spool,
         })
     }
 
@@ -70,6 +79,8 @@ impl Callers {
             Some(Role::EdgeSmtpd)
         } else if uid == self.edge_out {
             Some(Role::EdgeOut)
+        } else if uid == self.edge_spool {
+            Some(Role::EdgeSpool)
         } else {
             None
         }
@@ -80,15 +91,18 @@ impl Callers {
 mod tests {
     use super::*;
 
+    /// Three since card T13f.
     #[test]
     fn only_the_two_uids_have_a_role() {
-        let callers = Callers::new(71, 72).unwrap();
+        let callers = Callers::new(71, 72, 75).unwrap();
         for (uid, role) in [
             (71, Some(Role::EdgeSmtpd)),
             (72, Some(Role::EdgeOut)),
             (0, None),
             (70, None),
             (73, None),
+            (75, Some(Role::EdgeSpool)),
+            (74, None),
             (u32::MAX, None),
         ] {
             assert_eq!(callers.role(uid), role, "{uid}");
@@ -115,9 +129,17 @@ mod tests {
 
     #[test]
     fn a_shared_uid_and_uid_0_are_refused() {
-        for (edge_smtpd, edge_out) in [(71, 71), (0, 72), (71, 0), (0, 0)] {
-            let refused = Callers::new(edge_smtpd, edge_out).unwrap_err();
-            assert_eq!(refused, UidsRefused, "{edge_smtpd} {edge_out}");
+        for [smtpd, out, spool] in [
+            [71, 71, 75],
+            [0, 72, 75],
+            [71, 0, 75],
+            [0, 0, 75],
+            [75, 72, 75],
+            [71, 75, 75],
+            [71, 72, 0],
+        ] {
+            let refused = Callers::new(smtpd, out, spool).unwrap_err();
+            assert_eq!(refused, UidsRefused, "{smtpd} {out} {spool}");
         }
         assert_eq!(
             UidsRefused.to_string(),

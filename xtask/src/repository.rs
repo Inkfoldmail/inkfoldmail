@@ -8,7 +8,8 @@ use std::process::Command;
 use crate::cargo::{self, Package};
 use crate::gates::STAR_CRATES;
 use crate::git;
-use crate::rust::{group, tokens};
+use crate::layers::{Source, product_sources};
+use crate::rust::{group, product, tokens};
 
 /// Copied from the table in spec B4, with the rows that SCR-089 and SCR-067 add: crate, marked ★, workstream.
 const LIBRARIES: [(&str, bool, &str); 28] = [
@@ -251,6 +252,290 @@ fn inv_9_only_the_two_ends_of_the_link_turn_the_pins_on() {
     // Off unless somebody asks for it.
     let evp = packages.iter().find(|p| p.name == "inkfold-evp").unwrap();
     assert!(evp.features.contains_key("tls") && !evp.features.contains_key("default"));
+}
+
+/// The product code that builds a configuration of `rustls` with the versions that the library has by itself.
+fn takes_the_default_versions(sources: &[Source]) -> Vec<&str> {
+    let takes = |source: &&Source| {
+        let tokens = product(&tokens(&source.text));
+        tokens.contains(&"with_safe_default_protocol_versions")
+            || tokens.windows(4).any(|words| {
+                matches!(
+                    words,
+                    ["ClientConfig" | "ServerConfig", ":", ":", "builder"]
+                )
+            })
+    };
+    let found = sources.iter().filter(takes);
+    found.map(|source| source.path.as_str()).collect()
+}
+
+/// SCR-109, section 3: outgoing mail turns `tls12` of `rustls` on, and cargo then builds it into every program. What
+/// holds the link and the listeners at TLS 1.3 is the list of versions that each configuration names. This is a
+/// tripwire for a new configuration and no more: the tests of each configuration are what hold its versions.
+#[test]
+fn inv_9_every_configuration_of_rustls_names_its_versions() {
+    let source = |text: &str| Source {
+        package: "made-up".into(),
+        path: "crates/made-up/src/lib.rs".into(),
+        text: text.into(),
+    };
+    for bad in [
+        "fn a() { ClientConfig::builder_with_provider(p).with_safe_default_protocol_versions(); }",
+        "fn a() { rustls::ClientConfig::builder().with_root_certificates(r); }",
+        "fn a() { ServerConfig :: builder () ; }",
+    ] {
+        let found = [source(bad)];
+        assert_eq!(
+            takes_the_default_versions(&found),
+            ["crates/made-up/src/lib.rs"],
+            "{bad}"
+        );
+    }
+    let fine = [source(
+        "// ClientConfig::builder()
+        fn a() { ClientConfig::builder_with_provider(p).with_protocol_versions(&[&TLS13]); }
+        #[cfg(test)] mod tests { fn b() { ClientConfig::builder(); } }",
+    )];
+    assert_eq!(takes_the_default_versions(&fine), [""; 0]);
+
+    let (product, doubts) = product_sources(root(), &packages()).unwrap();
+    assert_eq!(doubts, [""; 0]);
+    assert_eq!(takes_the_default_versions(&product), [""; 0]);
+    // A client of a test takes them, and its file is no product code.
+    let helper = "crates/vault-core/src/http/tls/tests.rs";
+    let text = fs::read_to_string(root().join(helper)).unwrap();
+    assert!(text.contains(".with_safe_default_protocol_versions()"));
+    assert!(product.iter().all(|source| source.path != helper));
+}
+
+/// The files of `edge-out` but `tls.rs` that call `dangerous()` of `rustls`.
+fn dangerous_outside_tls(sources: &[(String, String)]) -> Vec<&str> {
+    let calls = |(path, text): &&(String, String)| {
+        path.starts_with("crates/edge-out/")
+            && path != "crates/edge-out/src/tls.rs"
+            && tokens(text).contains(&"dangerous")
+    };
+    let found = sources.iter().filter(calls);
+    found.map(|(path, _)| path.as_str()).collect()
+}
+
+/// Card T23b4b: one file of `edge-out` decides what is not checked.
+#[test]
+fn only_tls_rs_of_edge_out_calls_dangerous() {
+    let call = "fn a() { builder.dangerous().with_custom_certificate_verifier(v); }";
+    let file = |path: &str, text: &str| (path.to_owned(), text.to_owned());
+    let made_up = [
+        file("crates/edge-out/src/connect.rs", call),
+        file("crates/edge-out/src/tls/tests.rs", call),
+        file("crates/edge-out/src/tls.rs", call),
+        file("crates/inkfold-evp/src/pinned.rs", call),
+        file("crates/edge-out/src/main.rs", "// dangerous()"),
+    ];
+    assert_eq!(
+        dangerous_outside_tls(&made_up),
+        [
+            "crates/edge-out/src/connect.rs",
+            "crates/edge-out/src/tls/tests.rs"
+        ]
+    );
+    assert_eq!(dangerous_outside_tls(&sources()), [""; 0]);
+}
+
+/// The product files of `edge-out` but `attempt.rs` that begin a conversation on port 25: they call `transact`, or
+/// connect with `mail` or `mail_by`. The files that define them are left their own.
+fn port_25_outside_attempt(sources: &[Source]) -> Vec<&str> {
+    let begins = |source: &&Source| {
+        let path = source.path.as_str();
+        if !path.starts_with("crates/edge-out/src/") || path == "crates/edge-out/src/attempt.rs" {
+            return false;
+        }
+        let tokens = product(&tokens(&source.text));
+        // A glob or another name for the module would hide the call.
+        let imported = (0..tokens.len()).any(|at| match tokens[at..] {
+            ["connect", ":", ":", "mail" | "*", ..] | ["connect", "as", ..] => true,
+            ["connect", ":", ":", "{", ..] => {
+                let group = group(&tokens[at + 3..]);
+                group.contains(&"mail")
+                    || group.contains(&"*")
+                    || group.windows(2).any(|two| two == ["self", "as"])
+            }
+            _ => false,
+        });
+        (path != "crates/edge-out/src/client.rs" && tokens.contains(&"transact"))
+            || (path != "crates/edge-out/src/connect.rs"
+                && (imported || tokens.contains(&"mail_by")))
+    };
+    let found = sources.iter().filter(begins);
+    found.map(|source| source.path.as_str()).collect()
+}
+
+/// Card T24f2a: one file of `edge-out` holds what may go to port 25, so that no stream of port 443 reaches it.
+#[test]
+fn only_attempt_rs_of_edge_out_begins_a_conversation_on_port_25() {
+    let source = |path: &str, text: &str| Source {
+        package: "edge-out".into(),
+        path: path.into(),
+        text: text.into(),
+    };
+    let transacts = "fn a() { transact(&t, &l, s, h, b); }";
+    let connects = "fn a() { connect::mail(address, own, &state); }";
+    let made_up = [
+        source("crates/edge-out/src/service.rs", transacts),
+        source("crates/edge-out/src/steps.rs", connects),
+        source(
+            "crates/edge-out/src/a.rs",
+            "use crate::connect::{self, mail};",
+        ),
+        source(
+            "crates/edge-out/src/b.rs",
+            "fn a() { connect::mail_by(a, o, s, f); }",
+        ),
+        source("crates/edge-out/src/e.rs", "use crate::connect::*;"),
+        source("crates/edge-out/src/f.rs", "use crate::connect as c;"),
+        source(
+            "crates/edge-out/src/g.rs",
+            "use crate::connect::{self as c};",
+        ),
+        source("crates/edge-out/src/client.rs", connects),
+        source("crates/edge-out/src/connect.rs", transacts),
+        source("crates/edge-out/src/attempt.rs", transacts),
+        source(
+            "crates/edge-out/src/c.rs",
+            "#[cfg(test)] mod tests { fn a() { transact(); } }",
+        ),
+        source(
+            "crates/edge-out/src/d.rs",
+            "// transact\nfn mail() { Mailing::mail(); }",
+        ),
+    ];
+    assert_eq!(
+        port_25_outside_attempt(&made_up),
+        [
+            "crates/edge-out/src/service.rs",
+            "crates/edge-out/src/steps.rs",
+            "crates/edge-out/src/a.rs",
+            "crates/edge-out/src/b.rs",
+            "crates/edge-out/src/e.rs",
+            "crates/edge-out/src/f.rs",
+            "crates/edge-out/src/g.rs",
+            "crates/edge-out/src/client.rs",
+            "crates/edge-out/src/connect.rs",
+        ]
+    );
+    let (product, doubts) = product_sources(root(), &packages()).unwrap();
+    assert_eq!(doubts, [""; 0]);
+    assert_eq!(port_25_outside_attempt(&product), [""; 0]);
+    // The tests of the client call `transact`, and their file is no product code.
+    let tests = "crates/edge-out/src/client/tests.rs";
+    assert!(
+        fs::read_to_string(root().join(tests))
+            .unwrap()
+            .contains("transact(")
+    );
+    assert!(product.iter().all(|source| source.path != tests));
+}
+
+/// The features that cargo resolves for `rustls` in a build of the whole workspace, over these kinds of edges.
+fn features_of_rustls(edges: &str) -> Vec<String> {
+    let output = Command::new("cargo")
+        .args(["tree", "--locked", "--workspace", "--all-features"])
+        .args(["--edges", edges, "--invert", "rustls", "--depth", "0"])
+        .args(["--format", "{f}"])
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "cargo tree");
+    let features = String::from_utf8(output.stdout).unwrap();
+    features.trim().split(',').map(str::to_owned).collect()
+}
+
+/// SCR-109, test 7. With `logging` the library writes log lines of its own (INV-7).
+#[test]
+fn rustls_has_tls12_and_not_logging() {
+    // What ships, and what the tests are built with.
+    for edges in ["normal", "normal,build,dev"] {
+        let features = features_of_rustls(edges);
+        assert!(
+            features.iter().any(|f| f == "tls12"),
+            "{edges}: {features:?}"
+        );
+        assert!(
+            features.iter().all(|f| f != "logging"),
+            "{edges}: {features:?}"
+        );
+    }
+}
+
+/// The packages but `vault-core` that turn on the feature `rand` of `rustix`.
+fn wrongly_with_random(packages: &[Package]) -> Vec<&str> {
+    let turns_on = |package: &&Package| {
+        let mut own = package.features.values().flatten();
+        let mut rustix = package.dependencies.iter();
+        rustix.any(|d| d.name == "rustix" && d.features.iter().any(|f| f == "rand"))
+            || own.any(|value| value.starts_with("rustix") && value.ends_with("/rand"))
+    };
+    let names = packages.iter().filter(turns_on).map(|p| p.name.as_str());
+    names.filter(|name| *name != "vault-core").collect()
+}
+
+/// Whether a source names the module, also inside a group: `use rustix::{process, rand as _};`.
+fn names_random(text: &str) -> bool {
+    let grouped = text.split(concat!("rustix::", "{")).skip(1).any(|rest| {
+        let mut depth = 1;
+        let end = rest.find(|c| {
+            depth += match c {
+                '{' => 1,
+                '}' => -1,
+                _ => 0,
+            };
+            depth == 0
+        });
+        rest[..end.unwrap_or(rest.len())]
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|word| word == "rand")
+    });
+    grouped || text.contains(concat!("rustix::", "rand"))
+}
+
+/// `check-layers` sees no features, and cargo builds one `rustix` with every feature that any crate asks for
+/// (SCR-110, decision 2).
+#[test]
+fn only_vault_core_has_the_source_of_random_bytes() {
+    let named = |name: &str, on: &str, own: &str| -> Package {
+        let text = format!(
+            r#"{{"name": "{name}", "manifest_path": "", "publish": [], "targets": [],
+                "features": {{"own": [{own}]}}, "dependencies": [
+                {{"name": "rustix", "source": null, "path": "", "kind": null, "features": [{on}]}}]}}"#
+        );
+        serde_json::from_str(&text).unwrap()
+    };
+    for bad in [
+        named("edge-keyd", r#""rand""#, ""),
+        named("edge-keyd", "", r#""rustix/rand""#),
+    ] {
+        assert_eq!(wrongly_with_random(&[bad]), ["edge-keyd"]);
+    }
+    let fine = named("vault-core", r#""rand""#, "");
+    assert_eq!(wrongly_with_random(&[fine]), [""; 0]);
+    assert_eq!(wrongly_with_random(&packages()), [""; 0]);
+    // The one file that draws them.
+    for text in [
+        "use rustix::rand::getrandom;",
+        "use rustix::{process, rand as _};",
+        "use rustix::{\n    fs::{self, File},\n    rand::getrandom,\n};",
+    ] {
+        assert!(names_random(text), "{text}");
+    }
+    assert!(!names_random(
+        "use rustix::{process, fs::{random}}; let rand = 1;"
+    ));
+    let naming = sources().into_iter();
+    let naming: Vec<_> = naming
+        .filter(|(_, text)| names_random(text))
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(naming, ["crates/vault-core/src/reserve.rs"]);
 }
 
 /// The source files under `crates/`, the fuzz crates included, with the ones not yet in git.

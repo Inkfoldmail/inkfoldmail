@@ -9,6 +9,8 @@ pub enum AdminMethod {
     DomainGet,
     DeviceRevoke,
     AccountOffboard,
+    /// SCR-070, decision 10. Run by `vault-core`, not by [`handle`](crate::handle).
+    InviteSet,
 }
 
 /// Every method with its name in a request.
@@ -20,6 +22,7 @@ static METHODS: &[(&str, AdminMethod)] = &[
     ("Domain/get", AdminMethod::DomainGet),
     ("Device/revoke", AdminMethod::DeviceRevoke),
     ("Account/offboard", AdminMethod::AccountOffboard),
+    ("Invite/set", AdminMethod::InviteSet),
 ];
 
 impl AdminMethod {

@@ -5,11 +5,20 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-inkfold-evp = { path = "../inkfold-evp" }
+inkfold-config = { path = "../inkfold-config" }
+inkfold-evp = { path = "../inkfold-evp", features = ["tls"] }
+# Card T15m (SCR-004, part b): an account's KeyBundle is checked under its pin.
+inkfold-keybundle = { path = "../inkfold-keybundle" }
 inkfold-obs = { path = "../inkfold-obs" }
+# Card T15k: the Directory is read, and the buffers with `dir_key` in them are wiped.
+inkfold-signed = { path = "../inkfold-signed" }
 inkfold-spool = { path = "../inkfold-spool" }
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+# Card T15g3b (P1): the default features are off; among them are `tls12` and `logging`. `tls12` is on in the workspace
+# through `edge-out`, and the link is held to TLS 1.3 by the versions that its configuration names.
+tokio-rustls = { version = "=0.26.6", default-features = false }
+zeroize = "1.9.2"
 
 # Card T28a (SCR-075, decision 1): the sandbox.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -24,6 +33,7 @@ path = "src/one_thread.rs"
 harness = false
 
 [dev-dependencies]
+inkfold-testkit = { path = "../inkfold-testkit" }
 tokio = { version = "1.55.1", default-features = false, features = ["rt-multi-thread", "test-util"] }
 
 [lints]

@@ -1,14 +1,19 @@
 //! *Insert a delivery*: steps 1 to 3 of the commit protocol (B5.5; SCR-038, decision 5).
 
+use std::fmt;
 use std::io::{self, ErrorKind, Read};
 use std::time::SystemTime;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::limit::update_quota;
+use super::push::{self, PushHandles};
 use super::{AccountStore, Step, seconds};
 use crate::blobs::BlobStore;
 use crate::{AccountUuid, BlobId, Budget, StoreError};
+
+/// The most bytes of `pkesk` and `envelope` together (SCR-054, decision 3).
+pub const LARGEST_PKESK_AND_ENVELOPE: usize = 1_048_576;
 
 /// The two mailboxes that mail from the edge goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,10 +55,11 @@ pub struct Delivery<'a> {
 }
 
 /// Every result of an insert, in the order of SCR-038, decision 5. Only the first two may be acknowledged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub enum Inserted {
-    /// The message, its row, its log entry, its charge and its delivery id are on the disk.
-    Committed,
+    /// The message, its row, its log entry, its charge and its delivery id are on the disk. With the push
+    /// handles of the account if the message went to the Inbox (SCR-077, decision 3(a)), and otherwise with none.
+    Committed(PushHandles),
     /// The delivery id is on the disk from an earlier delivery. Nothing was stored.
     StoredAlready,
     NoSpace,
@@ -63,6 +69,8 @@ pub enum Inserted {
     NoSuchAccount,
     /// No connection, or no lock on the database, in time.
     Busy,
+    /// The budget does not cover the delivery, or `pkesk` and `envelope` together are longer than
+    /// [`LARGEST_PKESK_AND_ENVELOPE`]. Nothing was stored.
     OverBudget,
     /// The body's reader failed, or the body has not the announced length.
     BodyFailed,
@@ -71,6 +79,27 @@ pub enum Inserted {
     /// It is not known whether the commit took effect. The same delivery can be sent again.
     CommitFailed,
     Failed,
+}
+
+/// The name of the result, and nothing of the handles (INV-7).
+impl fmt::Debug for Inserted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Committed(_) => "Committed",
+            Self::StoredAlready => "StoredAlready",
+            Self::NoSpace => "NoSpace",
+            Self::NotMigrated => "NotMigrated",
+            Self::OverQuota => "OverQuota",
+            Self::NoMailbox => "NoMailbox",
+            Self::NoSuchAccount => "NoSuchAccount",
+            Self::Busy => "Busy",
+            Self::OverBudget => "OverBudget",
+            Self::BodyFailed => "BodyFailed",
+            Self::BlobGone => "BlobGone",
+            Self::CommitFailed => "CommitFailed",
+            Self::Failed => "Failed",
+        })
+    }
 }
 
 impl From<StoreError> for Inserted {
@@ -111,7 +140,7 @@ impl AccountStore {
         random: &dyn Fn() -> Option<[u8; 16]>,
     ) -> Inserted {
         match self.try_insert(a, delivery, random) {
-            Ok(()) => Inserted::Committed,
+            Ok(handles) => Inserted::Committed(handles),
             // A commit or a rollback failed since the id was looked up: its row may not be on the disk.
             Err(Inserted::StoredAlready) if !self.is_settled(a) => Inserted::Failed,
             Err(why) => why,
@@ -123,13 +152,13 @@ impl AccountStore {
         a: AccountUuid,
         mut delivery: Delivery<'_>,
         random: &dyn Fn() -> Option<[u8; 16]>,
-    ) -> Result<(), Inserted> {
+    ) -> Result<PushHandles, Inserted> {
         let size = size_bytes(&delivery);
         self.ask_first(a, &delivery, size)?;
         let blob = BlobId(random().ok_or(Inserted::Failed)?);
         self.store_blob(a, blob, &mut delivery)?;
         match self.store_row(a, blob, &delivery, size) {
-            Ok(()) => Ok(()),
+            Ok(handles) => Ok(handles),
             Err(Ended::RolledBack(why)) => {
                 self.drop_blob(a, blob);
                 Err(why)
@@ -164,6 +193,10 @@ impl AccountStore {
         blob: BlobId,
         delivery: &mut Delivery<'_>,
     ) -> Result<(), Inserted> {
+        let sealed = delivery.pkesk.len().saturating_add(delivery.envelope.len());
+        if sealed > LARGEST_PKESK_AND_ENVELOPE {
+            return Err(Inserted::OverBudget);
+        }
         for field in [delivery.pkesk, delivery.envelope, delivery.routing] {
             if !delivery.budget.charge(field.len()) {
                 return Err(Inserted::OverBudget);
@@ -203,14 +236,14 @@ impl AccountStore {
             .ok();
     }
 
-    /// Steps 2 and 3.
+    /// Steps 2 and 3. The handles that it gives are those of the transaction that it has committed.
     fn store_row(
         &self,
         a: AccountUuid,
         blob: BlobId,
         delivery: &Delivery<'_>,
         size: i64,
-    ) -> Result<(), Ended> {
+    ) -> Result<PushHandles, Ended> {
         let not_begun = |why: StoreError| Ended::RolledBack(why.into());
         let lease = self.writer(a).map_err(not_begun)?;
         self.step(Step::Begin, Some(&lease.0)).map_err(not_begun)?;
@@ -224,12 +257,19 @@ impl AccountStore {
                 Err(_) => Ended::Unknown(why),
             });
         }
+        // A wake that is lost must not refuse mail: a failed read is an empty list. If it has ended the
+        // transaction, the commit fails.
+        let handles = match delivery.mailbox {
+            Role::Inbox => push::of_a_new_message(&transaction).unwrap_or_default(),
+            Role::Junk => PushHandles::default(),
+        };
         self.commit(a, &lease.0, transaction).map_err(|error| {
             Ended::Unknown(match error {
                 StoreError::NoSpace => Inserted::NoSpace,
                 _ => Inserted::CommitFailed,
             })
-        })
+        })?;
+        Ok(handles)
     }
 
     /// The statements of SCR-038, "The transaction of step 2", in their order.

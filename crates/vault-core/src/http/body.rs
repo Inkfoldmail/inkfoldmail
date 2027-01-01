@@ -7,10 +7,28 @@ use std::time::Duration;
 use hyper::body::{Body, Bytes, Incoming};
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, timeout_at};
+use zeroize::Zeroize;
 
 pub struct Gathered {
     pub bytes: Vec<u8>,
     pub sha256: [u8; 32],
+}
+
+/// Owns the partial body until the complete body can move to its caller.
+struct Buffer(Vec<u8>);
+
+impl Drop for Buffer {
+    fn drop(&mut self) {
+        self.0.as_mut_slice().zeroize();
+        #[cfg(test)]
+        WIPED.with_borrow_mut(|wiped| wiped.push(self.0.clone()));
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static WIPED: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub(super) static FILLED: std::cell::Cell<(*const u8, usize)> = const { std::cell::Cell::new((std::ptr::null(), 0)) };
 }
 
 /// Why there is no whole body.
@@ -32,7 +50,7 @@ pub async fn gather(
     whole: Duration,
 ) -> Result<Gathered, Failure> {
     // All at once: a vector that grows is there twice while it moves.
-    let mut bytes = Vec::with_capacity(most);
+    let mut bytes = Buffer(Vec::with_capacity(most));
     let mut hash = Sha256::new();
     let mut end = None;
     loop {
@@ -42,14 +60,16 @@ pub async fn gather(
             break;
         };
         end.get_or_insert_with(|| Instant::now() + whole);
-        if data.len() > most - bytes.len() {
+        if data.len() > most - bytes.0.len() {
             return Err(Failure::TooLong);
         }
         hash.update(&data);
-        bytes.extend_from_slice(&data);
+        bytes.0.extend_from_slice(&data);
+        #[cfg(test)]
+        FILLED.set((bytes.0.as_ptr(), bytes.0.len()));
     }
     Ok(Gathered {
-        bytes,
+        bytes: std::mem::take(&mut bytes.0),
         sha256: hash.finalize().into(),
     })
 }

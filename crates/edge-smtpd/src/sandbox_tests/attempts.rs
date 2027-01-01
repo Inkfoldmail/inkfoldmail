@@ -84,6 +84,15 @@ fn attempt_on_processes_and_sockets(what: &str, root: &Path) -> Attempt {
             let dns = port(PORT);
             did(move || TcpStream::connect(dns))
         }
+        // Neighbours of what `STARTTLS` needs: another `ioctl`, and another option of `SOL_SOCKET`.
+        "ask how much a file has to read" => {
+            let file = root.join(ROUTES).join("file");
+            did(move || {
+                let asked = rustix::io::ioctl_fionread(File::open(file)?);
+                asked.map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
+            })
+        }
+        "reuse an address" => did(|| TcpSocket::new_v4()?.set_reuseaddr(true)),
         "make a unix datagram socket" => did(UnixDatagram::unbound),
         "make a unix datagram socket on an earlier thread" => earlier(UnixDatagram::unbound),
         "run a program" => did(|| Command::new("true").status()),
@@ -194,6 +203,7 @@ const EACCES: &str = "13";
 fn what_the_work_needs_is_done() {
     for (what, directory) in [
         ("read a file", ROUTES),
+        ("read a file", KEYS),
         ("connect to a socket", SPOOL),
         ("connect to a socket", KEYD),
         ("connect to the port of the dns", OUTSIDE),
@@ -217,6 +227,8 @@ fn what_lies_outside_the_view_is_not_opened() {
         ("open the directory", OUTSIDE),
         // It reads a file by its name (SCR-088, decision 7).
         ("open the directory", ROUTES),
+        // Neither is this one listed (card T33c).
+        ("open the directory", KEYS),
     ] {
         assert_eq!(outcome(what, directory, &[]), EACCES, "{what}, {directory}");
         assert_eq!(outcome(what, directory, &[FREE]), "done", "{what}");
@@ -228,7 +240,7 @@ fn what_lies_outside_the_view_is_not_opened() {
 #[test]
 fn inv_1_no_file_and_no_name_is_made() {
     let abi = abi();
-    for directory in [OUTSIDE, ROUTES, HERE] {
+    for directory in [OUTSIDE, ROUTES, KEYS, HERE] {
         for what in [
             "make a file",
             "make a nameless file",
@@ -265,7 +277,7 @@ fn inv_1_no_file_and_no_name_is_made() {
         }
     }
     // `bind` is on the list for the resolver, so only Landlock holds this one.
-    for directory in [OUTSIDE, ROUTES, HERE, SPOOL, KEYD] {
+    for directory in [OUTSIDE, ROUTES, KEYS, HERE, SPOOL, KEYD] {
         let what = "make a socket";
         let (refused, place) = tried(what, directory, &[]);
         assert_eq!(refused, EACCES, "{what}, {directory}");
@@ -313,8 +325,20 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
         "run a program",
         "signal another process",
         "command a device",
+        "ask how much a file has to read",
+        "reuse an address",
     ] {
         assert_eq!(outcome(what, OUTSIDE, &[]), "ended", "{what}");
         assert_eq!(outcome(what, OUTSIDE, &[FREE]), "done", "{what}");
+    }
+}
+
+/// With the filter only logging, Landlock refuses these in the folder of the key bundles too (card T33c).
+#[test]
+fn the_folder_of_the_keys_takes_no_change() {
+    for what in ["move a file", "remove a file", "make a hard link"] {
+        let (refused, place) = tried(what, KEYS, &[TRACE]);
+        assert_ne!(refused, "done", "{what}");
+        assert!(place.root().join(KEYS).join("file").exists(), "{what}");
     }
 }

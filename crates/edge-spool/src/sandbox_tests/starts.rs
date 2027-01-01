@@ -24,8 +24,10 @@ pub fn behind_a_wall(place: &Place) {
     let view = View {
         spool: &place.spool(),
         routes: &place.routes(),
+        keys: &place.keys(),
         socket: &place.socket(),
         keyd: None,
+        out: None,
         vault_port: 1,
     };
     println!("\nresult: {}", confine_as_it_is(&view).unwrap_err().line());
@@ -83,20 +85,24 @@ fn landlock_1_is_not_enough() {
 fn a_path_that_is_missing_is_no_start() {
     let place = Place::new();
     let (spool, routes) = (place.spool(), place.routes());
+    let bundles = place.keys();
     let (socket, keyd) = (place.socket(), place.keyd());
     let missing = place.0.join("missing");
-    for (spool, routes, socket, keyd) in [
-        (&missing, &routes, &socket, None),
-        (&spool, &missing, &socket, None),
-        (&spool, &routes, &missing, None),
-        (&spool, &routes, &socket, Some(&*missing)),
-        (&missing, &routes, &socket, Some(&*keyd)),
+    for (spool, routes, bundles, socket, keyd) in [
+        (&missing, &routes, &bundles, &socket, None),
+        (&spool, &missing, &bundles, &socket, None),
+        (&spool, &routes, &missing, &socket, None),
+        (&spool, &routes, &bundles, &missing, None),
+        (&spool, &routes, &bundles, &socket, Some(&*missing)),
+        (&missing, &routes, &bundles, &socket, Some(&*keyd)),
     ] {
         let view = View {
             spool,
             routes,
+            keys: bundles,
             socket,
             keyd,
+            out: None,
             vault_port: 1,
         };
         assert_eq!(confine_as_it_is(&view), Err(Refused::PathMissing));
@@ -154,7 +160,6 @@ fn the_list_has_no_call_twice_and_no_way_out() {
         libc::SYS_sendmmsg,
         libc::SYS_sendmsg,
         libc::SYS_setns,
-        libc::SYS_setsockopt,
         libc::SYS_setuid,
         libc::SYS_symlinkat,
         libc::SYS_tgkill,
@@ -191,7 +196,7 @@ fn these_calls_are_allowed_with_these_arguments_only() {
     } else {
         &[1030, 2]
     };
-    let family = |family| vec![(0, -1, family), (1, 0xf, 1), (2, -1, 0)];
+    let family = |family, protocol| vec![(0, -1, family), (1, 0xf, 1), (2, -1, protocol)];
     #[cfg(target_arch = "x86_64")]
     let mode = (libc::SYS_chmod, vec![vec![(1, 0o7000, 0)]]);
     #[cfg(target_arch = "aarch64")]
@@ -218,9 +223,34 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         // PR_SET_NAME
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
         // AF_UNIX, AF_INET and AF_INET6
-        (libc::SYS_socket, vec![family(1), family(2), family(10)]),
+        (
+            libc::SYS_socket,
+            vec![
+                family(1, 0),
+                family(2, 0),
+                family(2, 6),
+                family(10, 0),
+                family(10, 6),
+            ],
+        ),
+        // SOL_SOCKET with SO_SNDBUF, SO_SNDTIMEO and SO_RCVTIMEO.
+        (
+            libc::SYS_setsockopt,
+            [7, 21, 20]
+                .map(|name| vec![(1, -1, 1), (2, -1, name)])
+                .to_vec(),
+        ),
     ]);
     assert_eq!(held, expected);
+    // The table alone would not see a `setsockopt` without rules, which allows every option.
+    let mut options = linux::CALLS
+        .iter()
+        .filter(|(call, _)| *call == libc::SYS_setsockopt);
+    let ways = options.next().unwrap().1;
+    assert_ne!(ways.len(), 0);
+    for way in ways {
+        assert!(matches!(way, [(1, -1, _), (2, -1, _)]), "{way:?}");
+    }
 }
 
 /// The harness of this test has a second thread. The start of a process with one is in `one_thread.rs`.
@@ -230,8 +260,10 @@ fn a_second_thread_is_no_start() {
     let view = View {
         spool: &place.spool(),
         routes: &place.routes(),
+        keys: &place.keys(),
         socket: &place.socket(),
         keyd: None,
+        out: None,
         vault_port: 1,
     };
     assert_eq!(crate::sandbox::confine(&view), Err(Refused::SecondThread));

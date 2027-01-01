@@ -4,16 +4,20 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use inkfold_signed::directory::is_new_domain;
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, Row, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 use super::audit::{self, Action};
 use super::budget::Budget;
+use super::routes::dir_key;
 use super::{AccountId, AccountState, Applied, DeviceId, Order, QuotaLimit, Role};
 use super::{SystemDb, SystemError, account, intent, lock, role, state};
 
 /// The most rows that one call gives (B5.6).
 const MOST: u32 = 256;
+/// The most domains in the table, in every state (SCR-003, part a, decision 6).
+pub(super) const DOMAINS: usize = 20;
 
 /// `system.db` for one administration call. `vault-core` makes it for the account and the device that the request
 /// was checked for, and gives it to the handler, which can reach nothing else of the database.
@@ -78,6 +82,18 @@ pub enum Refusal {
     Limit,
 }
 
+/// Why nothing was done to one domain, in the order of the checks (SCR-003, part a, decision 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DomainRefusal {
+    /// To make one: 20 are there, in any state.
+    TooMany,
+    /// The name has not the form, or is taken.
+    Name,
+    NotFound,
+    /// Only `active` can be ordered, and not for a `disabled` domain.
+    State,
+}
+
 /// An account as administration sees it. It has no `Debug`, so that no log line shows a login.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Account {
@@ -109,6 +125,7 @@ pub struct Change {
     pub state: Option<AccountState>,
 }
 
+/// It has no `Debug`, so that no log line shows a name.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Domain {
     pub id: i64,
@@ -134,7 +151,10 @@ pub struct Entry {
     pub actor: Option<AccountId>,
     /// The name of SCR-072, change 5.
     pub action: &'static str,
-    pub account: AccountId,
+    /// None if the entry is about a domain.
+    pub account: Option<AccountId>,
+    /// Only of `domainAdded` and `domainActivated`: the number of the domain.
+    pub domain: Option<i64>,
     /// Only of `roleChanged` and `inviteMade`.
     pub role: Option<Role>,
     /// Only of `quotaChanged`.
@@ -224,19 +244,14 @@ impl<'a> AdminScope<'a> {
             found.push(Domain {
                 id: row.get(0)?,
                 name: text(row.get_ref(1)?)?,
-                state: match row.get_ref(2)? {
-                    ValueRef::Text(b"pending") => DomainState::Pending,
-                    ValueRef::Text(b"active") => DomainState::Active,
-                    ValueRef::Text(b"disabled") => DomainState::Disabled,
-                    _ => return Err(SystemError::DamagedRow.into()),
-                },
+                state: domain_state(row.get_ref(2)?)?,
             });
         }
         Ok(found)
     }
 
     /// The newest entries with a `seq` below `before`, at least 1 and at most 256 of them, about everybody or about one
-    /// account. A member gets those about the own account only. `reuseRevoked` is given to nobody but the account
+    /// account. An entry about a domain is about no account. A member gets those about the own account only. `reuseRevoked` is given to nobody but the account
     /// it is about, so the numbers can have a gap (SCR-072, change 5).
     ///
     /// It does not check the chain: that is [`SystemDb::check_chain`].
@@ -272,8 +287,9 @@ impl<'a> AdminScope<'a> {
         let mut statement = reader.prepare(
             "SELECT seq, actor, action, target, entry FROM main.audit \
              WHERE (?1 IS NULL OR seq<?1) \
-             AND ((?2 IS NULL OR target=?2) AND (action<>'reuseRevoked' OR target=?3) \
-               OR (?2 IS NULL OR substr(entry,28,16)=?2) \
+             AND ((?2 IS NULL OR target=?2 AND action NOT IN('domainAdded','domainActivated')) \
+                  AND (action<>'reuseRevoked' OR target=?3) \
+               OR (?2 IS NULL OR substr(entry,28,16)=?2 AND substr(entry,10,1) NOT IN(x'0a',x'0b')) \
                   AND (substr(entry,10,1)<>x'06' OR substr(entry,28,16)=?3)) \
              ORDER BY seq DESC LIMIT ?4",
         )?;
@@ -331,6 +347,220 @@ impl<'a> AdminScope<'a> {
             transaction.execute_batch(if outcome.is_ok() { KEEP } else { UNDO })?;
             outcomes.push(outcome);
             step();
+        }
+        if !answer(&outcomes) {
+            return Err(AdminError::NoAnswer);
+        }
+        step();
+        transaction.commit()?;
+        step();
+        Ok(())
+    }
+
+    /// Makes domains in the order given, `pending`, then sets others `active`, all in one transaction with the audit
+    /// entries. **For owners only.** One that is refused changes nothing and holds up no other. A domain that is
+    /// `active` already is `Ok`, and has no entry. No domain is ever removed.
+    ///
+    /// `answer` is as that of [`Self::set_accounts`], and gets of a new domain its number.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_accounts`]; [`SystemError::NoDirectory`] for an owner while the install has no key.
+    pub fn set_domains(
+        &self,
+        create: &[String],
+        update: &[(i64, DomainState)],
+        now: i64,
+        answer: impl FnOnce(&[Result<i64, DomainRefusal>], &[Result<(), DomainRefusal>]) -> bool,
+    ) -> Result<(), AdminError> {
+        self.set_domains_in_steps(create, update, now, answer, &mut || {})
+    }
+
+    /// `step` is called between the steps, for the crash test.
+    pub(super) fn set_domains_in_steps(
+        &self,
+        create: &[String],
+        update: &[(i64, DomainState)],
+        now: i64,
+        answer: impl FnOnce(&[Result<i64, DomainRefusal>], &[Result<(), DomainRefusal>]) -> bool,
+        step: &mut dyn FnMut(),
+    ) -> Result<(), AdminError> {
+        let mut writer = lock(&self.db.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        if self.caller(&transaction)? != Role::Owner {
+            return Err(AdminError::Forbidden);
+        }
+        dir_key(&transaction)?;
+        step();
+        let mut created = Vec::with_capacity(create.len());
+        for name in create {
+            transaction.execute_batch(SAVE)?;
+            let outcome = self.create_domain(&transaction, name, now)?;
+            transaction.execute_batch(if outcome.is_ok() { KEEP } else { UNDO })?;
+            created.push(outcome);
+            step();
+        }
+        let mut updated = Vec::with_capacity(update.len());
+        for (domain, state) in update {
+            transaction.execute_batch(SAVE)?;
+            let outcome = self.update_domain(&transaction, *domain, *state, now)?;
+            transaction.execute_batch(if outcome.is_ok() { KEEP } else { UNDO })?;
+            updated.push(outcome);
+            step();
+        }
+        if !answer(&created, &updated) {
+            return Err(AdminError::NoAnswer);
+        }
+        step();
+        transaction.commit()?;
+        step();
+        Ok(())
+    }
+
+    fn create_domain(
+        &self,
+        transaction: &Transaction<'_>,
+        name: &str,
+        now: i64,
+    ) -> Result<Result<i64, DomainRefusal>, SystemError> {
+        let there: u32 =
+            transaction.query_row("SELECT count(*) FROM main.domain", [], |row| row.get(0))?;
+        if there as usize >= DOMAINS {
+            return Ok(Err(DomainRefusal::TooMany));
+        }
+        // The form first: it bounds the name (INV-5).
+        if !is_new_domain(name)
+            || transaction
+                .prepare("SELECT 1 FROM main.domain WHERE name=?1")?
+                .exists([name])?
+        {
+            return Ok(Err(DomainRefusal::Name));
+        }
+        add_domain(transaction, Some(self.actor), name, now).map(Ok)
+    }
+
+    fn update_domain(
+        &self,
+        transaction: &Transaction<'_>,
+        domain: i64,
+        ordered: DomainState,
+        now: i64,
+    ) -> Result<Result<(), DomainRefusal>, SystemError> {
+        let found = transaction
+            .query_row(
+                "SELECT state FROM main.domain WHERE id=?1",
+                [domain],
+                |row| Ok(domain_state(row.get_ref(0)?)),
+            )
+            .optional()?;
+        let Some(found) = found else {
+            return Ok(Err(DomainRefusal::NotFound));
+        };
+        let found = found?;
+        if ordered != DomainState::Active || found == DomainState::Disabled {
+            return Ok(Err(DomainRefusal::State));
+        }
+        if found != DomainState::Active {
+            transaction.execute(
+                "UPDATE main.domain SET state='active' WHERE id=?1",
+                [domain],
+            )?;
+            let action = Action::DomainActivated(domain);
+            audit::append(transaction, now, Some(self.actor), NO_ACCOUNT, action)?;
+        }
+        Ok(Ok(()))
+    }
+
+    /// Revokes devices of other accounts, all in one transaction with an entry for each. It may take the last device
+    /// of an account. An id that nobody has, and one of an account out of the caller's reach (the own one among them),
+    /// are both [`Refusal::NotFound`]. A device that is revoked already is `Ok`, and has no entry.
+    ///
+    /// `answer` is as that of [`Self::set_accounts`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_accounts`].
+    pub fn revoke_devices(
+        &self,
+        ids: &[DeviceId],
+        now: i64,
+        answer: impl FnOnce(&[Result<(), Refusal>]) -> bool,
+    ) -> Result<(), AdminError> {
+        let mut writer = lock(&self.db.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        let caller = self.administrator(&transaction)?;
+        let mut outcomes = Vec::with_capacity(ids.len());
+        for id in ids {
+            outcomes.push(self.revoke_device(&transaction, caller, *id, now)?);
+        }
+        if !answer(&outcomes) {
+            return Err(AdminError::NoAnswer);
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Begins to offboard accounts, all in one transaction: of each, `active` or `suspended` becomes `offboarding`,
+    /// every device is revoked, every address is `killed`, and one entry tells of it. The mailbox is not touched, a
+    /// limit that waits stays ordered, and there is no way back. An account that is refused stays whole as it is and
+    /// holds up no other.
+    ///
+    /// `answer` is as that of [`Self::set_accounts`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_accounts`].
+    pub fn offboard(
+        &self,
+        targets: &[AccountId],
+        now: i64,
+        answer: impl FnOnce(&[Result<(), Refusal>]) -> bool,
+    ) -> Result<(), AdminError> {
+        self.offboard_in_steps(targets, now, answer, &mut || {})
+    }
+
+    /// `step` is called between the steps, for the crash test.
+    pub(super) fn offboard_in_steps(
+        &self,
+        targets: &[AccountId],
+        now: i64,
+        answer: impl FnOnce(&[Result<(), Refusal>]) -> bool,
+        step: &mut dyn FnMut(),
+    ) -> Result<(), AdminError> {
+        let mut writer = lock(&self.db.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        let caller = self.administrator(&transaction)?;
+        step();
+        let mut outcomes = Vec::with_capacity(targets.len());
+        for target in targets {
+            let outcome = match find(&transaction, *target)? {
+                None => Err(Refusal::NotFound),
+                Some(account) if !self.in_reach(caller, &account) => Err(Refusal::Forbidden),
+                Some(account) if !open(account.state) => Err(Refusal::State),
+                Some(_) => Ok(()),
+            };
+            if outcome.is_ok() {
+                let AccountId(id) = *target;
+                transaction.execute(
+                    "UPDATE main.account SET state='offboarding', updated=?2 WHERE uuid=?1",
+                    (id, now),
+                )?;
+                step();
+                transaction.execute(
+                    "UPDATE main.device_index SET revoked=1 WHERE account_uuid=?1",
+                    [id],
+                )?;
+                step();
+                transaction.execute(
+                    "UPDATE main.address SET state='killed' WHERE account_uuid=?1",
+                    [id],
+                )?;
+                step();
+                let action = Action::OffboardingStarted;
+                audit::append(&transaction, now, Some(self.actor), *target, action)?;
+                step();
+            }
+            outcomes.push(outcome);
         }
         if !answer(&outcomes) {
             return Err(AdminError::NoAnswer);
@@ -437,6 +667,48 @@ impl<'a> AdminScope<'a> {
         }
     }
 
+    /// Whether an owner or an administrator may act on the account (SCR-073, change 2).
+    fn in_reach(&self, caller: Role, account: &Account) -> bool {
+        match caller {
+            Role::Owner => account.id != self.actor,
+            _ => account.role == Role::Member,
+        }
+    }
+
+    /// Revokes one device and tells of it, or says why not.
+    fn revoke_device(
+        &self,
+        transaction: &Transaction<'_>,
+        caller: Role,
+        DeviceId(id): DeviceId,
+        now: i64,
+    ) -> Result<Result<(), Refusal>, SystemError> {
+        let found = transaction
+            .query_row(
+                "SELECT account_uuid, revoked IS NOT 0 FROM main.device_index WHERE device_id=?1",
+                [id],
+                |row| Ok((account(row.get_ref(0)?), row.get::<_, bool>(1)?)),
+            )
+            .optional()?;
+        let Some((owner, revoked)) = found else {
+            return Ok(Err(Refusal::NotFound));
+        };
+        // A device without its account is damage.
+        let owner = find(transaction, owner?)?.ok_or(SystemError::DamagedRow)?;
+        if !self.in_reach(caller, &owner) {
+            return Ok(Err(Refusal::NotFound));
+        }
+        if !revoked {
+            transaction.execute(
+                "UPDATE main.device_index SET revoked=1 WHERE device_id=?1",
+                [id],
+            )?;
+            let action = Action::DeviceRevoked(DeviceId(id));
+            audit::append(transaction, now, Some(self.actor), owner.id, action)?;
+        }
+        Ok(Ok(()))
+    }
+
     fn sees(&self, caller: Role, account: AccountId) -> bool {
         caller != Role::Member || account == self.actor
     }
@@ -487,11 +759,8 @@ impl<'a> AdminScope<'a> {
     /// The table of SCR-073, change 2, and the refusals of change 3 in their order. Nobody changes the own role or
     /// state, so an active owner is always left. `caller` is an owner or an administrator.
     fn judge(&self, caller: Role, account: &Account, change: Change) -> Result<(), Refusal> {
-        let reached = match caller {
-            Role::Owner => account.id != self.actor,
-            _ => account.role == Role::Member && matches!(change.role, None | Some(Role::Member)),
-        };
-        if !reached {
+        let grants = caller == Role::Owner || matches!(change.role, None | Some(Role::Member));
+        if !(self.in_reach(caller, account) && grants) {
             return Err(Refusal::Forbidden);
         }
         // From one of the two states to one of the two.
@@ -505,6 +774,35 @@ impl<'a> AdminScope<'a> {
             return Err(Refusal::Role);
         }
         Ok(())
+    }
+}
+
+/// The target of an entry about a domain.
+const NO_ACCOUNT: AccountId = AccountId([0; 16]);
+
+/// Makes a `pending` domain and tells of it, and gives its number. The caller has checked the name.
+pub(super) fn add_domain(
+    transaction: &Transaction<'_>,
+    actor: Option<AccountId>,
+    name: &str,
+    now: i64,
+) -> Result<i64, SystemError> {
+    transaction.execute(
+        "INSERT INTO main.domain(name, state, dkim_selectors) VALUES(?1, 'pending', '')",
+        [name],
+    )?;
+    let domain = transaction.last_insert_rowid();
+    let action = Action::DomainAdded(domain);
+    audit::append(transaction, now, actor, NO_ACCOUNT, action)?;
+    Ok(domain)
+}
+
+fn domain_state(value: ValueRef<'_>) -> Result<DomainState, SystemError> {
+    match value {
+        ValueRef::Text(b"pending") => Ok(DomainState::Pending),
+        ValueRef::Text(b"active") => Ok(DomainState::Active),
+        ValueRef::Text(b"disabled") => Ok(DomainState::Disabled),
+        _ => Err(SystemError::DamagedRow),
     }
 }
 
@@ -539,7 +837,7 @@ fn find(conn: &Connection, id: AccountId) -> Result<Option<Account>, SystemError
 }
 
 /// A login or the name of a domain, of at most as many bytes as an entry of the log.
-fn text(value: ValueRef<'_>) -> Result<String, SystemError> {
+pub(super) fn text(value: ValueRef<'_>) -> Result<String, SystemError> {
     let ValueRef::Text(bytes) = value else {
         return Err(SystemError::DamagedRow);
     };
@@ -589,6 +887,11 @@ fn entry(row: &Row<'_>) -> rusqlite::Result<Option<Entry>> {
             *entry.get(9)?,
             entry.get(44..)?,
         );
+        // An entry about a domain has no account.
+        let domain = match number {
+            10 | 11 => Some(audit::domain(detail)?),
+            _ => None,
+        };
         let quota = match number {
             4 => Some(QuotaLimit::new(i64::from_be_bytes(
                 detail.try_into().ok()?,
@@ -600,7 +903,11 @@ fn entry(row: &Row<'_>) -> rusqlite::Result<Option<Entry>> {
             at: i64::from_be_bytes(*at),
             actor: account(actor).ok(),
             action: audit::name(number, detail)?,
-            account: account(target).ok()?,
+            account: match domain {
+                Some(_) => None,
+                None => Some(account(target).ok()?),
+            },
+            domain,
             role: match (number, detail) {
                 (3 | 8, [1]) => Some(Role::Member),
                 (3 | 8, [2]) => Some(Role::Admin),

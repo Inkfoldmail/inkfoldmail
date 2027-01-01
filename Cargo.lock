@@ -1046,8 +1046,11 @@ version = "0.0.0"
 dependencies = [
  "inkfold-config",
  "inkfold-obs",
+ "landlock",
+ "libc",
  "proptest",
  "rustix",
+ "seccompiler",
  "tokio",
 ]
 
@@ -1075,12 +1078,17 @@ dependencies = [
 name = "edge-out"
 version = "0.0.0"
 dependencies = [
+ "hyper",
  "inkfold-authcheck",
  "inkfold-evp",
+ "inkfold-mta",
  "inkfold-smtp-codec",
+ "inkfold-testkit",
  "proptest",
+ "rustls",
  "sha2 0.11.3",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
@@ -1091,33 +1099,50 @@ version = "0.0.0"
 name = "edge-smtpd"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
  "inkfold-authcheck",
  "inkfold-classify",
  "inkfold-config",
+ "inkfold-envelope",
  "inkfold-evp",
+ "inkfold-keybundle",
  "inkfold-mime-guard",
  "inkfold-obs",
+ "inkfold-pgp",
+ "inkfold-signed",
  "inkfold-smtp-codec",
+ "inkfold-testkit",
+ "inkfold-wire",
  "landlock",
  "libc",
  "proptest",
  "rustix",
+ "rustls",
  "seccompiler",
+ "sha2 0.11.3",
  "tokio",
+ "tokio-rustls",
+ "zeroize",
 ]
 
 [[package]]
 name = "edge-spool"
 version = "0.0.0"
 dependencies = [
+ "inkfold-config",
  "inkfold-evp",
+ "inkfold-keybundle",
  "inkfold-obs",
+ "inkfold-signed",
  "inkfold-spool",
+ "inkfold-testkit",
  "landlock",
  "libc",
  "rustls",
  "seccompiler",
  "tokio",
+ "tokio-rustls",
+ "zeroize",
 ]
 
 [[package]]
@@ -1380,8 +1405,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1760,6 +1787,7 @@ dependencies = [
  "pin-project-lite",
  "smallvec",
  "tokio",
+ "want",
 ]
 
 [[package]]
@@ -1935,11 +1963,14 @@ name = "inkfold-client"
 version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
+ "getrandom 0.2.17",
  "getrandom 0.4.4",
  "inkfold-authsvc",
  "inkfold-crypto",
  "inkfold-testkit",
  "inkfold-wire",
+ "opaque-ke",
+ "rand_core 0.6.4",
  "serde",
  "sha2 0.10.9",
  "zeroize",
@@ -1983,6 +2014,7 @@ name = "inkfold-envelope"
 version = "0.0.0"
 dependencies = [
  "inkfold-crypto",
+ "inkfold-wire",
  "postcard",
  "proptest",
  "serde",
@@ -2010,12 +2042,15 @@ dependencies = [
  "inkfold-wire",
  "proptest",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
 name = "inkfold-jmap"
 version = "0.0.0"
 dependencies = [
+ "inkfold-store",
+ "inkfold-tenancy",
  "inkfold-wire",
  "proptest",
  "sha2 0.11.3",
@@ -2043,7 +2078,11 @@ name = "inkfold-mta"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "hickory-resolver",
+ "inkfold-testkit",
+ "once_cell",
  "proptest",
+ "tokio",
 ]
 
 [[package]]
@@ -2061,6 +2100,8 @@ dependencies = [
  "pgp",
  "proptest",
  "rand 0.10.5",
+ "sha2 0.11.3",
+ "zeroize",
 ]
 
 [[package]]
@@ -2114,6 +2155,8 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "rusqlite",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -2121,7 +2164,9 @@ name = "inkfold-tenancy"
 version = "0.0.0"
 dependencies = [
  "inkfold-audit",
+ "inkfold-signed",
  "rusqlite",
+ "zeroize",
 ]
 
 [[package]]
@@ -2131,6 +2176,8 @@ dependencies = [
  "ed25519-dalek",
  "inkfold-authsvc",
  "inkfold-config",
+ "inkfold-evp",
+ "inkfold-store",
  "inkfold-tenancy",
  "proptest",
  "sha2 0.11.3",
@@ -2147,6 +2194,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]
@@ -2154,7 +2202,9 @@ name = "inkfoldmail"
 version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
+ "inkfold-authsvc",
  "inkfold-tenancy",
+ "rustix",
  "tokio",
 ]
 
@@ -3938,6 +3988,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-rustls"
+version = "0.26.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
+dependencies = [
+ "rustls",
+ "tokio",
+]
+
+[[package]]
 name = "toml"
 version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3983,6 +4043,12 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "try-lock"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "twofish"
@@ -4087,8 +4153,11 @@ dependencies = [
  "inkfold-obs",
  "inkfold-tenancy",
  "inkfold-wire",
+ "landlock",
+ "libc",
  "opaque-ke",
  "rustix",
+ "seccompiler",
  "sha2 0.10.9",
  "tokio",
  "zeroize",
@@ -4098,18 +4167,27 @@ dependencies = [
 name = "vault-core"
 version = "0.0.0"
 dependencies = [
+ "ed25519-dalek",
  "hyper",
+ "inkfold-authsvc",
  "inkfold-config",
+ "inkfold-evp",
+ "inkfold-ingest",
  "inkfold-jmap",
  "inkfold-obs",
+ "inkfold-signed",
  "inkfold-store",
  "inkfold-tenancy",
  "inkfold-wire",
+ "landlock",
+ "libc",
  "proptest",
  "rustix",
  "rustls",
+ "seccompiler",
  "sha2 0.11.3",
  "tokio",
+ "tokio-rustls",
  "zeroize",
 ]
 
@@ -4141,6 +4219,15 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "want"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
+dependencies = [
+ "try-lock",
 ]
 
 [[package]]

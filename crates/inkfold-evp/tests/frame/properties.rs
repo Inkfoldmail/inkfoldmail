@@ -113,11 +113,12 @@ proptest! {
         vault_round_trip(VaultToEdge::KeyBundle(KeyBundle { signed }));
         let submission_id = delivery_id;
         edge_round_trip(EdgeToVault::OutStore(OutStore { store: delivery_id, accepted: seq }));
-        for code in [OutCode::Later(seq), OutCode::NotYet(seq), OutCode::Accepted(seq)] {
+        let ask = seq.max(1);
+        for code in [OutCode::Send(ask), OutCode::Later(seq), OutCode::NotYet(seq), OutCode::Accepted(seq)] {
             edge_round_trip(EdgeToVault::OutStatus(OutStatus { submission_id, account, code }));
         }
         let size = 1 + retry_after_s % 75_497_472;
-        vault_round_trip(VaultToEdge::Submit(Submit { submission_id, account, key_id: hash, size }));
+        vault_round_trip(VaultToEdge::Submit(Submit { submission_id, account, key_id: hash, size, ask }));
         if !signed.is_empty() {
             vault_round_trip(VaultToEdge::SubmitPiece(SubmitPiece { bytes: signed }));
         }

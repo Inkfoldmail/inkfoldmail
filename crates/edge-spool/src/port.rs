@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use inkfold_evp::{Backoff, Deliver, DeliverPiece, EdgeToVault, Key, LARGEST_PIECE, Uuid};
+use inkfold_evp::{
+    Backoff, Deliver, DeliverPiece, EdgeToVault, FrameError, Key, LARGEST_PIECE, Uuid, VaultToEdge,
+};
 use inkfold_spool::{Budget, Error, Name, Parts, Spool, Taken};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::select;
@@ -22,7 +24,10 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep_until};
 
+use crate::keys::Keys;
 use crate::link::{NotRead, NotWhole, Port, SpoolStopped, unless_stopped};
+use crate::out::{OutFrame, Pipe};
+use crate::routes::Inbox;
 use crate::service::Calls;
 use crate::stop::Stop;
 
@@ -65,6 +70,11 @@ pub struct SpoolPort {
     shared: Arc<Shared>,
     /// For the first read of a record until its body is over, also across connections.
     one_reading: Arc<Semaphore>,
+    /// The Directory that waits to be checked and stored.
+    directories: Arc<Inbox>,
+    pipe: Pipe,
+    /// Where a `KeyBundle` waits to be checked and stored. Without it one is dropped.
+    keys: Option<Arc<Keys>>,
 }
 
 struct Shared {
@@ -378,7 +388,26 @@ impl SpoolPort {
                 to_work: Notify::new(),
             }),
             one_reading: Arc::new(Semaphore::new(1)),
+            keys: None,
+            directories: Arc::default(),
+            pipe: Pipe::default(),
         }
+    }
+
+    /// Gives each `KeyBundle` of the link to `keys`.
+    pub fn with_keys(mut self, keys: Arc<Keys>) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
+    /// The pipe of outgoing mail, for [`crate::out::serve`].
+    pub fn pipe(&self) -> Pipe {
+        self.pipe.clone()
+    }
+
+    /// Where [`Port::directory`] puts what [`crate::routes::work`] takes.
+    pub fn directories(&self) -> Arc<Inbox> {
+        Arc::clone(&self.directories)
     }
 
     /// A commit has ended, also one that failed. Any thread may call this.
@@ -563,8 +592,31 @@ impl Port for SpoolPort {
         self.shared.stop.raised().await;
     }
 
-    /// Nobody takes one yet.
-    fn key_bundle(&self, _signed: &[u8]) {}
+    fn key_bundle(&self, signed: &[u8]) {
+        if let Some(keys) = &self.keys {
+            keys.put(signed);
+        }
+    }
+
+    fn directory(&self, signed: &[u8]) {
+        self.directories.put(signed);
+    }
+
+    fn out_link(&self, up: bool) {
+        self.pipe.link(up);
+    }
+
+    fn out_frame(&self, frame: &VaultToEdge<'_>) -> Result<(), FrameError> {
+        self.pipe.frame(frame)
+    }
+
+    async fn out_room(&self) {
+        self.pipe.room().await;
+    }
+
+    async fn out_next(&self) -> OutFrame {
+        self.pipe.next().await
+    }
 }
 
 #[cfg(test)]

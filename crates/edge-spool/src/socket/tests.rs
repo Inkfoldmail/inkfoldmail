@@ -62,8 +62,19 @@ fn the_program() {
     let ids = std::env::var(IDS).unwrap();
     let ids: Vec<u32> = ids.split(' ').map(|id| id.parse().unwrap()).collect();
     inkfold_obs::log_to_stderr("edge-spool").unwrap();
+    let spool = PathBuf::from(std::env::var_os(SPOOL).unwrap());
+    // Beside the spool, as `Place` made it. Its owner is what `run` is told to ask for.
+    let routes = spool.with_file_name("routes");
+    let made = fs::metadata(&routes).unwrap();
     let settings = service::Settings {
-        root: std::env::var_os(SPOOL).unwrap().into(),
+        routes,
+        routes_owner: (made.uid(), made.gid()),
+        directory_key: [0; 32],
+        install_id: [0; 16],
+        keys: spool.with_file_name("keys"),
+        pins: Vec::new(),
+        config_version: 0,
+        root: spool,
         limit_bytes: 1 << 30,
         listener: receive::Settings {
             uid: ids[2],
@@ -72,13 +83,15 @@ fn the_program() {
             message: GUARD,
             answer: GUARD,
             close: GUARD,
+            between: GUARD,
         },
         slow_call: GUARD,
     };
     let socket = || bind(&directory, ids[0], ids[1]);
     service::finish(service::run(
         settings,
-        socket,
+        &inkfold_obs::Registry::default(),
+        || socket().map(|socket| (socket, None)),
         service::tests::NoVault,
         std::future::pending(),
     ));
@@ -153,6 +166,8 @@ impl Place {
         };
         set_mode(&root, 0o755);
         make_directory(&root.join("d"));
+        make_directory(&root.join("routes"));
+        make_directory(&root.join("keys"));
         let started = AtomicUsize::new(0);
         Self { root, started }
     }
@@ -186,7 +201,12 @@ impl Place {
         let ids = format!("{} {} {}", made.uid(), made.gid(), made.uid());
         let number = self.started.fetch_add(1, SeqCst);
         let spool = self.root.join(format!("spool-{number}"));
-        for directory in [&spool, &spool.join("tmp"), &spool.join("ready")] {
+        for directory in [
+            &spool,
+            &spool.join("tmp"),
+            &spool.join("ready"),
+            &spool.join("staging"),
+        ] {
             fs::create_dir(directory).unwrap();
         }
         command.env(SPOOL, spool).env(IDS, ids);
@@ -485,13 +505,12 @@ fn a_path_that_is_too_long_fails_the_start_and_changes_nothing() {
 #[test]
 fn no_two_processes_of_the_edge_share_a_uid_or_a_gid() {
     let edge_out = 47_102;
-    let edge_keyd = 47_104;
     let edge_public = 47_106;
     let edge_gate = 47_107;
     let ids = [
         EDGE_SMTPD,
         edge_out,
-        edge_keyd,
+        EDGE_KEYD,
         EDGE_SPOOL,
         edge_public,
         edge_gate,
@@ -539,7 +558,12 @@ fn a_directory_that_really_has_another_owner_or_group_is_refused() {
 fn only_the_real_uid_of_edge_smtpd_is_served() {
     let place = Place::new();
     let spool = place.root.join("spool");
-    for directory in [&spool, &spool.join("tmp"), &spool.join("ready")] {
+    for directory in [
+        &spool,
+        &spool.join("tmp"),
+        &spool.join("ready"),
+        &spool.join("staging"),
+    ] {
         fs::create_dir(directory).unwrap();
         set_mode(directory, 0o700);
         give(directory, EDGE_SPOOL, EDGE_SPOOL);
@@ -572,4 +596,90 @@ fn only_the_real_uid_of_edge_smtpd_is_served() {
             .unwrap();
         assert!(caller.status.success(), "{uid} {gid} {finds}: {caller:?}");
     }
+}
+
+#[test]
+fn neither_socket_changes_if_either_directory_is_bad_or_held() {
+    let place = Place::new();
+    let first = place.directory();
+    let second = place.root.join("out");
+    make_directory(&second);
+    let made = fs::metadata(&first).unwrap();
+    let directory = |path| Directory {
+        path,
+        owner: made.uid(),
+        group: made.gid(),
+    };
+
+    for (invalid, valid) in [(&first, &second), (&second, &first)] {
+        let path = valid.join(NAME);
+        drop(UnixListener::bind(&path).unwrap());
+        // Keep the old inode allocated even if a broken startup removes its directory entry.
+        let witness = place.root.join("witness");
+        fs::hard_link(&path, &witness).unwrap();
+        let before = state(&witness);
+        set_mode(invalid, 0o700);
+        assert!(bind_pair(directory(&first), directory(&second)).is_err());
+        assert_eq!(state(&path), before);
+        set_mode(invalid, 0o710);
+
+        let held = File::open(invalid).unwrap();
+        held.try_lock().unwrap();
+        assert!(bind_pair(directory(&first), directory(&second)).is_err());
+        assert_eq!(state(&path), before);
+        fs::remove_file(path).unwrap();
+        fs::remove_file(witness).unwrap();
+    }
+}
+
+#[test]
+fn neither_socket_changes_if_either_locked_directory_is_exchanged() {
+    for replace_first in [true, false] {
+        let place = Place::new();
+        let first = place.directory();
+        let second = place.root.join("out");
+        let old = place.root.join("old");
+        make_directory(&second);
+        let (exchanged, untouched) = if replace_first {
+            (&first, &second)
+        } else {
+            (&second, &first)
+        };
+        let made = fs::metadata(&first).unwrap();
+        let directory = |path| Directory {
+            path,
+            owner: made.uid(),
+            group: made.gid(),
+        };
+        let stale = |folder: &Path| {
+            let path = folder.join(NAME);
+            drop(UnixListener::bind(&path).unwrap());
+            fs::hard_link(&path, folder.join("witness")).unwrap();
+            state(&path)
+        };
+        let original = stale(exchanged);
+        let unchanged = stale(untouched);
+        let exchanged_inode = fs::metadata(exchanged).unwrap().ino();
+        let mut replacement = None;
+        let refused = bind_pair_with(directory(&first), directory(&second), |file| {
+            file.try_lock()?;
+            if file.metadata().unwrap().ino() == exchanged_inode {
+                fs::rename(exchanged, &old).unwrap();
+                make_directory(exchanged);
+                replacement = Some(stale(exchanged));
+            }
+            Ok(())
+        });
+        assert!(matches!(refused, Err(Refused::BadDirectory)));
+        assert_eq!(state(&old.join(NAME)), original);
+        assert_eq!(state(&exchanged.join(NAME)), replacement.unwrap());
+        assert_eq!(state(&untouched.join(NAME)), unchanged);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs root"]
+fn only_the_real_uid_of_edge_out_is_served() {
+    service::tests::real_outgoing_uids();
 }

@@ -178,11 +178,15 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   to the question "may the server keep sending a member's queued outgoing mail while they're logged out? It
   would handle only encrypted mail and message IDs.") is that the server may keep sending that mail while the
   member is logged out. The CTO's reading, which goes beyond the words of the question (the question named
-  encrypted mail and message IDs; the size, key id, hold time and state that go with an id are the CTO's):
-  this means four more calls without a user (due, begin, read, settle), on the table of submissions and its
-  files only, never on stored mail. Begin and settle change the state of a submission. The four return ids,
-  ciphertext, size, key id, hold time and state, and nothing else, and only `vault-core` makes their type;
-  details in SCR-005 (accepted; in pull request 122, not yet on `main`). The third (CEO decision,
+  encrypted mail and message IDs; the size, key id, hold time and state that go with an id are the CTO's, and
+  the number of the edge's store, the time the submission was made and the lower count of used storage are the
+  CEO's, 2026-12-30):
+  this means four more calls without a user (due, begin, read, settle), on the table of submissions only,
+  which read its files and delete none, and which lower the account's count of used storage by the size of a
+  file that a submission gives up; never on stored mail. Begin and settle change the state of a submission.
+  The four return ids, ciphertext, size, key id, hold time, state, the number of the edge's store and the time
+  the submission was made, and nothing else, and only `vault-core` makes their type; details in SCR-005 and
+  SCR-096 (both accepted). The third (CEO decision,
   2026-12-29: "yes to all three questions", of which one was "When new mail arrives while a member is logged
   out, may the server itself read that member's stored phone-wake handle and hand it to the push relay, so
   the phone gets a "new mail" notification? I recommend yes. The handle is stored unencrypted in the
@@ -207,19 +211,34 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
 - Every parser takes a `Budget`. Every secret is `Zeroizing` or `SecretBox`. Compare secrets with
   `subtle`.
 - Hooks are advisory; CI is the gate.
-- **Models (CEO directive, 2026-12-28): build on Opus 5.6 in parallel agents, review on Fable 5.2.**
-  - Engineers build on Opus 5.6 (`claude-opus-5-6`): the CTO starts every engineer with the Agent
-    tool's `model` set to `opus`, never on another model.
+- **Models (CEO directive, 2026-12-30, replacing the engineers' model of 2026-12-28): "Can you switch
+  back to fable as reviewer and sonnet 5.6 as developers".**
+  - Engineers build on Sonnet 5.6 (`claude-sonnet-5-6`): the CTO starts each of them with the Agent
+    tool's `model` set to `sonnet`. Until 2026-12-30 they ran on Opus 5.6 (directive of 2026-12-28:
+    "Build this using opus 5.6 in parallel agents and Fable 5.2 to review it"). The CTO's reading:
+    "developers" includes the agents that write cards and draft SCRs.
   - Independent PRs are built in parallel: one engineer per PR, each in its own worktree. Several
     backend engineers may run at the same time (this overrides the CTO's default of one PR per kind
     of engineer). How many agents (CEO, 2026-12-28): "Use at least 10-12 agents in parallel to get
     things done", then "if needed use 15-20 agents in parallel as well. Do not hestitate." These
-    replace the first directive's "at most 6 running at once". The CTO's reading: the numbers count
+    replace the directive of 2026-12-28's "at most 6 running at once". The CTO's reading: the numbers count
     all agents, and the machine's disk and memory limit how many of them build with cargo at once.
   - Every PR is reviewed on Fable 5.2 (`claude-fable-5-2`): the CTO starts every review subagent
     with the Agent tool's `model` set to `fable`, and no PR merges without a Fable 5.2 review posted
     on it. This replaces the spec's fresh-context Opus 5.6 PR reviewer (B11.1). The CTO's own read
     of 🔴 files comes on top of that review, not instead of it.
+  - Earlier on 2026-12-30 the CEO had said "can you switch to sonnet 5.6 model for all the
+    development work and opus 5.6 to review please"; the sentence above came after it and stands.
+    The CTO's readings, not the CEO's words: agents that were running when a directive came finish
+    on their models; a review that was started on Opus 5.6 between the two sentences is a first
+    review only, and its pull request still gets a Fable 5.2 review before it merges.
+  - When a developer is stuck (CEO, 2026-12-30): "and whenever this is confusion and sonnet cannot
+    understand anything first ask Opus 5.6 and then try to fix it and use Fable for final reviews."
+    The CTO's reading: a Sonnet 5.6 agent that does not understand its card, a contract or a failure
+    does not guess. An Opus 5.6 agent is asked first (the agent starts one with the Agent tool's
+    `model` set to `opus` and `effort` to `medium` if it can, else it reports and the CTO starts one); the Sonnet 5.6 agent
+    then fixes with that answer; the review at the end is on Fable 5.2 as above. A question that is
+    a ruling (protocol, crypto, schema, an invariant) still goes to the CTO, not to the helper.
   - "Parallel agents" means subagents in worktrees, never agent teams: `.claude/settings.json` sets
     `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` to `0` (B11.7).
   - Effort (CEO decision, 2026-12-28, replacing the same day's "high" for engineers): engineers run

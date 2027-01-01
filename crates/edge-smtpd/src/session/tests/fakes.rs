@@ -13,7 +13,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::admission::Admission;
 use crate::envelope::Envelope;
-use crate::ports::{Message, Messages, Outcome, Recipient, Recipients, Upgrade};
+use crate::ports::{Account, Message, Messages, Outcome, Recipient, Recipients, Upgrade};
 use crate::session::{Settings, serve};
 
 pub const PEER: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1));
@@ -55,6 +55,8 @@ pub struct Inner {
     /// The peer, the `EHLO` name and the sender of each `MAIL`.
     pub mails: Vec<(IpAddr, Vec<u8>, Vec<u8>)>,
     pub looked_up: Vec<Vec<u8>>,
+    /// `postmaster` never answers.
+    pub slow_postmaster: bool,
     pub lengths: Vec<usize>,
     /// What the client got.
     pub output: Vec<u8>,
@@ -117,16 +119,26 @@ pub fn replies(output: &[u8]) -> Vec<String> {
 pub struct FakeRecipients(pub World);
 
 impl Recipients for FakeRecipients {
-    /// `unknown…` is not ours, and `nokey…` has no key.
+    /// `unknown…` is not ours, `nokey…` has no key, and `slow…` is never answered.
     async fn look_up(&mut self, path: &[u8]) -> Recipient {
         self.0.lock().looked_up.push(path.to_vec());
+        if path.starts_with(b"slow") {
+            std::future::pending::<()>().await;
+        }
         if path.starts_with(b"unknown") {
             Recipient::Unknown
         } else if path.starts_with(b"nokey") {
             Recipient::NoKey
         } else {
-            Recipient::Accepted
+            Recipient::Accepted(Account([1; 16]))
         }
+    }
+
+    async fn postmaster(&mut self) -> Option<Account> {
+        if self.0.lock().slow_postmaster {
+            std::future::pending::<()>().await;
+        }
+        Some(Account([2; 16]))
     }
 }
 
@@ -190,11 +202,12 @@ impl FakeMessage {
 }
 
 impl Message for FakeMessage {
-    async fn piece(&mut self, bytes: &[u8]) {
+    async fn piece(&mut self, bytes: &[u8]) -> Option<Outcome> {
         assert_ne!(bytes, b"");
         self.length += bytes.len();
         let room = KEPT - self.kept.len();
         self.kept.extend(bytes.iter().take(room));
+        None
     }
 
     async fn end(mut self) -> Outcome {

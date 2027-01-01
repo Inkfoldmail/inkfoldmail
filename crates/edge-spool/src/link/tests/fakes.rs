@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use inkfold_evp::{Ack, Key, Nack, PING_EVERY, SILENT, Uuid, VaultToEdge};
+use inkfold_evp::{Ack, FrameError, Key, Nack, PING_EVERY, SILENT, Uuid, VaultToEdge};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex, join};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
@@ -16,6 +16,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::attempts::Notice;
 use crate::link::{Ended, Link, NotRead, NotWhole, Port, Stream, Times};
+use crate::out::{OutFrame, Pipe};
 
 /// The time for a frame in these tests.
 pub const WAIT: Duration = Duration::from_secs(20);
@@ -97,6 +98,7 @@ pub struct FakePort {
     begun: Mutex<VecDeque<(u8, usize)>>,
     delivered: Mutex<Vec<u8>>,
     bundles: Mutex<Vec<Vec<u8>>>,
+    directories: Mutex<Vec<Vec<u8>>>,
     reads: Mutex<BTreeMap<u8, Reading>>,
     /// Which records were read, and when each read began.
     tries: Mutex<Vec<(u8, Instant)>>,
@@ -106,6 +108,9 @@ pub struct FakePort {
     held: Arc<()>,
     spool_stopped: watch::Sender<bool>,
     notices: Mutex<Vec<Notice>>,
+    /// The real pipe of outgoing mail.
+    pub pipe: Pipe,
+    outgoing: Mutex<Vec<Vec<u8>>>,
 }
 
 impl FakePort {
@@ -144,6 +149,15 @@ impl FakePort {
 
     pub fn bundles(&self) -> Vec<Vec<u8>> {
         self.bundles.lock().unwrap().clone()
+    }
+
+    pub fn directories(&self) -> Vec<Vec<u8>> {
+        self.directories.lock().unwrap().clone()
+    }
+
+    /// The frames of outgoing mail that the link gave it, each written again.
+    pub fn outgoing(&self) -> Vec<Vec<u8>> {
+        self.outgoing.lock().unwrap().clone()
     }
 
     pub fn reading(&self, record: u8, reading: Reading) {
@@ -252,6 +266,27 @@ impl Port for FakePort {
 
     fn key_bundle(&self, signed: &[u8]) {
         self.bundles.lock().unwrap().push(signed.to_vec());
+    }
+
+    fn directory(&self, signed: &[u8]) {
+        self.directories.lock().unwrap().push(signed.to_vec());
+    }
+
+    fn out_link(&self, up: bool) {
+        self.pipe.link(up);
+    }
+
+    fn out_frame(&self, frame: &VaultToEdge<'_>) -> Result<(), FrameError> {
+        self.outgoing.lock().unwrap().push(bytes(*frame));
+        self.pipe.frame(frame)
+    }
+
+    async fn out_room(&self) {
+        self.pipe.room().await;
+    }
+
+    async fn out_next(&self) -> OutFrame {
+        self.pipe.next().await
     }
 }
 

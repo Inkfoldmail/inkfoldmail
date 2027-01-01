@@ -1,0 +1,204 @@
+//! The real store behind the door (card T18b2c): a call that the door lets through reaches the account of its own
+//! caller, and no other (INV-11). A device that was revoked a moment ago changes nothing more (INV-4).
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use inkfold_jmap::{
+    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, push_get, push_set, store_failed,
+};
+use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
+use inkfold_tenancy::system::{self, AdminError, MemberScope, SystemDb};
+use inkfold_wire::{AccountId, Answer, Arguments, Budget, DeviceId, MethodErrorType};
+
+use crate::http::api::{Member, Methods};
+
+/// The device could not be looked up.
+pub struct NotKnown;
+
+/// `device_index` of `system.db`, read now. Card T20d3 has the real one.
+pub trait Standing: Send + Sync + 'static {
+    /// Whether the device is registered for this account and not revoked.
+    ///
+    /// # Errors
+    /// [`NotKnown`], a fault of ours.
+    fn stands(&self, device: DeviceId, account: AccountId) -> Result<bool, NotKnown>;
+}
+
+/// What the two methods of push need beside the store: `system.db` and the wall clock.
+type PushParts = (Arc<SystemDb>, fn() -> SystemTime);
+
+/// The [`Methods`] of the vault, for callers of type `C`.
+// No `Debug`, here or on `OfOne`: they name the account (INV-7).
+pub struct StoreMethods<S, C> {
+    store: Arc<AccountStore>,
+    standing: Arc<S>,
+    /// [`HANDLERS`](inkfold_jmap::HANDLERS) in the program.
+    table: &'static [(Method, Handler)],
+    system: Option<PushParts>,
+    callers: PhantomData<fn(C)>,
+}
+
+impl<S, C> StoreMethods<S, C> {
+    pub fn new(
+        store: Arc<AccountStore>,
+        standing: Arc<S>,
+        table: &'static [(Method, Handler)],
+    ) -> Self {
+        Self {
+            store,
+            standing,
+            table,
+            system: None,
+            callers: PhantomData,
+        }
+    }
+
+    /// With this the vault has `PushSubscription/get` and `/set`, which are in no table. `set` reads in
+    /// `system.db` which devices of its caller's account stand, and takes its time from `wall`. Without it the two
+    /// are `unknownMethod`.
+    #[must_use]
+    pub fn with_push(mut self, system: Arc<SystemDb>, wall: fn() -> SystemTime) -> Self {
+        self.system = Some((system, wall));
+        self
+    }
+}
+
+impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S, C> {
+    type Caller = C;
+    type OfOne = OfOne<S>;
+
+    fn of(&self, caller: C) -> OfOne<S> {
+        let account = caller.account();
+        OfOne {
+            store: Arc::clone(&self.store),
+            standing: Arc::clone(&self.standing),
+            table: self.table,
+            system: self.system.clone(),
+            account,
+            device: caller.device(),
+            // `account` comes from a checked token only.
+            auth: AuthContext::made_by_vault_core(AccountUuid(account.0)),
+            handle: None,
+        }
+    }
+}
+
+/// The handlers of one request. Nothing of it is kept for the next: a handle does not notice that its user was
+/// signed out.
+pub struct OfOne<S> {
+    store: Arc<AccountStore>,
+    standing: Arc<S>,
+    table: &'static [(Method, Handler)],
+    system: Option<PushParts>,
+    account: AccountId,
+    device: DeviceId,
+    auth: AuthContext,
+    /// Opened by the first call that needs it. After a failure the next one tries again.
+    handle: Option<AccountHandle>,
+}
+
+impl<S: Standing> OfOne<S> {
+    /// The account that the door has allowed. The store holds it against `auth`.
+    fn open(&self, allowed: &str) -> Result<AccountHandle, MethodErrorType> {
+        let mut budget = Budget {
+            bytes: allowed.len(),
+            items: 0,
+            depth: 0,
+        };
+        let id = AccountId::from_text(allowed, &mut budget);
+        let id = id.map_err(|_| MethodErrorType::ServerFail)?;
+        let opened = self.store.account(AccountUuid(id.0), &self.auth);
+        opened.map_err(store_failed)
+    }
+
+    /// The two methods of push, which need the device of the token and so are in no table (card T26c2b).
+    fn push(&self, method: Method, arguments: Arguments) -> Result<Ready, MethodErrorType> {
+        let invalid = |_| MethodErrorType::InvalidArguments;
+        let (account, device) = (self.account, self.device);
+        if method == Method::PushSubscriptionGet {
+            let call = arguments.into_type().map_err(invalid)?;
+            return Ok(Box::new(move |handle| {
+                push_get(&call, handle, device.0, &NoQueue)
+            }));
+        }
+        let call = arguments.into_type().map_err(invalid)?;
+        let system = self.system.clone();
+        let (system, wall) = system.ok_or(MethodErrorType::UnknownMethod)?;
+        Ok(Box::new(move |handle| {
+            let standing = standing_devices(&system, account, device)?;
+            let since = wall().duration_since(UNIX_EPOCH);
+            let now = since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            push_set(call, handle, device.0, &NoQueue, now, &standing)
+        }))
+    }
+}
+
+/// The devices of the caller's account that are not revoked. It reads `system.db` and writes nothing.
+fn standing_devices(
+    db: &SystemDb,
+    account: AccountId,
+    device: DeviceId,
+) -> Result<Vec<[u8; 16]>, MethodErrorType> {
+    let account = system::AccountId(account.0);
+    let member = MemberScope::new(db, account, system::DeviceId(device.0));
+    let devices = member.devices().map_err(|error| match error {
+        AdminError::Forbidden => MethodErrorType::Forbidden,
+        // Never an empty list instead: it would take every row away.
+        _ => MethodErrorType::ServerFail,
+    })?;
+    let standing = devices.into_iter().filter(|device| !device.revoked);
+    Ok(standing.map(|device| device.id.0).collect())
+}
+
+/// Stands in for the queue until card T26c2c: it binds nothing, forgets nothing and says that no device is gone.
+struct NoQueue;
+
+impl PushPort for NoQueue {
+    fn bind(&self, _: [u8; 16], _: &[u8; 32], _: i64) -> Result<(), Full> {
+        Ok(())
+    }
+
+    fn forget(&self, _: &[u8; 16]) {}
+
+    fn is_gone(&self, _: &[u8; 16]) -> bool {
+        false
+    }
+}
+
+impl<S: Standing> Handlers for OfOne<S> {
+    fn handle(
+        &mut self,
+        call: AllowedCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        let method = call.method();
+        let row = self.table.iter().find(|row| row.0 == method);
+        let push = self.system.is_some()
+            && matches!(
+                method,
+                Method::PushSubscriptionGet | Method::PushSubscriptionSet
+            );
+        if row.is_none() && !push {
+            return Err(MethodErrorType::UnknownMethod);
+        }
+        // Before each call, and before its arguments (SCR-060, decision 3): a call before it may have revoked.
+        if method.changes_state() {
+            match self.standing.stands(self.device, self.account) {
+                Ok(true) => {}
+                Ok(false) => return Err(MethodErrorType::Forbidden),
+                Err(NotKnown) => return Err(MethodErrorType::ServerFail),
+            }
+        }
+        let ready = match row {
+            Some((_, handler)) => handler(arguments)?,
+            None => self.push(method, arguments)?,
+        };
+        let handle = match self.handle.take() {
+            Some(handle) => handle,
+            None => self.open(call.account())?,
+        };
+        ready(self.handle.insert(handle))
+    }
+}

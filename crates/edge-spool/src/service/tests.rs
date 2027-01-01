@@ -9,20 +9,28 @@ use std::net::{Ipv4Addr, Shutdown, TcpListener};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
+#[cfg(target_os = "linux")]
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU16, AtomicUsize};
 use std::thread;
 
 use inkfold_evp::{
-    Ack, Budget, Deliver, DeliverPiece, EdgeSig, EdgeToVault, LARGEST_FRAME, LARGEST_PIECE, PROTO,
-    Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
+    Ack, Budget, Deliver, DeliverPiece, Directory, EdgeSig, EdgeToVault, KeyBundle, LARGEST_FRAME,
+    LARGEST_PIECE, OutCode, OutDone, OutStatus, OutStore, PROTO, Piece, Record, SessionToSpool,
+    Stage, StagingToSpool, Submit, Uuid, VaultToEdge, Welcome,
 };
+use inkfold_obs::Registry;
 use inkfold_spool::Name;
 use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
 
 use super::*;
+use crate::keys::tests::{ANN, Says as BundleSays, bundle, says as bundle_says};
+use crate::routes::tests::{INSTALL, container, says, signer};
+use crate::socket;
+use crate::staging::{Real, START, Start, Unnamed};
 
 const MS: Duration = Duration::from_millis(1);
 /// Longer than anything here takes. No test waits for it to pass.
@@ -73,8 +81,11 @@ fn the_program() {
             sleep(MS).await;
         }
     };
-    finish(match &*std::env::var(PROGRAM).unwrap() {
-        "run" => run(settings, socket, vault, quit),
+    finish(match std::env::var(PROGRAM).unwrap().as_str() {
+        "run" => run_new(settings, socket, vault, quit),
+        mode @ ("two sockets" | "wrong outgoing uid" | "real outgoing uid") => {
+            run_paired(settings, &root, mode, vault, quit)
+        }
         "held" => {
             let held = |spool| Held {
                 files: Files(spool),
@@ -82,32 +93,63 @@ fn the_program() {
                 holds: AtomicBool::new(false),
             };
             settings.slow_call = SLOW;
-            run_with(settings, held, LOOKS, socket, vault, quit)
+            run_with_new(settings, held, LOOKS, socket, vault, quit)
         }
         "nowhere" => {
             settings.root = root.join("nowhere");
-            run(settings, socket, vault, quit)
+            run_new(settings, socket, vault, quit)
         }
+        "unnamed" => {
+            let start = Start {
+                disk: || Arc::new(Unremoved),
+                ..START
+            };
+            let pace = Pace { start, ..PACE };
+            run_with_new(settings, Files, pace, socket, vault, quit)
+        }
+        "marked" => {
+            let start = Start {
+                disk: || Arc::new(Marked(AtomicUsize::new(0))),
+                ..START
+            };
+            let pace = Pace { start, ..PACE };
+            run_with_new(settings, Files, pace, socket, vault, quit)
+        }
+        "other disk" => {
+            let start = Start {
+                device: |path| Ok(u64::from(path.ends_with("staging"))),
+                ..START
+            };
+            swept_by(settings, start, &root, vault, quit)
+        }
+        "stuck file" => {
+            let start = Start {
+                remove: |_| Err(ErrorKind::PermissionDenied.into()),
+                ..START
+            };
+            swept_by(settings, start, &root, vault, quit)
+        }
+        "swept" => swept_by(settings, START, &root, vault, quit),
         "no socket" => {
             let socket = || Err(io::Error::from_raw_os_error(13));
-            run(settings, socket, vault, quit)
+            run_new(settings, socket, vault, quit)
         }
         "twice" => {
-            let first = run(settings, socket, vault.clone(), std::future::ready(()));
+            let first = run_new(settings, socket, vault.clone(), std::future::ready(()));
             assert_eq!(first, End::Quit);
             fs::remove_file(root.join("s")).unwrap();
-            run(self::settings(&root.join("other")), socket, vault, quit)
+            run_new(self::settings(&root.join("other")), socket, vault, quit)
         }
         "again" => {
             settings.root = root.join("nowhere");
-            let first = run(settings, socket, vault.clone(), quit);
+            let first = run_new(settings, socket, vault.clone(), quit);
             assert_eq!(first, End::NotStarted);
-            run(self::settings(&root), socket, vault, std::future::ready(()))
+            run_new(self::settings(&root), socket, vault, std::future::ready(()))
         }
         "slow" => {
             settings.slow_call = Duration::ZERO;
             let pace = Pace { look: MS, ..PACE };
-            run_with(settings, Files, pace, socket, vault, quit)
+            run_with_new(settings, Files, pace, socket, vault, quit)
         }
         "seed" => {
             fs::write(root.join("seed"), seed().to_string()).unwrap();
@@ -125,6 +167,150 @@ fn the_program() {
     })
 }
 
+fn run_paired(
+    settings: Settings,
+    root: &Path,
+    program: &str,
+    vault: Vault,
+    quit: impl Future<Output = ()>,
+) -> End {
+    let sockets = || {
+        let own = fs::metadata(root)?;
+        let uid = own.uid();
+        let first = root.join("smtpd");
+        let second = root.join("out");
+        let out_uid = match program {
+            "real outgoing uid" => socket::EDGE_OUT,
+            "wrong outgoing uid" => uid + 1,
+            _ => uid,
+        };
+        let group = if program == "real outgoing uid" {
+            socket::EDGE_OUT
+        } else {
+            own.gid()
+        };
+        bind_sockets(
+            socket::Directory {
+                path: &first,
+                owner: uid,
+                group: own.gid(),
+            },
+            socket::Directory {
+                path: &second,
+                owner: uid,
+                group,
+            },
+            out_uid,
+        )
+    };
+    run(settings, &Registry::default(), sockets, vault, quit)
+}
+
+/// [`run`] with a registry of its own.
+fn run_new(
+    settings: Settings,
+    socket: impl FnOnce() -> io::Result<Socket>,
+    connect: impl Connect + Send + 'static,
+    quit: impl Future<Output = ()>,
+) -> End {
+    run(
+        settings,
+        &Registry::default(),
+        || socket().map(|socket| (socket, None)),
+        connect,
+        quit,
+    )
+}
+
+/// [`run_with`] with a registry of its own.
+fn run_with_new<S: Store>(
+    settings: Settings,
+    store: impl FnOnce(&'static Spool) -> S,
+    pace: Pace,
+    socket: impl FnOnce() -> io::Result<Socket>,
+    connect: impl Connect + Send + 'static,
+    quit: impl Future<Output = ()>,
+) -> End {
+    run_with(
+        settings,
+        &Registry::default(),
+        store,
+        pace,
+        || socket().map(|socket| (socket, None)),
+        connect,
+        quit,
+    )
+}
+
+/// Starts with a socket that leaves the file `socket` when it is asked for.
+fn swept_by(
+    settings: Settings,
+    start: Start,
+    root: &Path,
+    vault: Vault,
+    quit: impl Future<Output = ()>,
+) -> End {
+    let socket = || {
+        File::create(root.join("socket"))?;
+        Socket::bind(root.join("s"))
+    };
+    let pace = Pace { start, ..PACE };
+    run_with_new(settings, Files, pace, socket, vault, quit)
+}
+
+/// The real disk, but no call to remove a name ever comes back.
+struct Unremoved;
+
+impl Disk for Unremoved {
+    fn name(&self) -> String {
+        Real.name()
+    }
+    fn create(&self, path: &Path) -> io::Result<Box<dyn Unnamed>> {
+        Real.create(path)
+    }
+    fn remove(&self, _: &Path) -> io::Result<()> {
+        loop {
+            thread::sleep(GUARD);
+        }
+    }
+    fn write(&self, file: &mut dyn Unnamed, bytes: &[u8]) -> io::Result<()> {
+        Real.write(file, bytes)
+    }
+    fn rewind(&self, file: &mut dyn Unnamed) -> io::Result<()> {
+        Real.rewind(file)
+    }
+    fn read(&self, file: &mut dyn Unnamed, into: &mut [u8]) -> io::Result<usize> {
+        Real.read(file, into)
+    }
+}
+
+/// The real disk, which leaves a file `written-N` beside the spool's directories after its Nth write.
+struct Marked(AtomicUsize);
+
+impl Disk for Marked {
+    fn name(&self) -> String {
+        Real.name()
+    }
+    fn create(&self, path: &Path) -> io::Result<Box<dyn Unnamed>> {
+        Real.create(path)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        Real.remove(path)
+    }
+    fn write(&self, file: &mut dyn Unnamed, bytes: &[u8]) -> io::Result<()> {
+        Real.write(file, bytes)?;
+        let number = self.0.fetch_add(1, SeqCst) + 1;
+        let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+        File::create(root.join(format!("written-{number}"))).map(drop)
+    }
+    fn rewind(&self, file: &mut dyn Unnamed) -> io::Result<()> {
+        Real.rewind(file)
+    }
+    fn read(&self, file: &mut dyn Unnamed, into: &mut [u8]) -> io::Result<usize> {
+        Real.read(file, into)
+    }
+}
+
 fn panics() -> impl Future<Output = ()> + Send {
     std::future::poll_fn(|_| panic!("planned by the test"))
 }
@@ -140,13 +326,20 @@ fn with_link(
     quit: impl Future<Output = ()>,
 ) -> End {
     let store = Timed {
-        store: Files(open(&settings).unwrap()),
+        store: Files(open(&settings, PACE.start).unwrap()),
         calls: Arc::default(),
         committed: || {},
     };
     let stop = Stop::new();
+    let staging = staging_in(&settings, (PACE.start.disk)(), Arc::default());
     end(serve(
-        settings, store, LOOKS.look, &stop, link, socket, quit,
+        settings,
+        (store, staging),
+        LOOKS.look,
+        &stop,
+        link,
+        socket,
+        quit,
     ))
 }
 
@@ -194,7 +387,23 @@ impl Connect for Vault {
 }
 
 fn settings(root: &Path) -> Settings {
+    let routes = root.join("routes");
+    // Not there for a root that no test made, which the spool refuses first.
+    let routes_owner = fs::metadata(&routes).map_or((0, 0), |made| (made.uid(), made.gid()));
     Settings {
+        routes,
+        routes_owner,
+        keys: root.join("keys"),
+        // With the file `pins` in the root, one account is pinned.
+        pins: root
+            .join("pins")
+            .exists()
+            .then(|| ANN.pin())
+            .into_iter()
+            .collect(),
+        config_version: 41,
+        directory_key: signer().public_half(),
+        install_id: INSTALL,
         root: root.to_owned(),
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -204,6 +413,7 @@ fn settings(root: &Path) -> Settings {
             message: GUARD,
             answer: 200 * MS,
             close: GUARD,
+            between: GUARD,
         },
         // So that a slow disk writes no line into the log of a test that is not about it.
         slow_call: GUARD,
@@ -286,8 +496,11 @@ impl Place {
                 }
             }
         };
-        for dir in ["tmp", "ready"] {
+        for dir in ["tmp", "ready", "staging", "routes", "keys"] {
             fs::create_dir(root.join(dir)).unwrap();
+        }
+        for dir in ["routes", "keys"] {
+            fs::set_permissions(root.join(dir), Permissions::from_mode(0o710)).unwrap();
         }
         let started = AtomicUsize::new(0);
         Self { root, started }
@@ -301,17 +514,30 @@ impl Place {
     }
 
     fn start_into(&self, program: &str, log: PathBuf, stderr: File) -> Program<'_> {
+        let command = self.command(program);
+        self.start_command(command, log, stderr)
+    }
+
+    fn command(&self, program: &str) -> Command {
         let (_, module) = module_path!().split_once("::").unwrap();
-        let child = Command::new(std::env::current_exe().unwrap())
-            .args([&*format!("{module}::the_program"), "--exact", "--nocapture"])
+        let name = if program == "outgoing caller" {
+            "outgoing_caller"
+        } else {
+            "the_program"
+        };
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([&*format!("{module}::{name}"), "--exact", "--nocapture"])
             .env(PROGRAM, program)
             .env(ROOT, &self.root)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            // No pipe: another child could inherit it.
-            .stderr(stderr)
-            .spawn()
-            .unwrap();
+            .stdout(Stdio::null());
+        command
+    }
+
+    fn start_command(&self, mut command: Command, log: PathBuf, stderr: File) -> Program<'_> {
+        // No pipe: another child could inherit it.
+        let child = command.stderr(stderr).spawn().unwrap();
         Program {
             place: self,
             child,
@@ -371,6 +597,7 @@ impl Program<'_> {
         });
         let stream = stream.unwrap();
         stream.set_read_timeout(Some(GUARD)).unwrap();
+        stream.set_write_timeout(Some(GUARD)).unwrap();
         stream
     }
 
@@ -638,9 +865,218 @@ impl Edge {
     }
 }
 
+fn socket_folders(place: &Place) {
+    for name in ["smtpd", "out"] {
+        let path = place.root.join(name);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o710)).unwrap();
+    }
+}
+
+fn outgoing_message() -> Vec<u8> {
+    let mut store = Vec::new();
+    EdgeToVault::OutStore(OutStore {
+        store: [9; 16],
+        accepted: 1,
+    })
+    .write(&mut store)
+    .unwrap();
+    store
+}
+
+const OUT_DONE: VaultToEdge<'static> = VaultToEdge::OutDone(OutDone {
+    submission_id: [7; 16],
+    account: Uuid(ACCOUNT),
+});
+
+/// Waits until the service has taken the Welcome and sees the outgoing pipe as up.
+fn live_outgoing_link(vault: &Listening) -> Edge {
+    let mut edge = vault.link();
+    edge.say(VaultToEdge::Submit(Submit {
+        submission_id: [5; 16],
+        account: Uuid(ACCOUNT),
+        key_id: [3; 32],
+        size: 1,
+        ask: 1,
+    }));
+    let later = edge.frame();
+    assert!(matches!(
+        EdgeToVault::read(&later, &mut Budget::new(48)).unwrap(),
+        Some((
+            EdgeToVault::OutStatus(OutStatus {
+                code: OutCode::Later(60),
+                ..
+            }),
+            _
+        ))
+    ));
+    edge
+}
+
+fn outgoing_socket(root: &Path) -> UnixStream {
+    let stream = UnixStream::connect(root.join("out/socket")).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    stream
+}
+
+fn receives_out_done(stream: &mut UnixStream) {
+    let mut expected = Vec::new();
+    OUT_DONE.write(&mut expected).unwrap();
+    let mut got = vec![0; expected.len()];
+    stream.read_exact(&mut got).unwrap();
+    assert_eq!(got, expected);
+}
+
+fn receives_no_byte(mut stream: UnixStream) {
+    assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+}
+
+#[test]
+fn both_sockets_are_served_on_a_live_link() {
+    let place = Place::new();
+    socket_folders(&place);
+    let vault = Listening::new(&place);
+    let mut program = place.start("two sockets");
+    let mut edge = live_outgoing_link(&vault);
+    for name in ["smtpd", "out"] {
+        let directory = File::open(place.root.join(name)).unwrap();
+        assert!(matches!(
+            directory.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+    }
+    let smtpd = UnixStream::connect(place.root.join("smtpd/socket")).unwrap();
+    smtpd.set_read_timeout(Some(GUARD)).unwrap();
+    smtpd.set_write_timeout(Some(GUARD)).unwrap();
+    assert_eq!(hand_over(smtpd, &message(0x1234)), STORED);
+    assert!(matches!(
+        EdgeToVault::read(&edge.frame(), &mut Budget::new(LARGEST_FRAME)).unwrap(),
+        Some((EdgeToVault::Deliver(_), _))
+    ));
+    let mut out = outgoing_socket(&place.root);
+    let store = outgoing_message();
+    out.write_all(&store).unwrap();
+    loop {
+        let frame = edge.frame();
+        if frame == store {
+            break;
+        }
+        assert!(matches!(
+            EdgeToVault::read(&frame, &mut Budget::new(LARGEST_FRAME)).unwrap(),
+            Some((EdgeToVault::DeliverPiece(_), _))
+        ));
+    }
+    edge.say(OUT_DONE);
+    receives_out_done(&mut out);
+    drop(out);
+    assert_eq!(program.quit(), Some(0));
+}
+
+#[test]
+fn the_service_refuses_the_wrong_outgoing_uid_before_a_byte() {
+    let place = Place::new();
+    socket_folders(&place);
+    let vault = Listening::new(&place);
+    let mut program = place.start("wrong outgoing uid");
+    let _edge = live_outgoing_link(&vault);
+    receives_no_byte(outgoing_socket(&place.root));
+    assert_eq!(program.quit(), Some(0));
+}
+
+#[test]
+fn a_failed_second_bind_refuses_start() {
+    let place = Place::new();
+    socket_folders(&place);
+    place.put("out/socket", b"leave this file");
+    place.put("quit", b"");
+    let vault = Listening::new(&place);
+    let mut program = place.start("two sockets");
+    assert_eq!(program.end(), Some(1));
+    assert_eq!(
+        fs::read(place.root.join("out/socket")).unwrap(),
+        b"leave this file"
+    );
+    vault.nobody_asks();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outgoing_caller() {
+    let Ok(finds) = std::env::var("T15I_FINDS") else {
+        return;
+    };
+    let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+    match finds.as_str() {
+        "served" => {
+            let mut stream = outgoing_socket(&root);
+            stream.write_all(&outgoing_message()).unwrap();
+            receives_out_done(&mut stream);
+        }
+        "nothing" => receives_no_byte(outgoing_socket(&root)),
+        "wall" => assert_eq!(
+            UnixStream::connect(root.join("out/socket"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        ),
+        other => panic!("{other}"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn real_outgoing_uids() {
+    use std::os::unix::fs::chown;
+
+    const OTHER: u32 = 47_103;
+    let place = Place::new();
+    socket_folders(&place);
+    let vault = Listening::new(&place);
+    for dir in [
+        "", "tmp", "ready", "staging", "routes", "keys", "smtpd", "out",
+    ] {
+        let group = if dir == "out" {
+            socket::EDGE_OUT
+        } else {
+            socket::EDGE_SPOOL
+        };
+        chown(place.root.join(dir), Some(socket::EDGE_SPOOL), Some(group)).unwrap();
+    }
+    fs::set_permissions(&place.root, Permissions::from_mode(0o755)).unwrap();
+    let log = place.root.join("log");
+    let mut command = place.command("real outgoing uid");
+    command.uid(socket::EDGE_SPOOL).gid(socket::EDGE_SPOOL);
+    let mut daemon = place.start_command(command, log.clone(), File::create(log).unwrap());
+    let mut edge = live_outgoing_link(&vault);
+    let caller = |uid, gid, finds| {
+        let mut command = place.command("outgoing caller");
+        command.uid(uid).gid(gid).env("T15I_FINDS", finds);
+        command
+    };
+    for (gid, finds) in [(socket::EDGE_OUT, "nothing"), (OTHER, "wall")] {
+        let output = caller(OTHER, gid, finds).output().unwrap();
+        assert!(output.status.success(), "{finds}: {output:?}");
+    }
+    let accepted = caller(socket::EDGE_OUT, socket::EDGE_OUT, "served")
+        .spawn()
+        .unwrap();
+    let mut accepted = Program {
+        child: accepted,
+        place: &place,
+        log: daemon.log.clone(),
+    };
+    assert_eq!(edge.frame(), outgoing_message());
+    edge.say(OUT_DONE);
+    assert_eq!(accepted.end(), Some(0));
+    assert_eq!(daemon.quit(), Some(0));
+}
+
 const OPENING: &str = r#""INFO" "opening the spool""#;
-const OPEN: &str =
-    r#""INFO" "the spool is open" removed="0" foreign="0" taken_back="0" broken_lists="0""#;
+const OPEN: &str = r#""INFO" "the spool is open" removed="0" foreign="0" taken_back="0" broken_lists="0" staging_removed="0" staging_left="0""#;
 const STOPPED: &str = r#""ERROR" "spool stopped""#;
 
 // The tests.
@@ -835,7 +1271,7 @@ fn inv_7_what_the_start_found_is_in_the_log() {
         assert_eq!(program.hand_over(&message(1)), STORED);
         assert_eq!(program.quit(), Some(0));
         let found = format!(
-            r#""{level}" "the spool is open" removed="3" foreign="{foreign}" taken_back="0" broken_lists="{broken}""#
+            r#""{level}" "the spool is open" removed="3" foreign="{foreign}" taken_back="0" broken_lists="{broken}" staging_removed="0" staging_left="0""#
         );
         assert_eq!(program.log(), [OPENING, &found]);
     }
@@ -1339,4 +1775,576 @@ fn a_start_that_fails_opens_no_connection() {
     let _program = place.start("run");
     vault.link();
     assert!(place.is_there("asked"));
+}
+
+// Staging (card T15l2).
+
+/// A frame of a staging connection.
+fn staging_frame(frame: &StagingToSpool<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    frame.write(&mut bytes).unwrap();
+    bytes
+}
+
+/// 13.
+#[test]
+fn a_killed_process_leaves_no_name() {
+    let full = vec![0x55; LARGEST_PIECE];
+    let stage = staging_frame(&StagingToSpool::Stage(Stage { bytes: &full }));
+    let short = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[1] }));
+    let read_back = staging_frame(&StagingToSpool::ReadBack);
+    let after_the_first = [&*stage];
+    let inside_a_frame = [&*stage, &stage[..100]];
+    let after_the_last = [&*stage, &short];
+    let during_a_read_back = [&*stage, &stage, &stage, &stage, &read_back];
+    let between_two = [&*short, &read_back];
+    for (at, sent) in [
+        &after_the_first[..],
+        &inside_a_frame,
+        &after_the_last,
+        &during_a_read_back,
+        &between_two,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let place = Place::new();
+        let mut program = place.start("marked");
+        let mut stream = program.connect();
+        stream.write_all(&sent.concat()).unwrap();
+        // The first byte of an answer: the sending has begun.
+        if sent.last() == Some(&&*read_back) {
+            stream.read_exact(&mut [0]).unwrap();
+        } else {
+            // Each whole `Stage` has been written.
+            let writes = sent
+                .iter()
+                .filter(|frame| frame.len() == stage.len() || **frame == short);
+            let mark = format!("written-{}", writes.count());
+            until("the write", || place.is_there(&mark));
+        }
+        program.kill();
+        assert_eq!(place.files("staging").len(), 0, "{at}");
+        place.works();
+    }
+}
+
+/// 13: held between making the file and removing its name.
+#[test]
+fn a_process_killed_before_the_name_is_removed_leaves_one_empty_file() {
+    let place = Place::new();
+    let mut program = place.start("unnamed");
+    let mut stream = program.connect();
+    let frame = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[1] }));
+    stream.write_all(&frame).unwrap();
+    until("the file", || place.files("staging").len() == 1);
+    program.kill();
+    let [left] = &*place.files("staging") else {
+        panic!("not one file");
+    };
+    let found = fs::metadata(left).unwrap();
+    assert_eq!((found.len(), found.mode() & 0o7777), (0, 0o600));
+    let mut next = place.start("run");
+    assert_eq!(next.hand_over(&message(1)), STORED);
+    assert_eq!(next.quit(), Some(0));
+    assert_eq!(place.files("staging").len(), 0);
+    let removed = r#"staging_removed="1" staging_left="0""#;
+    assert!(next.log()[1].ends_with(removed), "{:?}", next.log());
+}
+
+/// 15.
+#[test]
+fn inv_7_the_sweep_at_the_start() {
+    let place = Place::new();
+    place.put("outside", b"outside");
+    place.put("staging/0123456789abcdef", b"x");
+    place.put("staging/fedcba9876543210", b"x");
+    fs::create_dir(place.root.join("staging/d")).unwrap();
+    let link = place.root.join("staging/l");
+    std::os::unix::fs::symlink(place.root.join("outside"), &link).unwrap();
+    let mut program = place.start("swept");
+    assert_eq!(program.hand_over(&message(1)), STORED);
+    assert_eq!(program.quit(), Some(0));
+    let found = OPEN.replace(r#""INFO""#, r#""WARN""#).replace(
+        r#"staging_removed="0" staging_left="0""#,
+        r#"staging_removed="2" staging_left="2""#,
+    );
+    // `log` checks that no line has a path, and here no name either.
+    assert_eq!(program.log(), [OPENING, &found]);
+    assert_eq!(place.files("staging").len(), 2);
+    assert_eq!(fs::read(place.root.join("outside")).unwrap(), b"outside");
+}
+
+/// 15.
+#[test]
+fn inv_7_no_start_without_a_staging_directory_as_it_must_be() {
+    const BAD: &str = r#""ERROR" "the directories of the spool are not as they must be""#;
+    let cases = [
+        ("swept", "not there"),
+        ("swept", "a file"),
+        ("swept", "a link"),
+        ("other disk", "as it is"),
+        ("stuck file", "with a file"),
+    ];
+    for (how, what) in cases {
+        let place = Place::new();
+        let staging = place.root.join("staging");
+        match what {
+            "not there" => fs::remove_dir(&staging).unwrap(),
+            "a file" => {
+                fs::remove_dir(&staging).unwrap();
+                place.put("staging", b"x");
+            }
+            "a link" => {
+                fs::remove_dir(&staging).unwrap();
+                std::os::unix::fs::symlink(place.root.join("ready"), &staging).unwrap();
+            }
+            "with a file" => place.put("staging/0123456789abcdef", b"x"),
+            _ => {}
+        }
+        let mut program = place.start(how);
+        assert_eq!(program.end(), Some(1), "{what}");
+        assert_eq!(program.log(), [OPENING, BAD], "{what}");
+        assert!(!place.is_there("socket"), "{what}");
+        // Nobody makes it.
+        assert_eq!(staging.exists(), what != "not there", "{what}");
+    }
+}
+
+/// 10: each call of a staged file is among those into the spool, so one that hangs is reported.
+#[test]
+fn the_calls_of_staging_are_watched() {
+    struct Counted(Arc<Calls>);
+    impl Counted {
+        fn timed<T>(&self, result: T) -> T {
+            thread::sleep(MS);
+            assert_eq!(self.0.longer_than(Duration::ZERO).0, 1);
+            result
+        }
+    }
+    impl Disk for Counted {
+        fn name(&self) -> String {
+            String::new()
+        }
+        fn create(&self, _: &Path) -> io::Result<Box<dyn Unnamed>> {
+            self.timed(Err(ErrorKind::Other.into()))
+        }
+        fn remove(&self, _: &Path) -> io::Result<()> {
+            self.timed(Ok(()))
+        }
+        fn write(&self, _: &mut dyn Unnamed, _: &[u8]) -> io::Result<()> {
+            self.timed(Ok(()))
+        }
+        fn rewind(&self, _: &mut dyn Unnamed) -> io::Result<()> {
+            self.timed(Ok(()))
+        }
+        fn read(&self, _: &mut dyn Unnamed, _: &mut [u8]) -> io::Result<usize> {
+            self.timed(Ok(0))
+        }
+    }
+    let calls = Arc::<Calls>::default();
+    let counted = Arc::new(Counted(Arc::clone(&calls)));
+    let disk = staging_in(&settings(Path::new(".")), counted, calls).disk;
+    let mut file = io::Cursor::new(Vec::new());
+    assert!(disk.create(Path::new("x")).is_err());
+    disk.remove(Path::new("x")).unwrap();
+    disk.write(&mut file, b"x").unwrap();
+    disk.rewind(&mut file).unwrap();
+    assert_eq!(disk.read(&mut file, &mut [0]).unwrap(), 0);
+}
+
+/// 15: the sweep runs only behind the lock, so a second start deletes nothing of the one that serves.
+#[test]
+fn inv_7_a_second_start_sweeps_nothing() {
+    let place = Place::new();
+    let mut first = place.start("run");
+    assert_eq!(first.hand_over(&message(1)), STORED);
+    place.put("staging/0123456789abcdef", b"x");
+    let mut second = place.start("run");
+    assert_eq!(second.end(), Some(1));
+    let held = r#""ERROR" "the spool is held by another process""#;
+    assert_eq!(second.log(), [OPENING, held]);
+    assert_eq!(place.files("staging").len(), 1);
+    assert_eq!(first.quit(), Some(0));
+}
+
+// Owed since card T15g1, and built with card T15g4.
+
+/// The real store, whose `commit` panics.
+struct Panicking(Files);
+
+impl Store for Panicking {
+    type Message = <Files as Store>::Message;
+    type Writer = <Files as Store>::Writer;
+
+    fn message(&self) -> Self::Message {
+        self.0.message()
+    }
+    fn create(&self, message: Self::Message, header: &VspHeader) -> Result<Self::Writer, Error> {
+        self.0.create(message, header)
+    }
+    fn write(&self, writer: Self::Writer, bytes: &[u8]) -> Result<Self::Writer, Error> {
+        self.0.write(writer, bytes)
+    }
+    fn finish(&self, writer: Self::Writer, edge_sig: &[u8; 64]) -> Result<Self::Message, Error> {
+        self.0.finish(writer, edge_sig)
+    }
+    fn commit(&self, _: Self::Message) -> Result<(), Error> {
+        panic!("planned by the test")
+    }
+    fn has_stopped(&self) -> bool {
+        self.0.has_stopped()
+    }
+}
+
+const PANICS: &str = "T15G4_PANICS";
+
+/// The program of the next test. In any other run it does nothing.
+#[test]
+fn the_program_that_panics() {
+    let Some(root) = std::env::var_os(PANICS) else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    inkfold_obs::log_to_stderr("edge-spool").unwrap();
+    let socket = || Socket::bind(root.join("s"));
+    let store = |spool| Panicking(Files(spool));
+    let settings = settings(&root);
+    finish(run_with_new(
+        settings,
+        store,
+        PACE,
+        socket,
+        NoVault,
+        pending(),
+    ));
+}
+
+#[test]
+fn a_panic_in_a_call_stops_the_spool_and_ends_the_process() {
+    let place = Place::new();
+    let log = place.root.join("log");
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            &*format!("{module}::the_program_that_panics"),
+            "--exact",
+            "--nocapture",
+        ])
+        .env(PANICS, &place.root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut program = Program {
+        place: &place,
+        child,
+        log,
+    };
+    assert_ne!(program.hand_over(&message(1)), STORED);
+    assert_eq!(program.end(), Some(1));
+    let log = program.log();
+    assert!(
+        log.iter()
+            .any(|line| line.starts_with("\"ERROR\" \"panic\"")),
+        "{log:?}"
+    );
+    assert_eq!(
+        log.last().unwrap(),
+        "\"ERROR\" \"spool stopped\"",
+        "{log:?}"
+    );
+    assert_eq!(place.files("ready").len(), 0);
+}
+
+/// Makes the program `held` log a `refused` line and a line about a call that hangs, has it store, and ends it.
+fn refused_and_hung(place: &Place, program: &mut Program<'_>) {
+    // One connection more than `settings` allows, both kinds together: the last is refused, with a line.
+    let mut open: Vec<_> = (0..=2 * 64).map(|_| program.connect()).collect();
+    assert_eq!(open.last_mut().unwrap().read(&mut [0]).unwrap(), 0);
+    drop(open);
+    // The places come back one by one.
+    until("a place", || {
+        try_hand_over(program.connect(), &message(1), GUARD).0 == STORED
+    });
+    place.put("hold", b"commit");
+    let held = program.connect();
+    let held = thread::spawn(move || hand_over(held, &message(2)));
+    until("the held call", || place.is_there("held"));
+    // Longer than `SLOW`, after which the line about a call that hangs is logged.
+    thread::sleep(SLOW + SLOW / 2);
+    place.remove("hold");
+    assert_eq!(held.join().unwrap(), STORED);
+    assert_eq!(program.hand_over(&message(3)), STORED);
+    assert_eq!(program.quit(), Some(0));
+}
+
+#[test]
+fn the_service_stores_after_a_refused_line_and_a_hang_line() {
+    // First with a log that is read: both lines are there.
+    let place = Place::new();
+    let mut program = place.start("held");
+    refused_and_hung(&place, &mut program);
+    let log = program.log();
+    for start in [
+        "\"WARN\" \"refused\"",
+        "\"ERROR\" \"calls into the spool hang\"",
+    ] {
+        assert!(log.iter().any(|line| line.starts_with(start)), "{log:?}");
+    }
+
+    // Then the same with a standard error that nobody reads.
+    let place = Place::new();
+    let (pipe, full) = full_pipe();
+    let mut program = place.start_into("held", PathBuf::new(), full);
+    refused_and_hung(&place, &mut program);
+    is_still_full(pipe);
+}
+
+/// Card T15k, tests 1 and 13: the real `run`, from the frame on the link to the file, and every line that this
+/// writes (INV-7). The log check of [`Program::log`] is that of every test here.
+#[test]
+fn inv_7_a_directory_of_the_vault_is_stored_and_its_lines_hold_names_and_versions_only() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    let file = place.root.join("routes/directory");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let bytes = container(says(now));
+    let lines = |program: &Program<'_>| -> Vec<String> {
+        let all = program.log().into_iter();
+        all.filter(|line| line.contains("directory")).collect()
+    };
+    let mut say = |signed: &[u8], count: usize| {
+        let began = Instant::now();
+        edge.say(VaultToEdge::Directory(Directory { signed }));
+        until("its line", || lines(&program).len() >= count);
+        began.elapsed()
+    };
+
+    let took = say(&bytes, 1);
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    let stored = fs::metadata(&file).unwrap();
+    assert_eq!(stored.mode() & 0o7777, 0o644);
+    // The same again, which has no line: the one behind it has, and the file is as it was.
+    edge.say(VaultToEdge::Directory(Directory { signed: &bytes }));
+    let mut say = |signed: &[u8], count: usize| {
+        edge.say(VaultToEdge::Directory(Directory { signed }));
+        until("its line", || lines(&program).len() >= count);
+    };
+    say(&container(says(now - 1)), 2);
+    assert_eq!(fs::metadata(&file).unwrap().ino(), stored.ino());
+    say(b"rubbish", 3);
+    fs::create_dir(place.root.join("routes/directory.new")).unwrap();
+    say(&container(says(now + 1)), 4);
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    println!("from the frame to the line of the first: {took:?}");
+
+    assert_eq!(program.quit(), Some(0));
+    let expected = [
+        format!(r#""INFO" "a directory is taken" version="{now}""#),
+        format!(
+            r#""ERROR" "a directory is refused" refusal="Older" version="{}" left_out="0""#,
+            now - 1
+        ),
+        r#""ERROR" "a directory is refused" refusal="WrongLabel" left_out="0""#.to_owned(),
+        format!(
+            r#""ERROR" "a directory is not safely stored" refusal="WriteFailed" version="{}" left_out="0""#,
+            now + 1
+        ),
+    ];
+    assert_eq!(lines(&program), expected);
+    let log = fs::read_to_string(&program.log).unwrap().to_lowercase();
+    // `dir_key`, the row, the account and the domain of the test's Directory.
+    for marked in ["0d0d0d", "13, 13", "b1b1b1", "a0a0a0", "example.org"] {
+        assert!(!log.contains(marked), "{marked}");
+    }
+}
+
+/// Card T15m, tests 9, 11 and 15 over the real `run`: each frame of a `KeyBundle` goes to its file or to one line,
+/// the link stays through every refusal and failed write, and no line has an account, a key or a version (INV-7).
+#[test]
+fn inv_7_a_key_bundle_is_stored_and_no_refusal_closes_the_link() {
+    let place = Place::new();
+    place.put("pins", b"");
+    let folder = place.root.join("keys");
+    let stale = folder.join("c3".repeat(16));
+    fs::write(&stale, "no pin").unwrap();
+    fs::write(folder.join("new"), "left").unwrap();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    // Gone before the link is opened.
+    assert!(!stale.exists() && !folder.join("new").exists());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let new = |version, expires| {
+        bundle(BundleSays {
+            expires,
+            ..bundle_says(ANN, version)
+        })
+    };
+    let first = new(7_777_777, now + 30 * 86_400);
+    let file = folder.join(ANN.name());
+    let lines = |program: &Program<'_>| -> Vec<String> {
+        let all = program.log().into_iter();
+        all.filter(|line| line.contains("keys of an account"))
+            .collect()
+    };
+    let mut say = |signed: &[u8], count: usize| {
+        edge.say(VaultToEdge::KeyBundle(KeyBundle { signed }));
+        until("its line", || lines(&program).len() >= count);
+    };
+    // The look at the start: nothing is there for the pin.
+    until("the look", || !lines(&program).is_empty());
+    say(&first, 1);
+    until("the file", || {
+        fs::read(&file).is_ok_and(|held| held == first)
+    });
+    say(b"rubbish", 2);
+    say(&new(7_777_776, now + 30 * 86_400), 3);
+    fs::create_dir(folder.join("new")).unwrap();
+    say(&new(7_777_778, now + 30 * 86_400), 4);
+    fs::remove_dir(folder.join("new")).unwrap();
+    // The folder loses its rights while the program runs.
+    fs::set_permissions(&folder, Permissions::from_mode(0o000)).unwrap();
+    say(&new(7_777_779, now - 1), 5);
+    fs::set_permissions(&folder, Permissions::from_mode(0o710)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), first);
+    // Mail goes on over the same connection.
+    assert_eq!(program.hand_over(&message(1)), STORED);
+    edge.frame();
+    assert_eq!(program.quit(), Some(0));
+    let line = |rest: &str| format!(r#""ERROR" "the keys of an account need a look" {rest}"#);
+    let expected = [
+        line(r#"cause="Missing" pin="0" config_version="41""#),
+        line(r#"cause="Malformed" config_version="41""#),
+        line(r#"cause="LowerVersion" pin="0" config_version="41""#),
+        line(r#"cause="WriteFailed" pin="0" config_version="41""#),
+        line(r#"cause="Damaged" pin="0" config_version="41""#),
+    ];
+    assert_eq!(lines(&program), expected);
+    let log = fs::read_to_string(&program.log).unwrap().to_lowercase();
+    // The account, the key and the versions.
+    let aik = u32::from_be_bytes(*ANN.pin().aik.first_chunk().unwrap());
+    let aik = format!("{aik:08x}");
+    for marked in ["a1a1", "161, 161", &aik, "777777"] {
+        assert!(!log.contains(marked), "{marked}");
+    }
+}
+
+/// Card T15m, test 14, without root: with a folder of the keys that is not as it must be, nothing is served, and it
+/// is not repaired.
+#[test]
+fn a_folder_of_the_keys_that_is_not_as_it_must_be_ends_the_start() {
+    let place = Place::new();
+    let folder = place.root.join("keys");
+    fs::write(folder.join("c3".repeat(16)), "no pin").unwrap();
+    fs::set_permissions(&folder, Permissions::from_mode(0o750)).unwrap();
+    let mut program = place.start("run");
+    assert_eq!(program.end(), Some(1));
+    let last = program.log().pop().unwrap();
+    assert_eq!(
+        last,
+        r#""ERROR" "the folder of the keys is not as it must be""#
+    );
+    assert_eq!(fs::metadata(&folder).unwrap().mode() & 0o7777, 0o750);
+    assert_eq!(place.files("keys").len(), 1);
+}
+
+/// Card T15k, test 8: with a folder that is not as it must be, nothing is served.
+#[test]
+fn a_folder_of_the_directory_that_is_not_as_it_must_be_ends_the_start() {
+    let place = Place::new();
+    let routes = place.root.join("routes");
+    fs::set_permissions(&routes, Permissions::from_mode(0o750)).unwrap();
+    let mut program = place.start("run");
+    assert_eq!(program.end(), Some(1));
+    let last = program.log().pop().unwrap();
+    assert_eq!(
+        last,
+        r#""ERROR" "the folder of the directory is not as it must be""#
+    );
+    assert!(!place.is_there("s"), "it has listened");
+    assert_eq!(fs::metadata(&routes).unwrap().mode() & 0o7777, 0o750);
+}
+
+const TAKEN_PANICS: &str = "T15K_TAKEN_PANICS";
+
+/// Standard error, which panics at the line of a taken Directory. The worker writes it, in its own step.
+struct PanicsAtTaken;
+
+impl Write for PanicsAtTaken {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let line = String::from_utf8_lossy(bytes);
+        assert!(
+            !line.contains("a directory is taken"),
+            "planned by the test"
+        );
+        io::stderr().write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        io::stderr().flush()
+    }
+}
+
+/// What [`a_step_of_the_directory_that_panics_stops_the_spool_and_ends_the_process`] starts.
+#[test]
+fn the_program_whose_directory_step_panics() {
+    let Some(root) = std::env::var_os(TAKEN_PANICS).map(PathBuf::from) else {
+        return;
+    };
+    inkfold_obs::log_to("edge-spool", PanicsAtTaken).unwrap();
+    let socket = || Socket::bind(root.join("s"));
+    finish(run_new(
+        settings(&root),
+        socket,
+        Vault(root.clone()),
+        pending(),
+    ));
+}
+
+#[test]
+fn a_step_of_the_directory_that_panics_stops_the_spool_and_ends_the_process() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let log = place.root.join("log");
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            &*format!("{module}::the_program_whose_directory_step_panics"),
+            "--exact",
+            "--nocapture",
+        ])
+        .env(TAKEN_PANICS, &place.root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut program = Program {
+        place: &place,
+        child,
+        log,
+    };
+    let mut edge = vault.link();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    edge.say(VaultToEdge::Directory(Directory {
+        signed: &container(says(now)),
+    }));
+    assert_eq!(program.end(), Some(1));
+    // The panic has lines of its own, so not `Program::log`.
+    let log = fs::read_to_string(&program.log).unwrap();
+    assert!(log.contains("planned by the test"), "{log}");
+    assert!(log.contains(r#"message="spool stopped""#), "{log}");
 }

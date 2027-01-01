@@ -1,14 +1,19 @@
-//! Every way to an account's data (INV-11): [`MessageStore::account`] for its own user, and the four calls
-//! without a user that the CEO allowed (SCR-038, decision 6).
+//! Every way to an account's data (INV-11): [`MessageStore::account`] for its own user, and the calls without a
+//! user that the CEO allowed: the four calls of SCR-038, decision 6, and *due*, *begin*, *read* and *settle* on
+//! the queue of outgoing mail (SCR-005, SCR-096).
+//!
+//! None of those gives out anything of an account but outcome codes and counts, with the exceptions that are
+//! written down: *insert a delivery* also gives the account's push handles with the ids of their devices, and
+//! only when it has just stored a new message in the Inbox (SCR-077); what the queue gives, SCR-005 says.
 //!
 //! `vault-core` alone may call `made_by_vault_core`, and `cargo xtask check-layers` says who may name the types.
-//! No value of the six types can be written outside this file. What does not compile below fails for that
+//! No value of the seven types can be written outside this file. What does not compile below fails for that
 //! reason only, as this shows, which has the same names and compiles:
 //!
 //! ```
 //! use std::sync::Arc;
 //! use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
-//! use inkfold_store::{CreateAccount, InsertDelivery, SetQuotaLimit, SweepAccount};
+//! use inkfold_store::{CreateAccount, InsertDelivery, OutboundQueue, SetQuotaLimit, SweepAccount};
 //! type Random = Box<dyn Fn() -> Option<[u8; 16]> + Send + Sync>;
 //! fn auth(account: AccountUuid) -> AuthContext { AuthContext::made_by_vault_core(account) }
 //! fn handle(store: Arc<AccountStore>, account: AccountUuid) -> Option<AccountHandle> {
@@ -20,6 +25,7 @@
 //! fn create(store: Arc<AccountStore>) -> CreateAccount { CreateAccount::made_by_vault_core(store) }
 //! fn sweep(store: Arc<AccountStore>) -> SweepAccount { SweepAccount::made_by_vault_core(store) }
 //! fn limit(store: Arc<AccountStore>) -> SetQuotaLimit { SetQuotaLimit::made_by_vault_core(store) }
+//! fn queue(store: Arc<AccountStore>) -> OutboundQueue { OutboundQueue::made_by_vault_core(store) }
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,10 +36,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::database::{
-    AccountStore, AliasLabel, Changes, Created, Delivery, Device, EmailRefused, EmailSet, Emails,
-    Filter, FirstKeys, Inserted, ItemType, Joined, Keys, KeysNow, KeysPatch, LimitSet, Listed,
-    MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, Role, SetDone, Submission,
-    SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
+    AccountStore, AliasLabel, Begin, Changes, Created, Delivery, Device, EmailRefused, EmailSet,
+    Emails, Filter, FirstKeys, Inserted, ItemType, Joined, Keys, KeysNow, KeysPatch, LimitSet,
+    Listed, MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, OutboundRow, PushHandle,
+    Role, SetDone, Settle, Submission, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
 };
 use crate::{AccountUuid, BlobId, Budget, StoreError};
 
@@ -127,6 +133,18 @@ impl AccountHandle {
     /// [`StoreError::NoSuchMessage`], and [`StoreError::NoSuchBlob`] if its file is lost.
     pub fn body(&self, id: i64) -> Result<Box<dyn Read>, StoreError> {
         self.store.body(self.account, id)
+    }
+
+    /// The length of a blob that a message of this account has, and its bytes.
+    ///
+    /// The bytes are ciphertext. A reader that was given out is not cut off when the user is signed out, and a
+    /// sweep or a deletion meanwhile does not take the open file away.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchBlob`] if no message of this account has it, whatever else it is. [`StoreError::Disk`]
+    /// with `NotFound` if a message has it and its file is lost.
+    pub fn blob(&self, id: BlobId) -> Result<(u64, Box<dyn Read + Send>), StoreError> {
+        self.store.blob(self.account, id)
     }
 
     /// # Errors
@@ -235,7 +253,8 @@ impl AccountHandle {
     }
 
     /// Changes keywords, mailboxes and hints of messages, all in one transaction. A refused entry changes nothing and
-    /// does not stop the others. No message is destroyed yet: each is refused.
+    /// does not stop the others. A destroyed message is gone for good; [`EmailSet::destroy`] says what can stay
+    /// on the disk, and for how long.
     ///
     /// [`EmailSet`] says what the store checks and what it leaves to the caller.
     ///
@@ -405,6 +424,72 @@ impl AccountHandle {
         self.store
             .set_alias_labels(self.account, labels, before_commit)
     }
+
+    /// The push handle of a device, if it has one.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn push_handle(&self, device: [u8; 16]) -> Result<Option<PushHandle>, StoreError> {
+        self.store.push_handle(self.account, device)
+    }
+
+    /// Writes or replaces the push handle of `device`, and in the same transaction takes away those of all
+    /// devices that are not in `standing`. `now` is in whole seconds since 1970.
+    ///
+    /// Left to the caller, which can see them: which devices stand.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchDevice`] if `standing` has not `device`: nothing is written then. After
+    /// [`StoreError::CommitFailed`] it is not known whether anything changed.
+    pub fn set_push_handle(
+        &self,
+        device: [u8; 16],
+        handle: &PushHandle,
+        now: i64,
+        standing: &[[u8; 16]],
+    ) -> Result<(), StoreError> {
+        self.store
+            .set_push_handle(self.account, device, handle, now, standing)
+    }
+
+    /// Creates and then destroys the calling device's push subscription in one write transaction.
+    ///
+    /// A create removes the rows of devices outside `standing` and writes the new handle. Its timestamp is
+    /// whole seconds since 1970. A destroy removes the device's row even when the row has no usable handle.
+    /// `answer` runs before commit while the account is locked. It must not call the store.
+    /// If `answer` returns `None`, the writes roll back and the result is `Ok(None)`.
+    ///
+    /// Left to the caller: which devices stand and which one is calling.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchDevice`] for a create if `device` is absent from `standing`.
+    /// After [`StoreError::CommitFailed`] it is unknown whether anything changed. After any other error
+    /// nothing changed.
+    pub fn change_push_handle<T>(
+        &self,
+        device: [u8; 16],
+        create: Option<(&PushHandle, i64)>,
+        destroy: bool,
+        standing: &[[u8; 16]],
+        answer: impl FnOnce(PushChanged) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store
+            .change_push_handle(self.account, device, create, destroy, standing, answer)
+    }
+
+    /// Takes away the push handle of a device. That there is none is no error.
+    ///
+    /// # Errors
+    /// After [`StoreError::CommitFailed`] it is not known whether it is there.
+    pub fn delete_push_handle(&self, device: [u8; 16]) -> Result<(), StoreError> {
+        self.store.delete_push_handle(self.account, device)
+    }
+}
+
+/// The result of a push subscription change, provided to the caller before commit.
+pub struct PushChanged {
+    /// True when a destroy removes a usable handle, including one created in the same call.
+    pub destroyed: bool,
 }
 
 /// *Insert a delivery* from the edge.
@@ -515,5 +600,110 @@ impl SetQuotaLimit {
     #[must_use]
     pub fn set(&self, a: AccountUuid, limit: i64) -> LimitSet {
         self.store.set_limit(a, limit)
+    }
+}
+
+/// *Due*, *begin*, *read* and *settle* (SCR-005, C2): the queue of outgoing mail, also for a member who is logged
+/// out. They reach the table `submission`, read its files and give back the charge for them, and nothing else: no
+/// stored mail, and no file is deleted. The errors are codes, with no id and no row.
+///
+/// ```compile_fail,E0451
+/// use std::sync::Arc;
+/// use inkfold_store::{AccountStore, OutboundQueue};
+/// fn queue(store: Arc<AccountStore>) -> OutboundQueue { OutboundQueue { store } }
+/// ```
+///
+/// It reaches no mail and gives no account. Each name is a method of an [`AccountHandle`] or, for `account`, of an
+/// `Arc<AccountStore>`, and there it compiles:
+///
+/// ```
+/// use std::sync::Arc;
+/// use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, BlobId, MessageStore};
+/// fn mail(handle: &AccountHandle) {
+///     let _ = handle.message(1);
+///     let _ = handle.body(1);
+///     let _ = handle.blob(BlobId([0; 16]));
+/// }
+/// fn account(store: &Arc<AccountStore>, a: AccountUuid, auth: &AuthContext) {
+///     let _ = store.account(a, auth);
+/// }
+/// ```
+///
+/// ```compile_fail,E0599
+/// use inkfold_store::OutboundQueue;
+/// fn mail(queue: &OutboundQueue) { let _ = queue.message(1); }
+/// ```
+///
+/// ```compile_fail,E0599
+/// use inkfold_store::OutboundQueue;
+/// fn mail(queue: &OutboundQueue) { let _ = queue.body(1); }
+/// ```
+///
+/// ```compile_fail,E0599
+/// use inkfold_store::{BlobId, OutboundQueue};
+/// fn mail(queue: &OutboundQueue) { let _ = queue.blob(BlobId([0; 16])); }
+/// ```
+///
+/// ```compile_fail,E0599
+/// use inkfold_store::{AccountUuid, AuthContext, OutboundQueue};
+/// fn account(queue: &OutboundQueue, a: AccountUuid, auth: &AuthContext) {
+///     let _ = queue.account(a, auth);
+/// }
+/// ```
+pub struct OutboundQueue {
+    store: Arc<AccountStore>,
+}
+
+impl OutboundQueue {
+    #[must_use]
+    pub fn made_by_vault_core(store: Arc<AccountStore>) -> Self {
+        Self { store }
+    }
+
+    /// The rows of this account that are `held`, `queued` or `sending`, by id.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn due(&self, a: AccountUuid) -> Result<Vec<OutboundRow>, StoreError> {
+        self.store.outbound_due(a)
+    }
+
+    /// Makes of a `held` or `queued` row what `step` names. `false`: nothing was written.
+    ///
+    /// # Errors
+    /// After [`StoreError::CommitFailed`] the step may be done or not. After any other error nothing is done.
+    pub fn begin(
+        &self,
+        a: AccountUuid,
+        id: [u8; 16],
+        step: Begin,
+        now: SystemTime,
+    ) -> Result<bool, StoreError> {
+        self.store.outbound_begin(a, id, step, now)
+    }
+
+    /// The sealed bytes of a row that is `sending` and has its blob. [`OutboundRow::size`] is their length.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchBlob`] for any other row and for an id that the account has not. [`StoreError::Disk`]
+    /// with `NotFound` if the file is lost, and with `InvalidData` if its length is not the row's.
+    pub fn read(&self, a: AccountUuid, id: [u8; 16]) -> Result<Box<dyn Read + Send>, StoreError> {
+        self.store.outbound_read(a, id)
+    }
+
+    /// Writes down what the edge said. `decide` gets the row, or `None` if this account has no such id, inside the
+    /// write transaction. `None` from it, or a [`Settle`] that the row's state does not allow: `false`, and nothing
+    /// is written. `decide` runs while the account is locked, so it must not call the store.
+    ///
+    /// # Errors
+    /// After [`StoreError::CommitFailed`] it may be written or not. After any other error nothing is written.
+    pub fn settle(
+        &self,
+        a: AccountUuid,
+        id: [u8; 16],
+        now: SystemTime,
+        decide: impl FnOnce(Option<&OutboundRow>) -> Option<Settle>,
+    ) -> Result<bool, StoreError> {
+        self.store.outbound_settle(a, id, now, decide)
     }
 }

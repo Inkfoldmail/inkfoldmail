@@ -1,80 +1,35 @@
-//! Seal, split and open.
+//! Split and open. Sealing is in `body`.
 
 use std::cell::Cell;
 use std::io::{BufRead, BufReader, Read, Write};
 
-use pgp::composed::{MessageBuilder, PacketBodyReader, PlainSessionKey, RawSessionKey};
+use pgp::composed::{PacketBodyReader, PlainSessionKey, RawSessionKey};
 use pgp::crypto::aead::{AeadAlgorithm, ChunkSize};
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::packet::{
-    LiteralDataHeader, PacketTrait, PublicKeyEncryptedSessionKey, StreamDecryptor,
+    LiteralDataHeader, PublicKeyEncryptedSessionKey, StreamDecryptor,
     SymEncryptedProtectedDataConfig,
 };
 use pgp::types::{DecryptionKey, EskType, KeyDetails, Password, PkeskVersion, Tag};
 use rand::TryRng;
-use rand::rand_core::UnwrapErr;
-use rand::rngs::SysRng;
 
 use crate::packets::{Metered, at_end, next_packet};
-use crate::{Budget, Certificate, Error, SecretKey, Subkey};
+use crate::{Budget, Error, SecretKey, Subkey};
 
-const CIPHER: SymmetricKeyAlgorithm = SymmetricKeyAlgorithm::AES256;
-const MODE: AeadAlgorithm = AeadAlgorithm::Ocb;
+pub(crate) const CIPHER: SymmetricKeyAlgorithm = SymmetricKeyAlgorithm::AES256;
+pub(crate) const MODE: AeadAlgorithm = AeadAlgorithm::Ocb;
 const SESSION_KEY_BYTES: usize = 32;
 /// Both the encryption chunk and the packet part that is held in memory.
-const CHUNK: ChunkSize = ChunkSize::C64KiB;
-
-/// Encrypts `plaintext` to the ML-KEM-768+X25519 subkey of `certificate`, and with `compat_x25519` also
-/// to its X25519 subkey. Writes the encrypted body to `seipd` and returns the session-key packets.
-///
-/// **This does not check whether the key has expired. The caller must, before the call** (B5.2, INV-6).
-/// This crate has no clock. Which expiry counts is open (SCR-019).
-///
-/// # Errors
-/// On any error, throw away what was written to `seipd`.
-pub fn seal_message(
-    certificate: &Certificate,
-    compat_x25519: bool,
-    plaintext: impl Read,
-    seipd: &mut impl Write,
-) -> Result<Vec<u8>, Error> {
-    let mut subkeys = vec![certificate.subkey(Subkey::MlKem768X25519)?];
-    if compat_x25519 {
-        subkeys.push(certificate.subkey(Subkey::X25519)?);
-    }
-    check_random(&mut SysRng)?;
-    let mut random = UnwrapErr(SysRng);
-
-    // The builder is given no recipient, so it writes the body alone.
-    let mut body =
-        MessageBuilder::from_reader("", plaintext).seipd_v2(&mut random, CIPHER, MODE, CHUNK);
-    body.partial_chunk_size(CHUNK.as_byte_size())
-        .map_err(encrypt_error)?;
-    let mut pkesk = Vec::new();
-    for subkey in subkeys {
-        PublicKeyEncryptedSessionKey::from_session_key_v6(
-            &mut random,
-            body.session_key(),
-            subkey,
-            false,
-        )
-        .and_then(|packet| packet.to_writer_with_header(&mut pkesk))
-        .map_err(encrypt_error)?;
-    }
-    body.to_writer(&mut random, &mut *seipd)
-        .map_err(encrypt_error)?;
-    seipd.flush().map_err(|error| Error::Io(error.kind()))?;
-    Ok(pkesk)
-}
+pub(crate) const CHUNK: ChunkSize = ChunkSize::C64KiB;
 
 /// One draw that may fail, before the library's draws, which may not.
-fn check_random(source: &mut impl TryRng) -> Result<(), Error> {
+pub(crate) fn check_random(source: &mut impl TryRng) -> Result<(), Error> {
     source
         .try_fill_bytes(&mut [0; SESSION_KEY_BYTES])
         .map_err(|_| Error::RandomSource)
 }
 
-fn encrypt_error(error: pgp::errors::Error) -> Error {
+pub(crate) fn encrypt_error(error: pgp::errors::Error) -> Error {
     match error {
         pgp::errors::Error::IO { source, .. } => Error::Io(source.kind()),
         _ => Error::Encrypt,
@@ -297,6 +252,7 @@ fn find_session_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand::rngs::SysRng;
 
     struct NoRandomness;
 

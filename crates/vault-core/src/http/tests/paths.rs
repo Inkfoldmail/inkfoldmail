@@ -105,12 +105,16 @@ fn any_other_target_is_unknown() {
         "/JMAP",
         "/jmap/../jmap",
         "//jmap",
-        // These have an order of their own, which card T22d4 brings.
-        "/auth/login/start",
-        "/auth/login/finish",
-        "/auth/refresh",
         // A target that is more than a path. `uri().path()` is `/jmap` for the first two.
         "http://other/jmap",
+        "http://other/auth/login/start",
+        "http://other/auth/login/finish",
+        "http://other/auth/refresh",
+        "http://other/enrol/password/start",
+        "http://other/enrol/account",
+        "http://other/enrol/activate",
+        "http://other/.well-known/inkfoldmail/enrol",
+        "http://other/.well-known/inkfoldmail/install",
         "https://vault.example.org/jmap",
         "*",
     ];

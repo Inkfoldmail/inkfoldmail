@@ -87,7 +87,7 @@ pub enum Step {
 pub enum Sent {
     /// The server took the message.
     Delivered(Code),
-    /// A 5yz. At `Rcpt` and `FinalDot` it is for good. At another stage the caller decides, and may try another server.
+    /// A 5yz. After the final dot it is for good. At `Rcpt` no further host is asked, and the caller's table decides between failed and deferred. At another stage the caller decides, and may try another server.
     Refused(Stage, Code),
     /// Not sent, try again. Without a code after a fault.
     Later(Stage, Option<Code>),
@@ -532,7 +532,7 @@ async fn write(stream: &mut impl Stream, bytes: &[u8]) -> Option<()> {
 
 /// What is refused before a byte is sent, in the order of SCR-098, decision 7. Gives whether the message has a byte
 /// above `0x7F`.
-fn check(transaction: &Transaction<'_>) -> Result<bool, Unfit> {
+pub(crate) fn check(transaction: &Transaction<'_>) -> Result<bool, Unfit> {
     let name = transaction.name;
     if !(1..=LONGEST_NAME).contains(&name.len()) || !name.iter().all(u8::is_ascii_graphic) {
         return Err(Unfit::Name);

@@ -2,7 +2,7 @@
 //! kernel. The pattern for the other processes: `plan/status/T28a.md` and
 //! `plan/status/T28a2.md` say what each of them changes.
 #![cfg_attr(
-    not(all(test, target_os = "linux")),
+    not(target_os = "linux"),
     expect(dead_code, reason = "card T15g4 calls it; off Linux it only refuses")
 )]
 
@@ -19,11 +19,16 @@ pub struct View<'a> {
     pub spool: &'a Path,
     /// The directory of the Directory, `/var/lib/inkfoldmail/routes` (SCR-088).
     pub routes: &'a Path,
+    /// The folder of the accounts' keys, `/var/lib/inkfoldmail/keys` (SCR-004, part b, K5).
+    pub keys: &'a Path,
     /// The directory of its own socket.
     pub socket: &'a Path,
     /// The directory of the socket of `edge-keyd`, and not that socket: a rule holds for one file, and a restart of
     /// `edge-keyd` makes another. `None` adds no rule.
     pub keyd: Option<&'a Path>,
+    /// The directory of the socket for `edge-out`, with the rights of `socket`. `None` adds no rule: only tests
+    /// have none.
+    pub out: Option<&'a Path>,
     /// The TCP port of the vault.
     pub vault_port: u16,
 }
@@ -125,8 +130,10 @@ fn without_linux_nothing_starts() {
     let view = View {
         spool: here,
         routes: here,
+        keys: here,
         socket: here,
         keyd: None,
+        out: None,
         vault_port: 1,
     };
     assert_eq!(confine(&view), Err(Refused::NoLandlock));

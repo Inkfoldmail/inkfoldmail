@@ -25,7 +25,7 @@ const NEWEST: ABI = ABI::V10;
 /// The rights in the root of the spool. `Refer` is the move, and no other path has it.
 pub const SPOOL: BitFlags<AccessFs> =
     make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Refer});
-/// The same without the move: the file there is replaced by one beside it.
+/// The same without the move: a file there is replaced by one beside it. For the folders of the Directory and of the keys.
 const ROUTES: BitFlags<AccessFs> =
     make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile});
 /// The lock on the directory, a dead socket that goes, and the new one.
@@ -63,17 +63,24 @@ fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Re
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
     let open = |path| PathFd::new(path).map_err(|_| Refused::PathMissing);
     let (spool, routes, socket) = (open(view.spool)?, open(view.routes)?, open(view.socket)?);
+    let bundles = open(view.keys)?;
     let keyd = view.keyd.map(open).transpose()?;
+    let out = view.out.map(open).transpose()?;
 
     let hard = CompatLevel::HardRequirement;
     let status = ruleset.create().and_then(|rules| {
         let rules = rules
             .add_rule(PathBeneath::new(spool, spool_rights).set_compatibility(hard))?
             .add_rule(PathBeneath::new(routes, ROUTES).set_compatibility(hard))?
+            .add_rule(PathBeneath::new(bundles, ROUTES).set_compatibility(hard))?
             .add_rule(PathBeneath::new(socket, SOCKET).set_compatibility(hard))?
             .add_rule(NetPort::new(view.vault_port, AccessNet::ConnectTcp))?;
         let rules = match keyd {
             Some(keyd) => rules.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix))?,
+            None => rules,
+        };
+        let rules = match out {
+            Some(out) => rules.add_rule(PathBeneath::new(out, SOCKET).set_compatibility(hard))?,
             None => rules,
         };
         // A second wall for a second thread, where the kernel has it (ABI 8).
@@ -203,6 +210,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_ioctl, &[&[(1, WHOLE, FIONBIO)]]),
     // `socket`.
     (libc::SYS_listen, ANY),
+    // `staging`: back to the start of a staged file. It reaches only files that are open already.
+    (libc::SYS_lseek, ANY),
     // `inkfold-spool` and `socket`: what lies at a path.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_lstat, ANY),
@@ -213,8 +222,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // `lstat`, which this processor has not.
-    #[cfg(target_arch = "aarch64")]
+    // `lstat`, which aarch64 has not. Needed by the build for this target.
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),
     // `inkfold-spool` and `socket`. It makes no file, or one without a special bit, as with `chmod`.
     #[cfg(target_arch = "x86_64")]
@@ -249,15 +258,27 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
+    // `vault`: the send buffer. `signer`: the two time limits of its stream. No other option.
+    (libc::SYS_setsockopt, &[
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_SNDBUF)],
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_SNDTIMEO)],
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_RCVTIMEO)],
+    ]),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // `socket` and `attempts`: streams only, and of the protocol that each family has by itself. Landlock's rule on
-    // ports does not hold for another, such as MPTCP.
+    // `socket`, `attempts` and `vault`: streams only, and of the protocol that each family has by itself, by the number
+    // 0 or, for TCP, 6, which is needed by the build for this target. Landlock's rule on ports does not hold for another,
+    // such as MPTCP.
     (libc::SYS_socket, &[
         &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
+        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
+        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
     ]),
+    // Needed by the build for this target.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_stat, ANY),
     // `std` looks at a file with it if the C library is glibc.
     #[cfg(target_env = "gnu")]
     (libc::SYS_statx, ANY),
@@ -267,6 +288,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     #[cfg(target_arch = "aarch64")]
     (libc::SYS_unlinkat, ANY),
     (libc::SYS_write, ANY),
+    // `vault`: a write of several buffers. Needed by the build for this target.
+    (libc::SYS_writev, ANY),
 ];
 
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;

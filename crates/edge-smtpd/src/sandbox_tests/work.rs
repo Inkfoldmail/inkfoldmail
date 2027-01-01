@@ -5,16 +5,19 @@
 
 use std::io::{Read, Write};
 use std::marker::PhantomData;
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
-use std::os::unix::fs::MetadataExt;
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Child;
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use inkfold_authcheck::{Checker, HickoryResolver, MonotonicClock};
 use inkfold_evp::{EdgeSig, Record, Uuid};
+use inkfold_signed::directory::{Contents, Row, write};
+use inkfold_signed::ed25519::SigningKey;
 use tokio::io::{AsyncRead, AsyncReadExt, Repeat, Take, repeat};
+use zeroize::Zeroizing;
 
 use super::attempts::both;
 use super::starts::line_of;
@@ -23,19 +26,62 @@ use crate::admission::Admission;
 use crate::authentication::{
     Authenticating, Authentication, LIMITS, RETRIES, Store, Stored, TRY_TIME,
 };
+use crate::check::{CheckSlot, Held, Seams, judge};
 use crate::envelope::Envelope;
 use crate::handover::{Deadlines, HandedOver, Part, Sealed, Spool, hand_over};
 use crate::listener::listen;
 use crate::port;
 use crate::ports::Outcome;
+use crate::routes::{Folder, Routes};
 use crate::session::Settings;
 use crate::session::tests::fakes::{FakeRecipients, NoTls, World};
+use crate::tls::Tls;
+use crate::tls::tests::{Daemon as Keyd, Does, client_config, runtime, setup};
 
 const DNS_PORT: &str = "T28C_DNS_PORT";
 const SPOOL_UID: &str = "T28C_SPOOL_UID";
+/// The program answers `STARTTLS` with [`Tls`].
+const WITH_TLS: &str = "T12C2A_TLS";
+/// The program keeps each message and gives it to the check's thread (card T12c4c).
+const JUDGES: &str = "T12C4C_JUDGE";
+/// The program opens the routes folder and looks at its file once, confined (card T12c3a).
+const WITH_ROUTES: &str = "T12C3A_ROUTES";
 const MINUTE: Duration = Duration::from_mins(1);
 
 // The program's side.
+
+fn read_routes(path: &Path, owner: u32, group: u32) {
+    let folder = Folder { path, owner, group };
+    let public = SigningKey::from_seed(&[0x0b; 32]).public_half();
+    let routes = Routes::open(folder, public, [0; 16], "a@example.com", SystemTime::now).unwrap();
+    routes.look().unwrap();
+    println!("routes read");
+}
+
+/// A Directory that is good now, where `edge-spool` puts it.
+fn write_routes(root: &Path) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let contents = Contents {
+        version: now,
+        expires_at: now + 60,
+        domains: &["example.com"],
+        rows: &[Row {
+            hmac_addr: [1; 32],
+            account: [2; 16],
+        }],
+        dir_key: &[0x0d; 32],
+        install_id: &[0; 16],
+    };
+    let directory = write(&contents, &SigningKey::from_seed(&[0x0b; 32])).unwrap();
+    let routes = root.join(ROUTES);
+    fs::write(routes.join("directory"), &directory[..]).unwrap();
+    for (path, mode) in [(routes.join("directory"), 0o644), (routes, 0o710)] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+}
 
 /// In the order of SCR-074: the port, the sandbox, the log. Then what cards T12c5b and later do: the port listens, and
 /// each message is checked with the DNS and handed over to the spool.
@@ -47,10 +93,19 @@ pub fn daemon(root: &Path) {
     let store = ToSpool {
         path: root.join(SPOOL).join("socket"),
         uid: env::var(SPOOL_UID).unwrap().parse().unwrap(),
+        judges: env::var_os(JUDGES).map(|_| CheckSlot::new()),
     };
+    // Before the sandbox, as the chain's file is read (card T12c2b). The key daemon runs as the spool's user here.
+    let tls =
+        env::var_os(WITH_TLS).map(|_| Arc::new(setup(root.join(KEYD).join("socket"), store.uid)));
     // Before the sandbox: the program itself never asks for this, so the call is not on the list.
     println!("\nport {}", socket.local_addr().unwrap().port());
+    let routes = root.join(ROUTES);
+    let found = env::var_os(WITH_ROUTES).map(|_| fs::metadata(&routes).unwrap());
     let abi = confine(root, dns);
+    if let Some(found) = found {
+        read_routes(&routes, found.uid(), found.gid());
+    }
     inkfold_obs::log_to_stderr("edge-smtpd").unwrap();
     if let Some(abi) = abi {
         abi.log();
@@ -68,14 +123,25 @@ pub fn daemon(root: &Path) {
             name: "edge.example".into(),
             admission: Admission::new(5),
         };
-        let ports = || {
+        let behind = move || {
             let name = "edge.example".into();
             let now = || 1_800_000_000;
             let messages = Authenticating::new(store.clone(), checker, name, LIMITS, now);
-            let recipients = FakeRecipients(World::default());
+            (FakeRecipients(World::default()), messages)
+        };
+        let settings = Arc::new(settings);
+        if let Some(tls) = tls {
+            let ports = move || {
+                let (recipients, messages) = behind();
+                (recipients, messages, Tls::new(Arc::clone(&tls)))
+            };
+            listen(listener, settings, ports).await;
+        }
+        let ports = move || {
+            let (recipients, messages) = behind();
             (recipients, messages, NoTls(PhantomData))
         };
-        listen(listener, Arc::new(settings), ports).await
+        listen(listener, settings, ports).await
     });
 }
 
@@ -84,6 +150,7 @@ pub fn daemon(root: &Path) {
 struct ToSpool {
     path: PathBuf,
     uid: u32,
+    judges: Option<CheckSlot>,
 }
 
 struct Arriving {
@@ -91,26 +158,42 @@ struct Arriving {
     /// Before card T12c3 there is no key for it.
     to_postmaster: bool,
     length: u32,
+    /// With [`JUDGES`], the message.
+    kept: Vec<u8>,
 }
 
 impl Store for ToSpool {
     type Message = Arriving;
 
-    async fn begin(&mut self, envelope: Envelope) -> Arriving {
+    async fn begin(&mut self, envelope: Envelope, _: IpAddr) -> Arriving {
         Arriving {
             store: self.clone(),
             to_postmaster: envelope.recipients == [b"Postmaster"],
             length: 0,
+            kept: Vec::new(),
         }
     }
 }
 
 impl Stored for Arriving {
-    async fn piece(&mut self, bytes: &[u8]) {
+    async fn piece(&mut self, bytes: &[u8]) -> Option<Outcome> {
         self.length += u32::try_from(bytes.len()).unwrap();
+        if self.store.judges.is_some() {
+            self.kept.extend_from_slice(bytes);
+        }
+        None
     }
 
-    async fn end(self, authentication: Authentication) -> Outcome {
+    async fn end(self, authentication: Authentication, _: tokio::time::Instant) -> Outcome {
+        if let Some(slot) = &self.store.judges {
+            let held = Held {
+                message: Zeroizing::new(self.kept),
+                permit: slot.take().await.unwrap(),
+            };
+            let (probe, spawn) = (Seams::REAL.probe, Seams::REAL.spawn);
+            let checked = judge(held, authentication.clone(), |_| 0, probe, spawn).await;
+            println!("judged: {checked:?}");
+        }
         if let Authentication::Checked(results) = authentication {
             let dkim: Vec<_> = results.dkim.iter().map(|one| one.result).collect();
             let (spf, dmarc) = (results.spf.result, results.dmarc.result);
@@ -126,6 +209,7 @@ impl Stored for Arriving {
         let deadlines = Deadlines {
             answer: MINUTE,
             room: MINUTE,
+            commit_by: None,
         };
         let part = |len: u32| repeat(b'a').take(len.into());
         let record = Opaque {
@@ -295,10 +379,15 @@ struct Daemon<'a> {
 
 impl<'a> Daemon<'a> {
     fn start(place: &'a Place, dns: &str) -> Self {
+        Self::start_with(place, dns, &[])
+    }
+
+    fn start_with(place: &'a Place, dns: &str, with: &[&str]) -> Self {
         let file = |name| File::create(place.root().join(name)).unwrap();
         let child = place
             .program("the daemon")
             .env(DNS_PORT, dns)
+            .envs(with.iter().map(|name| (name, "1")))
             .env(
                 SPOOL_UID,
                 fs::metadata(place.root()).unwrap().uid().to_string(),
@@ -370,9 +459,9 @@ impl Drop for Daemon<'_> {
     }
 }
 
-struct Client(TcpStream);
+struct Client<S = TcpStream>(S);
 
-impl Client {
+impl<S: Read + Write> Client<S> {
     fn say(&mut self, bytes: &str, reply: &str) {
         self.0.write_all(bytes.as_bytes()).unwrap();
         self.expect(reply);
@@ -582,11 +671,14 @@ fn a_confined_edge_has_the_sessions_of_the_list() {
     let (udp, tcp, dns) = both();
     let _asked = serve_dns(udp, Some(tcp));
     serve_spool(&place);
-    let mut edge = Daemon::start(&place, &dns);
+    write_routes(place.root());
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_ROUTES]);
     for (number, exchanges) in CASES {
         println!("case {number}");
         edge.talk(exchanges);
     }
+    // The program has answered, so it is past what it reads before it listens.
+    assert!(edge.read("said").contains("routes read"));
 
     println!("case 6");
     let line = |number| format!("RCPT TO:<r{number}@example.com>\r\n");
@@ -669,6 +761,37 @@ fn a_confined_edge_takes_the_largest_message() {
     assert!(said.contains("52428800 bytes: Stored\n"), "{said}");
 }
 
+/// Card T12c4c, test 14: the thread of the check and all that runs on it, confined. Two messages that pass, a large one
+/// among them, and one with a blocked name, one after the other through the one slot. The weights are made up.
+#[test]
+fn a_confined_edge_judges_a_message() {
+    let place = Place::new();
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start_with(&place, &dns, &[JUDGES]);
+    let small = "Content-Type: a/b; name=a.pdf\r\n\r\nx\r\n.\r\n";
+    let large = format!(
+        "Subject: x\r\n\r\n{}.\r\n",
+        "0123456789abc\r\n".repeat(1 << 21)
+    );
+    let blocked = "Content-Type: a/b; name=a.exe\r\n\r\nx\r\n.\r\n";
+    for message in [small, &large, blocked] {
+        edge.talk(&[EHLO, MAIL, RCPT, DATA, (message, HI.1), QUIT]);
+    }
+    let said = edge.read("said");
+    let judged: Vec<_> = said
+        .lines()
+        .filter(|line| line.starts_with("judged: "))
+        .collect();
+    let passed = "judged: Ok(Checked { mailbox: Inbox, spam_score: 0, .. })";
+    assert_eq!(
+        judged,
+        [passed, passed, "judged: Err(Attachment)"],
+        "{said}"
+    );
+}
+
 /// What only a failure reaches: no spool, a dead one, no DNS over TCP, and a client that leaves.
 #[test]
 fn a_confined_edge_outlives_the_failures_of_the_others() {
@@ -696,6 +819,84 @@ fn a_confined_edge_outlives_the_failures_of_the_others() {
     fs::remove_file(place.root().join(SPOOL).join("socket")).unwrap();
     serve_spool(&place);
     edge.talk(&[EHLO, MAIL, RCPT, DATA, HI, QUIT]);
+}
+
+/// Card T12c2a, test 13: the connection to the key daemon, the handshake's thread and the handshake, confined.
+#[test]
+fn a_confined_edge_starts_tls() {
+    let place = Place::new();
+    let _keyd = Keyd::start(&place.root().join(KEYD).join("socket"), &[]);
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS]);
+    let mut secure = secured(&mut edge);
+    let offered = EHLO.1.replace("250 STARTTLS", "250 REQUIRETLS");
+    secure.say(EHLO.0, &offered);
+    for (bytes, reply) in [MAIL, RCPT, DATA, HI, QUIT] {
+        secure.say(bytes, reply);
+    }
+    secure.expect_end();
+    edge.still_runs();
+}
+
+/// `STARTTLS` and its reply, then the client's side of the handshake.
+fn starttls(edge: &mut Daemon<'_>) -> (rustls::ClientConnection, TcpStream) {
+    let mut plain = edge.greeted();
+    plain.say(EHLO.0, EHLO.1);
+    plain.say("STARTTLS\r\n", "220 Ready to start TLS\r\n");
+    let name = "edge.test".try_into().unwrap();
+    let config = Arc::new(client_config(None, None));
+    let tls = rustls::ClientConnection::new(config, name).unwrap();
+    (tls, plain.0)
+}
+
+/// A handshake that must succeed.
+fn secured(
+    edge: &mut Daemon<'_>,
+) -> Client<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
+    let (mut tls, mut stream) = starttls(edge);
+    if let Err(error) = tls.complete_io(&mut stream) {
+        // A call that the filter ends it for shows here, with its number.
+        thread::sleep(Duration::from_millis(500));
+        edge.still_runs();
+        panic!("no handshake: {error}\n{}", edge.read("log"));
+    }
+    Client(rustls::StreamOwned::new(tls, stream))
+}
+
+/// Beside test 13: what only a failure of TLS reaches, confined. No daemon, then a refused signature.
+#[test]
+fn a_confined_edge_outlives_a_tls_that_fails() {
+    let place = Place::new();
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS]);
+    let no_tls = ("STARTTLS\r\n", "454 4.7.0\r\n");
+    let noop = ("NOOP\r\n", "250 2.0.0\r\n");
+    edge.talk(&[EHLO, no_tls, noop, MAIL, RCPT, DATA, HI, QUIT]);
+
+    let keyd = Keyd::start(&place.root().join(KEYD).join("socket"), &[Does::Refuses]);
+    let (mut tls, mut stream) = starttls(&mut edge);
+    let error = tls.complete_io(&mut stream).unwrap_err();
+    // Ended by the edge, not by the client's own limit on a read.
+    assert!(
+        !matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ),
+        "{error}"
+    );
+    let requests = runtime().block_on(keyd.ended(1));
+    assert!(!requests[0].is_empty(), "not asked");
+    edge.still_runs();
+
+    // The next connection to the daemon signs.
+    let mut secure = secured(&mut edge);
+    secure.say(QUIT.0, QUIT.1);
+    secure.expect_end();
+    edge.still_runs();
 }
 
 /// Test 4. The first thread is that of the test program, which was there before `confine`: it is taken in too.

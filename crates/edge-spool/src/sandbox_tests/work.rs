@@ -3,22 +3,36 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Barrier, OnceLock};
+use std::sync::{Arc, Barrier, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use inkfold_evp::{
-    Ack, Budget, Deliver, EdgeSig, EdgeToVault, HANDSHAKE, LARGEST_FRAME, LARGEST_PIECE,
-    LARGEST_RECORD, PROTO, Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
+    Ack, Budget, Deliver, EdgeSig, EdgeToVault, FRAME, HANDSHAKE, LARGEST_FRAME, LARGEST_PIECE,
+    LARGEST_RECORD, OutDone, OutStore, PROTO, Piece, Record, SessionToSpool, SpoolToStaging, Stage,
+    Staged, StagingToSpool, Uuid, VaultToEdge, Welcome,
 };
 use inkfold_spool::Spool;
 use tokio::select;
+use zeroize::Zeroizing;
 
 use super::*;
 use crate::attempts::{Connect, keep_up};
+use crate::keys::Keys;
+use crate::keys::tests::{
+    ANN, CONFIG, INSTALL as KEYS_INSTALL, Says as BundleSays, bundle, says as bundle_says,
+};
 use crate::link::Link;
 use crate::link::tests::fakes::REAL;
+use crate::out::{self, Pipe};
 use crate::port::{OFFERED, SpoolPort};
+use crate::routes::tests::{INSTALL, container, says, signer};
+use crate::routes::{HOST, Routes};
 use crate::service::{self, Calls};
 use crate::stop::Stop;
+use crate::vault::Vault;
+use crate::vault::tests::{
+    Answers, EDGE, Keyd, VAULT, accept, cert, good_vault, greet, handshake, listen, take,
+};
 use crate::{receive, socket};
 
 // The programs.
@@ -30,7 +44,15 @@ pub fn service(place: &Place) {
     if let Some(abi) = abi {
         abi.log();
     }
+    let made = fs::metadata(place.routes()).unwrap();
     let settings = service::Settings {
+        routes: place.routes(),
+        routes_owner: (made.uid(), made.gid()),
+        directory_key: [0; 32],
+        install_id: [0; 16],
+        keys: place.keys(),
+        pins: Vec::new(),
+        config_version: 0,
         root: place.spool(),
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -40,12 +62,20 @@ pub fn service(place: &Place) {
             message: GUARD,
             answer: GUARD,
             close: GUARD,
+            between: GUARD,
         },
         slow_call: GUARD,
     };
     let directory = place.socket();
     let socket = || socket::bind(&directory, uid, gid);
-    service::finish(service::run(settings, socket, Tcp, std::future::pending()));
+    let registry = inkfold_obs::Registry::default();
+    service::finish(service::run(
+        settings,
+        &registry,
+        || socket().map(|socket| (socket, None)),
+        Tcp,
+        std::future::pending(),
+    ));
 }
 
 struct Tcp;
@@ -58,10 +88,26 @@ impl Connect for Tcp {
     }
 }
 
-/// The link over plain TCP. The real connection, with TLS, is another card's.
+/// The link over plain TCP.
 pub fn link(place: &Place) {
-    static SPOOL: OnceLock<Spool> = OnceLock::new();
     confine(place);
+    keep_up_on_the_spool(place, &Tcp);
+}
+
+/// The link with the real connector.
+pub fn real_link(place: &Place) {
+    // What is the test's alone is made before the program confines itself, and the connector after it.
+    let (vault, edge) = (cert(VAULT), cert(EDGE));
+    let (uid, _) = place.ids();
+    let daemon = place.keyd().join("socket");
+    confine(place);
+    let address = (Ipv4Addr::LOCALHOST, port()).into();
+    let connector = Vault::new(address, &vault, edge, daemon, uid).unwrap();
+    keep_up_on_the_spool(place, &connector);
+}
+
+fn keep_up_on_the_spool(place: &Place, vault: &impl Connect) {
+    static SPOOL: OnceLock<Spool> = OnceLock::new();
     inkfold_obs::log_to_stderr("edge-spool").unwrap();
     let (spool, _) = Spool::open(&place.spool(), 1 << 30).unwrap();
     let spool = SPOOL.get_or_init(|| spool);
@@ -72,10 +118,182 @@ pub fn link(place: &Place) {
     runtime.block_on(async {
         select! {
             _ = port.work() => {}
-            _ = keep_up(&mut link, &Tcp, &port, HANDSHAKE, &|_| {}) => {}
+            _ = keep_up(&mut link, vault, &port, HANDSHAKE, &|_| {}) => {}
         }
     });
     panic!("the spool has stopped");
+}
+
+/// The start's sweep, one turn of the worker and its look (card T15m), with the real clock and disk.
+pub fn keys(place: &Place) {
+    let sent = fs::read(place.routes().join("sent")).unwrap();
+    confine(place);
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&notices);
+    let keys = Keys::new(
+        place.keys(),
+        vec![ANN.pin()],
+        KEYS_INSTALL,
+        CONFIG,
+        HOST,
+        &inkfold_obs::Registry::default(),
+        move |notice| heard.lock().unwrap().push(notice),
+    );
+    let keys = keys.unwrap();
+    keys.sweep();
+    keys.take(0, &sent);
+    keys.look();
+    let out = fs::rename(place.keys().join(ANN.name()), place.routes().join("out"));
+    let out = out.err().and_then(|error| error.raw_os_error());
+    println!("\nresult: {:?} {out:?}", notices.lock().unwrap());
+}
+
+/// The pipe of `edge-out` (card T15i) on a link that is up, with the parent test as `edge-out`.
+pub fn pipe(place: &Place) {
+    let directory = place.0.join("o");
+    let (uid, gid) = place.ids();
+    let view = View {
+        spool: &place.spool(),
+        routes: &place.routes(),
+        keys: &place.keys(),
+        socket: &place.socket(),
+        keyd: None,
+        out: Some(&directory),
+        vault_port: port(),
+    };
+    confine_as_it_is(&view).unwrap();
+    inkfold_obs::log_to_stderr("edge-spool").unwrap();
+    let listener = socket::bind(&directory, uid, gid).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut runtime = tokio::runtime::Builder::new_current_thread();
+    let runtime = runtime.enable_all().build().unwrap();
+    runtime.block_on(async {
+        let listener = tokio::net::UnixListener::from_std(listener).unwrap();
+        let pipe = Pipe::default();
+        pipe.link(true);
+        tokio::spawn(out::serve(listener, pipe.clone(), uid, FRAME));
+        drop(pipe.next().await);
+        pipe.frame(&VaultToEdge::OutDone(done())).unwrap();
+        std::future::pending::<()>().await;
+    });
+}
+
+fn done() -> OutDone {
+    OutDone {
+        submission_id: [1; 16],
+        account: Uuid([2; 16]),
+    }
+}
+
+#[test]
+fn the_pipe_of_edge_out_works_in_the_sandbox() {
+    let place = Place::new();
+    let directory = place.0.join("o");
+    fs::create_dir(&directory).unwrap();
+    fs::set_permissions(&directory, Permissions::from_mode(0o710)).unwrap();
+    let mut service = place.start(&mut place.program("the pipe"));
+    let socket = directory.join("socket");
+    let mut stream = None;
+    until("the listener", || {
+        service.still_runs();
+        stream = UnixStream::connect(&socket).ok();
+        stream.is_some()
+    });
+    let mut stream = stream.unwrap();
+    stream.set_read_timeout(Some(GUARD)).unwrap();
+    let mut store = Vec::new();
+    EdgeToVault::OutStore(OutStore {
+        store: [3; 16],
+        accepted: 4,
+    })
+    .write(&mut store)
+    .unwrap();
+    stream.write_all(&store).unwrap();
+    let mut expected = Vec::new();
+    VaultToEdge::OutDone(done()).write(&mut expected).unwrap();
+    let mut heard = vec![0; expected.len()];
+    stream.read_exact(&mut heard).unwrap();
+    assert!(heard == expected, "{}", service.log());
+    service.still_runs();
+}
+
+/// The check of a Directory and the replacement of its file (card T15k), with the real clock and disk.
+pub fn directory(place: &Place) {
+    // What the vault sent, which the test lays beside the file.
+    let sent = fs::read(place.routes().join("sent")).unwrap();
+    confine(place);
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&notices);
+    let routes = Routes::new(
+        place.routes(),
+        signer().public_half(),
+        INSTALL,
+        HOST,
+        &inkfold_obs::Registry::default(),
+        move |notice| heard.lock().unwrap().push(notice),
+    );
+    let routes = routes.unwrap();
+    routes.take(Zeroizing::new(sent));
+    routes.take(Zeroizing::new(b"rubbish".to_vec()));
+    println!("\nresult: {:?}", notices.lock().unwrap());
+}
+
+/// Card T15k, test 14: over an old file and what a crash left, under the filter that ends the process.
+#[test]
+fn a_directory_is_replaced_under_the_filter() {
+    let place = Place::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let routes = place.routes();
+    fs::write(routes.join("directory"), container(says(now - 10))).unwrap();
+    fs::write(routes.join("directory.new"), "left").unwrap();
+    fs::write(routes.join("sent"), container(says(now))).unwrap();
+    let output = place.program("the directory").output().unwrap();
+    assert_eq!(
+        result(&output),
+        format!(
+            "[Taken {{ version: {now} }}, Refused {{ why: WrongLabel, version: None, left_out: 0 }}]"
+        )
+    );
+    assert_eq!(
+        fs::read(routes.join("directory")).unwrap(),
+        container(says(now))
+    );
+    let made = fs::metadata(routes.join("directory")).unwrap();
+    assert_eq!(made.mode() & 0o7777, 0o644);
+    assert!(!routes.join("directory.new").exists());
+}
+
+/// Card T15m, test 13: the start's listing and deletion, the check, the write, the rename and the look, under the
+/// filter that ends the process.
+#[test]
+fn a_key_bundle_is_checked_and_stored_under_the_filter() {
+    let place = Place::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let new = |version| {
+        bundle(BundleSays {
+            expires: now + 30 * 86_400,
+            ..bundle_says(ANN, version)
+        })
+    };
+    let keys = place.keys();
+    let stale = keys.join("c3".repeat(16));
+    fs::write(keys.join(ANN.name()), new(1)).unwrap();
+    fs::write(keys.join("new"), "left").unwrap();
+    fs::write(&stale, "no pin").unwrap();
+    fs::write(place.routes().join("sent"), new(2)).unwrap();
+    let output = place.program("the keys").output().unwrap();
+    // The move out of the folder is Landlock's `EXDEV`, and there is nothing else to tell.
+    assert_eq!(result(&output), "[] Some(18)");
+    assert_eq!(fs::read(keys.join(ANN.name())).unwrap(), new(2));
+    let made = fs::metadata(keys.join(ANN.name())).unwrap();
+    assert_eq!(made.mode() & 0o7777, 0o644);
+    assert!(!keys.join("new").exists() && !stale.exists());
 }
 
 // The session's side.
@@ -136,7 +354,88 @@ fn stores(service: &mut Daemon, place: &Place, size: usize) {
     assert_eq!(answer, STORED, "{}", service.log());
 }
 
+// A staging connection.
+
+fn staging_frame(frame: &StagingToSpool<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    frame.write(&mut bytes).unwrap();
+    bytes
+}
+
+fn staging(place: &Place) -> UnixStream {
+    let stream = UnixStream::connect(place.socket().join("socket")).unwrap();
+    stream.set_read_timeout(Some(GUARD)).unwrap();
+    stream.set_write_timeout(Some(GUARD)).unwrap();
+    stream
+}
+
+/// Stages `file`, reads it back `times` times, and closes.
+fn stage_and_read(place: &Place, file: &[u8], times: usize) {
+    let mut stream = staging(place);
+    for bytes in file.chunks(LARGEST_PIECE) {
+        let frame = staging_frame(&StagingToSpool::Stage(Stage { bytes }));
+        stream.write_all(&frame).unwrap();
+    }
+    for _ in 0..times {
+        let ask = staging_frame(&StagingToSpool::ReadBack);
+        stream.write_all(&ask).unwrap();
+        for bytes in file.chunks(LARGEST_PIECE) {
+            let mut answer = Vec::new();
+            SpoolToStaging::Staged(Staged { bytes })
+                .write(&mut answer)
+                .unwrap();
+            let mut heard = vec![0; answer.len()];
+            stream.read_exact(&mut heard).unwrap();
+            assert!(heard == answer, "another frame");
+        }
+    }
+}
+
 // The tests.
+
+/// Card T15l2, test 17: on the thread and with the drawn name of the real path.
+#[test]
+fn staging_works_confined() {
+    let place = Place::new();
+    let mut service = start(&place);
+    stage_and_read(&place, &vec![0x33; 2 * LARGEST_PIECE + 7], 2);
+    service.still_runs();
+}
+
+/// The `musl` job makes a small file system for it.
+#[test]
+#[ignore = "needs a small file system of its own"]
+fn a_full_disk_ends_one_staged_message() {
+    let place = Place::within(Path::new(&env::var_os("T28A_SMALL_DISK").unwrap()));
+    let mut service = start(&place);
+    // Open until the disk has room again: a file that is freed behind the ballast would leave room.
+    let mut first = staging(&place);
+    let stage = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[0x33; 12] }));
+    first.write_all(&stage).unwrap();
+    first
+        .write_all(&staging_frame(&StagingToSpool::ReadBack))
+        .unwrap();
+    let mut heard = [0; 18];
+    first.read_exact(&mut heard).unwrap();
+    let ballast = place.outside().join("ballast");
+    let mut file = File::create(&ballast).unwrap();
+    let full = loop {
+        if let Err(error) = file.write_all(&[0; 1024]) {
+            break error;
+        }
+    };
+    assert_eq!(full.kind(), ErrorKind::StorageFull);
+    let mut stream = staging(&place);
+    stream.write_all(&stage).unwrap();
+    let mut answer = [0; 6];
+    stream.read_exact(&mut answer).unwrap();
+    service.still_runs();
+    assert_eq!(answer, [0, 0, 0, 2, 0xaf, 1], "{}", service.log());
+    drop((stream, first));
+    drop(file);
+    fs::remove_file(ballast).unwrap();
+    stage_and_read(&place, &[0x33; 12], 1);
+}
 
 #[test]
 fn the_service_works_as_it_does_unconfined() {
@@ -336,6 +635,43 @@ fn the_link_delivers_and_deletes() {
         place.count("ready") == 0
     });
     link.kill();
+}
+
+/// Card T15g3b, test 13: TLS, the signature through a socket in the directory of `edge-keyd`, and the records.
+#[test]
+fn the_real_link_delivers_and_deletes_in_the_sandbox() {
+    let sizes = [12, 5 * LARGEST_PIECE, 1];
+    let place = Place::new();
+    let mut service = start(&place);
+    for size in sizes {
+        stores(&mut service, &place, size);
+    }
+    service.kill();
+
+    // The first attempt gets no signature, so the error paths run under the filter too.
+    let keyd = Keyd::start(&place.keyd().join("socket"), Answers::SignsAfterOneRefusal);
+    let (listener, port) = listen();
+    let vault = thread::spawn(move || {
+        assert!(handshake(accept(&listener), good_vault()).is_err());
+        let mut tls = handshake(accept(&listener), good_vault()).unwrap();
+        greet(&mut tls);
+        let taken = take(&mut tls, 3, Duration::ZERO);
+        // The stream stays open until the files are gone.
+        (tls, taken)
+    });
+    let mut command = place.program("the real link");
+    command.env(PORT, port.to_string()).env(KEYD, "1");
+    let mut link = place.start(&mut command);
+    until("the end of the files", || {
+        link.still_runs();
+        place.count("ready") == 0
+    });
+    link.kill();
+    let (_, taken) = vault.join().unwrap();
+    let mut taken: Vec<_> = taken.iter().map(|(_, parts)| parts.len()).collect();
+    taken.sort_unstable();
+    assert_eq!(taken, [1, 12, 5 * LARGEST_PIECE]);
+    assert_eq!(keyd.connections(), 2);
 }
 
 /// The `musl` job makes a small file system for it.

@@ -22,6 +22,9 @@ const IDLE: Duration = Duration::from_mins(10);
 /// The lowest limit on open files that the pool accepts (B5.5).
 const FILE_LIMIT: u64 = 8192;
 
+/// A connection, with the busy timeout in milliseconds that it had when the pool opened it.
+type Pooled = (Connection, i64);
+
 /// Opens account databases when they are first needed and keeps the number of open ones bounded.
 ///
 /// `K` names an account. The pool holds each open account under its key, and never shows a key.
@@ -63,8 +66,8 @@ struct Account {
 /// first: the last connection to close moves the WAL into the database, and a reader cannot.
 #[derive(Default)]
 struct Idle {
-    readers: Vec<Connection>,
-    writer: Option<Connection>,
+    readers: Vec<Pooled>,
+    writer: Option<Pooled>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,7 +87,7 @@ enum Kind {
 
 /// What a caller has got, with the table marked accordingly.
 enum Claim<K> {
-    Connection(Connection),
+    Connection(Pooled),
     /// A place among the connections of an open account.
     NewConnection,
     /// A place among the accounts, once the given one is closed.
@@ -173,10 +176,10 @@ impl<K: Clone + Eq + Hash> AccountDbPool<K> {
         // The lock ends here.
         drop(waited);
 
-        let conn = match claim.ok_or(Error::Busy)? {
-            Claim::Connection(conn) => conn,
+        let (conn, busy_timeout) = match claim.ok_or(Error::Busy)? {
+            Claim::Connection(pooled) => pooled,
             Claim::NewConnection => match connect(&path, kind) {
-                Ok(conn) => conn,
+                Ok(pooled) => pooled,
                 Err(error) => {
                     self.give_back(key, kind, None);
                     return Err(error);
@@ -194,12 +197,13 @@ impl<K: Clone + Eq + Hash> AccountDbPool<K> {
             key: own_key,
             kind,
             conn,
+            busy_timeout,
         })
     }
 
     /// Opens an account that is in the table as [`State::Moving`]. The writer always opens, also for a
     /// reader: it puts the file in WAL mode, which a reader cannot, and the checkpoint at the end needs it.
-    fn open_account(&self, key: &K, path: &Path, kind: Kind) -> Result<Connection, Error> {
+    fn open_account(&self, key: &K, path: &Path, kind: Kind) -> Result<Pooled, Error> {
         let opened = connect(path, Kind::Writer).and_then(|writer| match kind {
             Kind::Writer => Ok((writer, None)),
             Kind::Reader => connect(path, Kind::Reader).map(|reader| (reader, Some(writer))),
@@ -252,7 +256,7 @@ impl<K: Eq + Hash> AccountDbPool<K> {
     }
 
     /// Ends a lease, or a claim that came to nothing.
-    fn give_back(&self, key: &K, kind: Kind, conn: Option<Connection>) {
+    fn give_back(&self, key: &K, kind: Kind, conn: Option<Pooled>) {
         let now = (self.now)();
         if let Some(account) = self.table().accounts.get_mut(key) {
             account.last_used = now;
@@ -350,18 +354,20 @@ impl Account {
     }
 }
 
-fn connect(path: &Path, kind: Kind) -> Result<Connection, Error> {
-    match kind {
+fn connect(path: &Path, kind: Kind) -> Result<Pooled, Error> {
+    let conn = match kind {
         Kind::Writer => open_database(path),
         Kind::Reader => open_reader(path),
-    }
+    }?;
+    let busy_timeout = conn.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
+    Ok((conn, busy_timeout))
 }
 
 /// True if the whole WAL went into the database. The account is closed either way.
 fn checkpoint_and_close(idle: Idle) -> bool {
     drop(idle.readers);
     // There is no writer if the last one could not be used again.
-    idle.writer.is_some_and(|writer| {
+    idle.writer.is_some_and(|(writer, _)| {
         let blocked = writer.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
             row.get::<_, bool>(0)
         });
@@ -374,10 +380,13 @@ fn checkpoint_and_close(idle: Idle) -> bool {
 /// It gives the connection by shared reference only: a caller that could move it out could swap the
 /// connections of two leases. Its method `unchecked_transaction()` starts a transaction.
 ///
+/// The pool sets the busy timeout back to the value of the fresh connection when a connection returns.
+///
 /// The bound on open files counts what the pool opens. A caller must not `ATTACH` another database. The next
 /// lease does not get it, but nothing stops this one from writing to another account through it.
 ///
-/// A lease trusts its holder, and the next lease can get what this one left, such as a temporary trigger. So the
+/// A connection that comes back with a temporary object, or with `ignore_check_constraints` on, is closed. The
+/// pool does not look at everything: the next lease can get what this one left, such as another pragma. So the
 /// layer above has a duty: no SQL from outside reaches a lease, and no code that holds a lease creates temporary
 /// objects or sets pragmas.
 pub struct Lease<'a, K: Eq + Hash> {
@@ -385,6 +394,8 @@ pub struct Lease<'a, K: Eq + Hash> {
     key: K,
     kind: Kind,
     conn: Connection,
+    /// The value of the fresh connection, not what the holder has set.
+    busy_timeout: i64,
 }
 
 impl<K: Eq + Hash> Deref for Lease<'_, K> {
@@ -408,19 +419,36 @@ impl<K: Eq + Hash> Drop for Lease<'_, K> {
         let conn = Connection::open_in_memory()
             .ok()
             .map(|empty| std::mem::replace(&mut self.conn, empty))
-            .and_then(ready_for_next);
+            .and_then(|conn| ready_for_next(conn, self.busy_timeout))
+            .map(|conn| (conn, self.busy_timeout));
         self.pool.give_back(&self.key, self.kind, conn);
     }
 }
 
-/// Rolls back what the caller left open. Closes the connection if that fails, or if the caller left it in a
-/// state that the next one must not get.
-fn ready_for_next(conn: Connection) -> Option<Connection> {
-    let rolled_back = conn.is_autocommit() || conn.execute_batch("ROLLBACK").is_ok();
-    (rolled_back && in_force(&conn).is_ok() && as_opened(&conn) == Ok(true)).then_some(conn)
+/// Rolls back what the caller left open and sets the busy timeout back. Closes the connection if either fails,
+/// or if the caller left it in a state that the next one must not get.
+fn ready_for_next(conn: Connection, busy_timeout: i64) -> Option<Connection> {
+    ready_after(conn, busy_timeout, "ROLLBACK")
 }
 
-/// Whether no other database is attached, the writer may still write, and the connection gives up its locks.
+/// [`ready_for_next`] with the statement that rolls back as a parameter, so that a test can make it fail.
+pub(crate) fn ready_after(
+    conn: Connection,
+    busy_timeout: i64,
+    roll_back: &str,
+) -> Option<Connection> {
+    let rolled_back = conn.is_autocommit() || conn.execute_batch(roll_back).is_ok();
+    (rolled_back
+        && conn
+            .pragma_update(None, "busy_timeout", busy_timeout)
+            .is_ok()
+        && in_force(&conn).is_ok()
+        && as_opened(&conn) == Ok(true))
+    .then_some(conn)
+}
+
+/// Whether no other database is attached, the writer may still write, the connection gives up its locks, and it
+/// holds nothing that the store refuses: a temporary object, or `ignore_check_constraints`.
 fn as_opened(conn: &Connection) -> rusqlite::Result<bool> {
     let mut attached = false;
     conn.pragma_query(None, "database_list", |row| {
@@ -432,5 +460,12 @@ fn as_opened(conn: &Connection) -> rusqlite::Result<bool> {
     // With the name: without it, SQLite tells the default for databases attached later.
     let locking: String =
         conn.pragma_query_value(Some("main"), "locking_mode", |row| row.get(0))?;
-    Ok(!attached && !query_only && locking == "normal")
+    let ignores_checks: bool =
+        conn.pragma_query_value(None, "ignore_check_constraints", |row| row.get(0))?;
+    let nothing_temporary: bool = conn.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM sqlite_temp_schema)",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(!attached && !query_only && locking == "normal" && !ignores_checks && nothing_temporary)
 }

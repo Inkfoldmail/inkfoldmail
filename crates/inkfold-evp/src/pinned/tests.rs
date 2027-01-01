@@ -295,7 +295,8 @@ fn sized(head: &[u8], body: &[u8]) -> Vec<u8> {
     [head, &length, body].concat()
 }
 
-/// A hello of TLS 1.2, by hand (RFC 5246, 7.4.1): the feature `tls12` of `rustls` must stay off.
+/// A hello of TLS 1.2, by hand (RFC 5246, 7.4.1), so that the test does not depend on the feature `tls12` of `rustls`,
+/// which outgoing mail turns on (SCR-109, section 3).
 fn hello(kind: u8, rest: &[u8]) -> Vec<u8> {
     // The version, the random value, and no session.
     let body = [&[3, 3][..], &[7; 32], &[0], rest].concat();
@@ -423,6 +424,21 @@ fn inv_9_the_worked_example_of_the_change_request_makes_a_link_from_each_side() 
             vec![filled.clone().into()],
             Arc::clone(&key),
         ))
+    };
+    let pin = Pin::new(TEST_1_PIN).unwrap();
+    let edge = edge_side(pin.clone(), own(EDGE)).unwrap();
+    Link::new(edge, vault_with(shown())).is_up();
+    let vault = vault_side(vec![pin], own(VAULT)).unwrap();
+    Link::new(edge_with(shown()), vault).is_up();
+}
+
+/// The certificate that `edge-keyd` makes for the key of TEST 1, the one literal of both crates (card T13d2a, test 4).
+#[test]
+fn inv_9_the_pin_verifier_accepts_the_certificate_that_edge_keyd_makes() {
+    let made: &[u8] = include_bytes!("link-certificate.der");
+    let shown = || {
+        let key = load(PKCS8, &TEST_1);
+        Arc::new(CertifiedKey::new(vec![made.to_vec().into()], key))
     };
     let pin = Pin::new(TEST_1_PIN).unwrap();
     let edge = edge_side(pin.clone(), own(EDGE)).unwrap();

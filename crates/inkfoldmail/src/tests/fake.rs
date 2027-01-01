@@ -17,6 +17,8 @@ pub(super) enum Reply {
     A(Vec<&'static str>),
     Aaaa(Vec<&'static str>),
     Ptr(Vec<&'static str>),
+    /// The issuer critical flag, the tag and the value of each record.
+    Caa(Vec<(bool, &'static str, Vec<u8>)>),
     NoData,
     Temporary,
     NoAnswer,
@@ -61,6 +63,7 @@ impl FakeDns {
             Question::A(name) => format!("A {name}"),
             Question::Aaaa(name) => format!("AAAA {name}"),
             Question::Ptr(address) => format!("PTR {address}"),
+            Question::Caa(name) => format!("CAA {name}"),
         };
         let reply = self.zone.get(&question).cloned();
         self.asked.lock().unwrap().push((question, limit));
@@ -83,6 +86,12 @@ impl FakeDns {
                 Records::Aaaa(found.into_iter().map(|a| a.parse().unwrap()).collect())
             }
             Some(Reply::Ptr(names)) => Records::Ptr(hosts(names)),
+            Some(Reply::Caa(records)) => Records::Caa(
+                records
+                    .into_iter()
+                    .map(|(critical, tag, value)| (critical, tag.to_owned(), value))
+                    .collect(),
+            ),
         })
     }
 }

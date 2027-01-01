@@ -286,3 +286,7 @@ checks posted as comments on the pull request.
      that merge (x86-64); 241 had not caused it. Other runs of the day were not searched. The fix is pull request 246, merged on the same day.
   4. T15b3's card names `cargo mutants`, and it ran nowhere (the CTO's note on pull request 249). Faults planted by the reviewer stood
      in for it.
+
+2026-12-30: Fable 5.2 checks of the drafts of SCR-126 and SCR-127, off the repository; cost not recorded separately.
+
+2026-12-30: Fable 5.2 check of the draft of SCR-138 (accept after fixes; the fixes are in the text), off the repository; cost not recorded separately.

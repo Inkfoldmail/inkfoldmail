@@ -27,7 +27,7 @@ const VAULT: [(u8, usize, usize); 10] = [
     (NACK, 35, 41),
     (DIRECTORY, 2, 398_644),
     (KEY_BUNDLE, 2, 1_048_576),
-    (SUBMIT, 66, 69),
+    (SUBMIT, 67, 79),
     (PONG, 1, 1),
     (SUBMIT_PIECE, 3, 65_540),
     (SUBMIT_STOP, 1, 1),

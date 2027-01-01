@@ -13,3 +13,6 @@ CREATE TABLE install(id BLOB PRIMARY KEY, name TEXT NOT NULL, identity_pub BLOB 
 CREATE TABLE invite(account_uuid BLOB PRIMARY KEY CHECK(length(account_uuid)=16) REFERENCES account, pubkey BLOB UNIQUE NOT NULL CHECK(length(pubkey)=32), created_by BLOB REFERENCES account, expires INTEGER NOT NULL, used_at INTEGER, used_sha256 BLOB CHECK(length(used_sha256)=32), CHECK((used_at IS NULL)=(used_sha256 IS NULL))) WITHOUT ROWID, STRICT;
 -- system.db, version 4 (SCR-096, change 2). B5.5 as SCR-005 leaves it, and `went_back`, which SCR-096 adds.
 CREATE TABLE outbound_store(seq INTEGER PRIMARY KEY, store BLOB NOT NULL CHECK(length(store)=16), accepted INTEGER NOT NULL CHECK(accepted>=0), went_back INTEGER NOT NULL CHECK(went_back IN(0,1)));
+-- system.db, version 5 (SCR-003, part a, decision 5; SCR-122).
+CREATE TABLE directory(id INTEGER PRIMARY KEY CHECK(id=1), dir_key BLOB NOT NULL CHECK(length(dir_key)=32), last_version INTEGER NOT NULL DEFAULT 0 CHECK(last_version>=0), signer BLOB NOT NULL DEFAULT x'' CHECK(length(signer) IN (0,32))) STRICT;
+CREATE UNIQUE INDEX address_primary ON address(account_uuid) WHERE kind='primary';

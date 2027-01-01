@@ -1,6 +1,6 @@
 //! A fresh test install with keys of its own, on the real paths, and the real programs in it (card T31a1).
 //!
-//! It makes and removes `/etc/inkfoldmail`, `/data` and three more ([`PLACES`]). So it runs only as root on Linux, with
+//! It makes and removes `/etc/inkfoldmail`, `/data` and four more ([`PLACES`]). So it runs only as root on Linux, with
 //! [`THROWAWAY`] in the environment of the test, and only where none of them exists. **Never on a machine that is kept.**
 //!
 //! Every key is new in each run and disposable. **Not reviewed by a cryptographer.**
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown, fchown};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -33,9 +33,13 @@ pub const MARKS: &str = "/var/lib/inkfoldmail";
 pub const RUN: &str = "/run/inkfoldmail";
 pub const SPOOL: &str = "/var/spool/inkfoldmail";
 pub const DATA: &str = "/data";
+/// The chain of port 25 (SCR-111), root's, which `edge-smtpd` reads at its start.
+pub const CERTIFICATE: &str = "/var/lib/inkfoldmail/certificate/smtp.pem";
+/// The login records (SCR-104): a folder of `vault-auth`, beside [`DATA`] and not in it.
+pub const LOGINS: &str = "/auth";
 
 /// What an install makes and removes.
-pub const PLACES: [&str; 5] = [ETC, MARKS, RUN, SPOOL, DATA];
+pub const PLACES: [&str; 6] = [ETC, MARKS, RUN, SPOOL, DATA, LOGINS];
 
 const SMTPD: u32 = 47_101;
 const OUT: u32 = 47_102;
@@ -43,6 +47,8 @@ const KEYD: u32 = 47_104;
 const SPOOLER: u32 = 47_105;
 const CORE: u32 = 47_201;
 const AUTH: u32 = 47_202;
+/// The group of the operator, without a user (ruled by the CTO, 2026-12-30; `vault-core` has the same number).
+const OPERATOR: u32 = 47_205;
 
 /// The name of each binary and its user, whose group has the same number (`plan/status/T15g2.md`; SCR-074, part 3), in
 /// the order of a start (B3.2).
@@ -58,16 +64,23 @@ pub const PROGRAMS: [(&str, u32); 9] = [
     ("inkfoldmail-admin", 47_203),
 ];
 
-/// Below [`PLACES`]: owner, group and mode (SCR-059, S1 and S2; SCR-064; SCR-102, decision 4).
-const FOLDERS: [(&str, u32, u32, u32); 9] = [
+/// Below [`PLACES`]: owner, group and mode (SCR-059, S1 and S2; SCR-064; SCR-102, decision 4; SCR-004, part b, K5).
+const FOLDERS: [(&str, u32, u32, u32); 14] = [
+    // The Directory: `edge-spool` writes it, `edge-smtpd` reads it (SCR-088, decision 7).
+    ("/var/lib/inkfoldmail/routes", SPOOLER, SMTPD, 0o710),
+    // The keys that `edge-spool` seals to (SCR-004, part b, K5).
+    ("/var/lib/inkfoldmail/keys", SPOOLER, SMTPD, 0o710),
     ("/run/inkfoldmail/spool-smtpd", SPOOLER, SMTPD, 0o710),
     ("/run/inkfoldmail/keyd-smtpd", KEYD, SMTPD, 0o710),
     ("/run/inkfoldmail/keyd-out", KEYD, OUT, 0o710),
     ("/run/inkfoldmail/keyd-spool", KEYD, SPOOLER, 0o710),
+    ("/run/inkfoldmail/spool-out", SPOOLER, OUT, 0o710),
     ("/run/inkfoldmail/auth-core", AUTH, CORE, 0o710),
-    // Its group is the operator's, and has no number yet.
-    ("/run/inkfoldmail/vault-health", CORE, CORE, 0o710),
-    ("/data/auth", AUTH, AUTH, 0o700),
+    ("/run/inkfoldmail/vault-health", CORE, OPERATOR, 0o710),
+    // `edge-spool` makes none of the three (cards T31a2 and T15l2).
+    ("/var/spool/inkfoldmail/tmp", SPOOLER, SPOOLER, 0o700),
+    ("/var/spool/inkfoldmail/ready", SPOOLER, SPOOLER, 0o700),
+    ("/var/spool/inkfoldmail/staging", SPOOLER, SPOOLER, 0o700),
     ("/data/accounts", CORE, CORE, 0o700),
     ("/data/snapshots", CORE, CORE, 0o700),
 ];
@@ -81,7 +94,19 @@ const AT_MOST: Duration = Duration::from_secs(10);
 /// SIGKILL, the only signal that the harness ends a program with.
 const KILLED: i32 = 9;
 
-/// The private keys of an install that its configuration has the public halves of. **They are disposable:** made anew in
+/// The key of the listener for clients of every test install, the second item of `vault-core`'s standard input (SCR-112):
+/// ECDSA P-256 in PKCS #8 with its public point. **Test key, never used elsewhere:** it is published, the one exception
+/// to new keys in each run. Its certificate is `client.certificate`.
+pub const CLIENT_KEY: &[u8; 138] =
+    b"\x30\x81\x87\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\
+    \xce\x3d\x03\x01\x07\x04\x6d\x30\x6b\x02\x01\x01\x04\x20\x7c\x43\x6e\x39\xe2\x27\xbe\x9e\
+    \xd9\x9c\xbb\x9d\xab\x4b\x15\xb0\xca\x18\x84\x56\xd9\xd9\xb5\x15\x51\x00\x42\xe9\x90\x38\
+    \xdf\x7b\xa1\x44\x03\x42\x00\x04\x37\xe7\x66\xda\x2f\x6a\xe1\x55\x95\x81\x4a\xdf\xe1\x3a\
+    \x67\x3d\x39\x45\xfd\x37\x93\xc9\x64\x62\x49\x25\x26\xac\xbd\x0a\x57\x78\xcd\x70\x4a\x7f\
+    \x55\xf1\x5c\x86\x27\xca\x38\x0e\x21\x5f\xee\x15\x87\x22\x53\x3c\xc2\xb0\x2d\xeb\x40\xa0\
+    \xa9\xe9\x93\x1f\x33\xc8";
+
+/// The private keys of an install that its configuration, or its certificate file, has the public halves of. **They are disposable:** made anew in
 /// each run, in no file, and gone with the test. So they are outside the rule that a secret is wiped (the CTO,
 /// 2026-12-30). A key that is kept for longer than one test has no place here.
 pub struct DisposableKeys {
@@ -91,6 +116,8 @@ pub struct DisposableKeys {
     pub directory: SigningKey,
     pub edge_link: SigningKey,
     pub vault_link: SigningKey,
+    /// The key of port 25, which `edge-keyd` gets. Its certificate is in [`CERTIFICATE`].
+    pub port_25: SigningKey,
 }
 
 impl DisposableKeys {
@@ -105,6 +132,7 @@ impl DisposableKeys {
             directory: key()?,
             edge_link: key()?,
             vault_link: key()?,
+            port_25: key()?,
         })
     }
 
@@ -113,17 +141,18 @@ impl DisposableKeys {
     #[must_use]
     pub fn configuration(&self, version: u64, install_id: [u8; 16]) -> Vec<u8> {
         let public = |key: &SigningKey| hex(key.verifying_key().as_bytes());
-        let shown = |key: &SigningKey| {
-            // `SubjectPublicKeyInfo` of an Ed25519 key (RFC 8410, 4).
-            let head = [0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0];
-            let spki = [&head[..], key.verifying_key().as_bytes()].concat();
-            hex(&certificate(&spki, ["200101000000Z", "20990101000000Z"]))
-        };
+        let shown = |key: &SigningKey| hex(&ed25519_certificate(key));
+        // The head of the `SubjectPublicKeyInfo` of a P-256 key (RFC 5480), before the public point of 65 bytes.
+        let head = [
+            0x30, 0x59, 0x30, 0x13, 6, 7, 0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1, 6, 8, 0x2a, 0x86,
+            0x48, 0xce, 0x3d, 3, 1, 7, 3, 0x42, 0,
+        ];
+        let client = [&head[..], &CLIENT_KEY[73..]].concat();
         let toml = format!(
             r#"version = {version}
 install_id = "{id}"
 accounts = 2
-access = "public"
+access = "tailnet"
 [edge]
 host_name = "mx.example.org"
 smtp_listen = "127.0.0.1:2525"
@@ -142,6 +171,7 @@ edge_certificates = ["{edge}"]
 [client]
 listen = "127.0.0.1:8444"
 api_name = "mail-api.example.org"
+certificate = "{client}"
 [public]
 gate_listen = "127.0.0.1:8443"
 pages_listen = "127.0.0.1:8080"
@@ -151,9 +181,41 @@ pages_listen = "127.0.0.1:8080"
             directory = public(&self.directory),
             vault = shown(&self.vault_link),
             edge = shown(&self.edge_link),
+            client = hex(&certificate(&client, ["200101000000Z", "20990101000000Z"])),
         );
         signed(&self.owner, &toml)
     }
+}
+
+fn ed25519_certificate(key: &SigningKey) -> Vec<u8> {
+    // `SubjectPublicKeyInfo` of an Ed25519 key (RFC 8410, 4).
+    let head = [0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0];
+    let spki = [&head[..], key.verifying_key().as_bytes()].concat();
+    certificate(&spki, ["200101000000Z", "20990101000000Z"])
+}
+
+/// One certificate as PEM (RFC 7468), with the base64 of RFC 4648, 4.
+fn pem(der: &[u8]) -> String {
+    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::from("-----BEGIN CERTIFICATE-----\n");
+    // 48 bytes make a line of 64 digits.
+    for line in der.chunks(48) {
+        for part in line.chunks(3) {
+            let mut three = [0; 3];
+            three[..part.len()].copy_from_slice(part);
+            let bits = u32::from_be_bytes([0, three[0], three[1], three[2]]);
+            for place in 0..4 {
+                let digit = DIGITS[(bits >> (18 - 6 * place) & 63) as usize];
+                text.push(if place <= part.len() {
+                    char::from(digit)
+                } else {
+                    '='
+                });
+            }
+        }
+        text.push('\n');
+    }
+    text + "-----END CERTIFICATE-----\n"
 }
 
 /// The file of SCR-033, decisions 2 and 4: the signature, then the text.
@@ -249,14 +311,22 @@ impl Install {
             (MARKS, 0, 0o755),
             (RUN, 0, 0o755),
             (SPOOL, SPOOLER, 0o700),
-            // `vault-auth` goes through it to its own folder.
-            (DATA, CORE, 0o711),
+            (DATA, CORE, 0o755),
+            // SCR-104, change 4.
+            (LOGINS, AUTH, 0o700),
         ] {
             install.made.folder(Path::new(place), owner, owner, mode)?;
         }
         for (path, owner, group, mode) in FOLDERS {
             folder(Path::new(path), owner, group, mode)?;
         }
+        let certificates = Path::new(CERTIFICATE).with_file_name("");
+        folder(&certificates, 0, 0, 0o755)?;
+        fs::write(
+            CERTIFICATE,
+            pem(&ed25519_certificate(&install.keys.port_25)),
+        )?;
+        belongs(Path::new(CERTIFICATE), 0, 0, 0o644)?;
         write("owner-key", install.keys.owner.verifying_key().to_bytes())?;
         write("install-id", id)?;
         install.place(&install.keys.configuration(2, id))?;
@@ -280,10 +350,8 @@ impl Install {
     /// When there is no such program, or the mark cannot be written.
     pub fn set_mark(&self, name: &str, mark: &[u8]) -> io::Result<()> {
         let user = user_of(name)?;
-        let path = mark_of(name);
-        fs::write(&path, mark)?;
-        chown(&path, Some(user), Some(user))?;
-        fs::set_permissions(&path, Permissions::from_mode(0o600))
+        // The folder is the program's.
+        new_file(&mark_of(name), mark, user, user)
     }
 
     /// From now on no log may have `bytes` in it. `what` is said when one has.
@@ -453,9 +521,23 @@ impl Install {
     }
 
     /// The first failure is the answer, and every step is done whatever failed before it.
-    fn take_down(&mut self, mut result: io::Result<()>) -> io::Result<()> {
-        for (name, child) in &mut mem::take(&mut self.running) {
-            result = result.and(end(name, child).and_then(|status| {
+    fn take_down(&mut self, result: io::Result<()>) -> io::Result<()> {
+        self.take_down_by(result, |_, child| child.kill())
+    }
+
+    /// `kill` is [`Child::kill`], or one of a test that looks at the order.
+    fn take_down_by(
+        &mut self,
+        mut result: io::Result<()>,
+        mut kill: impl FnMut(&str, &mut Child) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut ended = callers_first(mem::take(&mut self.running));
+        // First every program is killed, so that none sees its peer gone while it runs. Then every end is collected.
+        for (name, child) in &mut ended {
+            result = result.and(kill(name, child));
+        }
+        for (name, child) in &mut ended {
+            result = result.and(collected(name, child).and_then(|status| {
                 if status.signal() == Some(KILLED) {
                     return Ok(());
                 }
@@ -578,6 +660,19 @@ fn write(name: &str, bytes: impl AsRef<[u8]>) -> io::Result<()> {
     belongs(&path, 0, 0, 0o644)
 }
 
+/// A new file of mode 0600 in the place of whatever is at `path`, so that a link there is never followed.
+fn new_file(path: &Path, bytes: &[u8], owner: u32, group: u32) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    // Nothing that is there is opened, and owner and mode go through the open file, never by the path.
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(bytes)?;
+    fchown(&file, Some(owner), Some(group))?;
+    file.set_permissions(Permissions::from_mode(0o600))
+}
+
 /// Where the mark of the program lies.
 #[must_use]
 pub fn mark_of(name: &str) -> PathBuf {
@@ -619,9 +714,25 @@ fn main_thread_ended(stat: &str) -> Option<bool> {
     Some(matches!(state, "Z" | "X"))
 }
 
+/// In the reverse of the order of a start (B3.2): whoever calls goes before whoever answers. What has no place in that
+/// order comes last, so that it is ended too.
+fn callers_first(mut running: BTreeMap<&'static str, Child>) -> Vec<(&'static str, Child)> {
+    let names = PROGRAMS.iter().rev();
+    let mut all: Vec<_> = names
+        .filter_map(|(name, _)| running.remove_entry(name))
+        .collect();
+    all.extend(running);
+    all
+}
+
 /// By its process id, and no process that it started itself. One that has ended already gives how it did.
 fn end(name: &str, child: &mut Child) -> io::Result<ExitStatus> {
     child.kill()?;
+    collected(name, child)
+}
+
+/// How it ended, waited for no longer than [`AT_MOST`].
+fn collected(name: &str, child: &mut Child) -> io::Result<ExitStatus> {
     let since = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -669,6 +780,11 @@ fn planted(keys: &DisposableKeys, install_id: [u8; 16]) -> Vec<(&'static str, Ve
         all.push((what, key.as_bytes().to_vec()));
         all.push((what, hex(key.as_bytes()).into()));
     }
+    // The private number, and the item that holds it.
+    let number = &CLIENT_KEY[36..68];
+    for bytes in [number.to_vec(), hex(number).into(), CLIENT_KEY.to_vec()] {
+        all.push(("the key for clients", bytes));
+    }
     all
 }
 
@@ -697,6 +813,45 @@ mod tests {
         let path = env::temp_dir().join(format!("t31a1-{name}-{}", process::id()));
         fs::create_dir(&path).unwrap();
         path
+    }
+
+    /// The certificate of [`CLIENT_KEY`], whose `SubjectPublicKeyInfo` stands in it, written out; `vault-core`'s tests
+    /// hold the same bytes. Test key, never used elsewhere.
+    const CLIENT_CERTIFICATE: &str = concat!(
+        "3081fb3081aea003020102020101300506032b6570300f310d300b06035504030c04746573743020170d323030",
+        "3130313030303030305a180f32303939303130313030303030305a300f310d300b06035504030c047465737430",
+        "59301306072a8648ce3d020106082a8648ce3d0301070342000437e766da2f6ae15595814adfe13a673d3945fd",
+        "3793c96462492526acbd0a5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8",
+        "300506032b65700341000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000",
+    );
+
+    /// SHA-256 of the whole item [`CLIENT_KEY`]; `vault-core`'s tests hold the same one, so both have the same key.
+    const CLIENT_KEY_SHA256: &str = concat!(
+        "bf545ed672805934d95a661341696fd3",
+        "8076bcdcb3b8ada3dd4a4a810e488e9f"
+    );
+
+    #[test]
+    fn the_listener_for_clients_is_tailnet_with_a_certificate_of_its_key_which_no_log_may_have() {
+        let keys = DisposableKeys::random().unwrap();
+        let mut id = [0; 16];
+        id[12..].copy_from_slice(&[1, 2, 3, 4]);
+        let file = keys.configuration(2, id);
+        let owner = keys.owner.verifying_key().to_bytes();
+        let first = mark(1, &keys.configuration(1, id));
+        let verified = inkfold_config::load(&file, &owner, &id, &first).unwrap();
+        assert_eq!(verified.access(), Ok(inkfold_config::Access::Tailnet));
+        let shown = verified.client().unwrap().certificate.clone().unwrap();
+        assert_eq!(hex(&shown), CLIENT_CERTIFICATE);
+        assert_eq!(hex(&Sha256::digest(CLIENT_KEY)), CLIENT_KEY_SHA256);
+        assert!(contains(&shown, &CLIENT_KEY[73..]));
+        assert!(!contains(&shown, &CLIENT_KEY[36..68]));
+        let planted = planted(&keys, id);
+        let number = &CLIENT_KEY[36..68];
+        for part in [number.to_vec(), hex(number).into(), CLIENT_KEY.to_vec()] {
+            assert!(planted.iter().any(|(_, bytes)| *bytes == part));
+        }
     }
 
     #[test]
@@ -751,6 +906,27 @@ mod tests {
         assert!(!new.exists());
         assert_eq!(fs::read(old.join("mail")).unwrap(), b"kept");
         assert!(link.is_symlink());
+        fs::remove_dir_all(own).unwrap();
+    }
+
+    /// The path of a mark is in a folder that is the program's.
+    #[test]
+    fn a_new_file_takes_the_place_of_a_link_and_leaves_its_target_alone() {
+        let own = own_folder("link");
+        let me = fs::metadata(&own).unwrap();
+        let [target, path] = ["target", "mark"].map(|name| own.join(name));
+        fs::write(&target, "kept").unwrap();
+        fs::set_permissions(&target, Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        new_file(&path, b"new", me.uid(), me.gid()).unwrap();
+
+        assert_eq!(fs::read(&target).unwrap(), b"kept");
+        assert_eq!(fs::metadata(&target).unwrap().mode() & 0o7777, 0o644);
+        let found = fs::symlink_metadata(&path).unwrap();
+        assert!(found.is_file());
+        assert_eq!(found.mode() & 0o7777, 0o600);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
         fs::remove_dir_all(own).unwrap();
     }
 
@@ -950,6 +1126,88 @@ mod tests {
             assert_eq!(alone, format!("edge-gate ended alone: {how}"));
             fs::remove_dir(own).unwrap();
         }
+    }
+
+    /// The second program ends with 0 when the first is gone, as a daemon whose peer goes does. The names are such that
+    /// the order of the alphabet would end the one that answers first. It notices one by one only through the pause
+    /// between two looks for an end, in which the caller ends; the test of the order below does not depend on that.
+    #[test]
+    fn a_program_that_ends_when_its_peer_is_gone_does_not_fail_the_way_down() {
+        for _ in 0..20 {
+            let (mut install, own) = by_hand("peer");
+            let mut answers = Command::new("sleep")
+                .arg("60")
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let calls = Command::new("cat")
+                .stdin(Stdio::from(answers.stdout.take().unwrap()))
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            install.running.insert("edge-keyd", answers);
+            install.running.insert("edge-smtpd", calls);
+            install.take_down(Ok(())).unwrap();
+            fs::remove_dir(own).unwrap();
+        }
+    }
+
+    #[test]
+    fn whoever_calls_is_killed_before_whoever_answers() {
+        let running = [
+            "a-stranger",
+            "edge-keyd",
+            "vault-core",
+            "edge-smtpd",
+            "edge-spool",
+        ]
+        .map(|name| (name, Command::new("true").spawn().unwrap()));
+        let order: Vec<_> = callers_first(running.into())
+            .into_iter()
+            .map(|(name, mut child)| {
+                child.wait().unwrap();
+                name
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "vault-core",
+                "edge-smtpd",
+                "edge-spool",
+                "edge-keyd",
+                "a-stranger"
+            ]
+        );
+    }
+
+    /// The order of the way down itself, without a wait: a process that has ended is there until its end is collected.
+    #[test]
+    fn the_way_down_kills_callers_first_and_all_before_it_collects_any_end() {
+        let (mut install, own) = by_hand("order");
+        for name in ["edge-keyd", "edge-smtpd", "vault-core"] {
+            runs(&mut install, name, &["sleep", "60"]);
+        }
+        let mut killed = Vec::new();
+        install
+            .take_down_by(Ok(()), |name, child| {
+                for (before, process) in &killed {
+                    assert!(is_there(*process), "{before} was collected before {name}");
+                }
+                killed.push((name.to_owned(), child.id()));
+                child.kill()
+            })
+            .unwrap();
+        let order: Vec<_> = killed.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(order, ["vault-core", "edge-smtpd", "edge-keyd"]);
+        fs::remove_dir(own).unwrap();
+    }
+
+    /// Written from SCR-104, changes 1 and 4.
+    #[test]
+    fn the_login_folder_is_a_place_of_its_own() {
+        assert!(PLACES.contains(&"/auth"), "{PLACES:?}");
+        assert!(FOLDERS.iter().all(|(path, ..)| *path != "/data/auth"));
     }
 
     #[test]

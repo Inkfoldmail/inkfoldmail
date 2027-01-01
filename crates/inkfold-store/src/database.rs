@@ -13,6 +13,7 @@ use crate::blobs::FsBlobStore;
 use crate::names::database_path;
 use crate::{AccountUuid, StoreError};
 
+mod blob;
 mod create;
 mod email;
 mod insert;
@@ -20,6 +21,8 @@ mod keys;
 mod label;
 mod limit;
 mod mailbox;
+mod outbound;
+mod push;
 mod read;
 mod set;
 #[cfg(test)]
@@ -32,11 +35,13 @@ mod upload;
 
 pub use create::Created;
 pub use email::{Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, Listed, Thread};
-pub use insert::{Delivery, Inserted, Role};
+pub use insert::{Delivery, Inserted, LARGEST_PKESK_AND_ENVELOPE, Role};
 pub use keys::{Device, FirstKeys, Joined, Keys, KeysNow, KeysPatch, NewDevice};
 pub use label::AliasLabel;
 pub use limit::LimitSet;
 pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
+pub use outbound::{Begin, OutboundRow, OutboundState, Settle};
+pub use push::{PushHandle, PushHandles, PushSink};
 pub use read::{Change, Changes, ItemType, Message, Usage};
 pub use set::{Edit, SetDone};
 pub use submission::{
@@ -182,8 +187,9 @@ pub struct AccountStore {
     data: PathBuf,
     databases: Box<dyn Databases>,
     blobs: FsBlobStore,
-    /// The accounts in which every row that can be seen is on the disk. A process starts with none: the one
-    /// before it may have died between the write and the sync of a commit (SCR-038, decision 5).
+    /// The accounts in which every row that can be seen is on the disk, and no destroyed message waits for a
+    /// checkpoint. A process starts with none: the one before it may have died between the write and the sync of a
+    /// commit (SCR-038, decision 5), or before that checkpoint.
     settled: Mutex<HashSet<AccountUuid>>,
     /// `None` outside the tests of this module.
     hook: Option<Hook>,
@@ -227,7 +233,9 @@ impl AccountStore {
         self.settled().contains(&a)
     }
 
-    /// After a commit or a rollback that failed. The caller still holds the writer.
+    /// After a commit or a rollback that failed, after a destroy, and before a database file that is gone is made
+    /// again. Called without the writer too: that is safe, because the only insert into `settled` is in
+    /// [`settle`](Self::settle), under the writer and after its checkpoint.
     fn unsettle(&self, a: AccountUuid) {
         self.settled().remove(&a);
     }

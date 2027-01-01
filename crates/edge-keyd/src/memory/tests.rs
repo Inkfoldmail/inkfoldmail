@@ -143,7 +143,7 @@ mod started {
         });
     }
 
-    fn all_hold(load: &mut [Load; 2]) {
+    fn all_hold(load: &mut [Load]) {
         for caller in load.iter_mut() {
             caller.has("held");
         }

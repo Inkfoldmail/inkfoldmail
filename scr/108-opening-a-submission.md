@@ -425,7 +425,7 @@ The others are not touched (*judgment*).
 | T24e6 | `edge-out`: split `Question::read`, the client's source of pieces | nothing |
 | T24e7 | `edge-out`: the reader, the checks, the port, the first pass, locked memory. Lines in `xtask/layers.txt` for `inkfold-pgp`, `inkfold-signed`, `inkfold-keybundle`, `inkfold-config` | T24c, T24e1 to T24e6, T13c2; the CEO's answers or the CTO's working readings; the ruling on Q6 |
 
-The second pass is T24f's. The port's real answer comes with SCR-003 part b. T28 and T45 gain the folder.
+The second pass is T24f2's. The port's real answer comes with SCR-003 part b. T28 and T45 gain the folder.
 
 ## Effects elsewhere (nothing is edited here)
 

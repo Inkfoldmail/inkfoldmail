@@ -31,13 +31,9 @@ pub enum State {
     Queued,
     /// The edge may have it, and without its blob the edge has it.
     Sending,
-    /// Nobody knows whether it went out. The vault never sends it again.
-    Unknown {
-        /// Only its 21 days are over, and the edge never confirmed it: the vault goes on asking, and hears every answer.
-        /// Otherwise only `Delivered` and `Undelivered` change it. **It has to be stored:** a row that forgot a `Lost`
-        /// would believe a later `KeyExpired`, and the member would be told that sending again is safe.
-        asks: bool,
-    },
+    /// Nobody knows whether it went out. The vault never sends it again and never asks about it: only `Delivered` and
+    /// `Undelivered` change it.
+    Unknown,
     Delivered,
     Failed(Failure),
     Canceled,
@@ -108,7 +104,7 @@ pub enum Reply {
 }
 
 /// Until when to wait. **[`Row::begin`] knows the wait of the account only,** and only for a row that is not `sending` yet.
-/// To a row that is `sending` or still asks it says yes at once. So the caller (card T25c) keeps the wait of the row that
+/// To a row that is `sending` it says yes at once. So the caller (card T25c) keeps the wait of the row that
 /// heard this, and its backoff after no answer, or it sends a `Submit` each time round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wait {
@@ -211,15 +207,16 @@ impl Row {
                 state: State::Queued,
                 ..self
             },
-            State::Sending if !self.is_of(store) => self.unknown(false),
-            State::Sending if now.saturating_sub(self.created) >= UNRESOLVED_AFTER => {
-                self.unknown(self.blob)
+            State::Sending
+                if !self.is_of(store) || now.saturating_sub(self.created) >= UNRESOLVED_AFTER =>
+            {
+                self.unknown()
             }
             _ => self,
         }
     }
 
-    /// The step to `sending`, and the question for one that is `sending` or still asks. True if its `Submit` goes out,
+    /// The step to `sending`, and the repeat for one that is `sending`. True if its `Submit` goes out,
     /// after the commit of the row.
     pub fn begin(self, now: u64, gate: &Gate<'_>) -> (Self, bool) {
         let row = self.at(now, gate.store);
@@ -244,7 +241,6 @@ impl Row {
             }
             // Without its blob the edge has it, and reports by itself.
             State::Sending => (row, row.blob),
-            State::Unknown { asks } => (row, asks && row.is_of(gate.store)),
             _ => (row, false),
         }
     }
@@ -263,8 +259,8 @@ impl Row {
         store.is_some_and(|store| !store.went_back && self.store == Some(store.seq))
     }
 
-    fn unknown(self, asks: bool) -> Self {
-        self.ended(State::Unknown { asks })
+    fn unknown(self) -> Self {
+        self.ended(State::Unknown)
     }
 
     /// In a state that has no blob.
@@ -294,11 +290,11 @@ pub fn hear(row: Option<Row>, status: Status, now: u64, store: &Store) -> Heard 
     let open = match row.state {
         // Only after the vault's disk was put back, and the vault does not send then (card T25d).
         State::Held | State::Queued => return heard,
-        State::Sending | State::Unknown { .. } => true,
+        State::Sending | State::Unknown => true,
         State::Delivered | State::Failed(_) | State::Canceled => false,
     };
-    // First of all: whose store? A row that does not ask any more is as one of another store.
-    let counts = row.is_of(Some(store)) && row.state != State::Unknown { asks: false };
+    // `at` has made a `sending` row of another store, or an old one, `unknown`: only the two results change that.
+    let sending = row.state == State::Sending;
     let until = |seconds: u64| now.saturating_add(seconds.clamp(SHORTEST_WAIT, LONGEST_WAIT));
     match status {
         Status::Delivered | Status::Undelivered => {
@@ -312,41 +308,35 @@ pub fn hear(row: Option<Row>, status: Status, now: u64, store: &Store) -> Heard 
             heard.reply = Some(Reply::OutDone);
         }
         Status::Lost => {
-            if open && counts {
-                heard.row = Some(row.unknown(false));
+            if sending {
+                heard.row = Some(row.unknown());
             }
             heard.reply = Some(Reply::OutDone);
         }
-        Status::Send { in_time } if counts && in_time => {
-            let pieces = row.state == State::Sending && row.blob;
-            heard.reply = Some(if pieces {
+        Status::Send { in_time: true } => {
+            heard.reply = Some(if sending && row.blob {
                 Reply::Pieces
             } else {
                 Reply::SubmitStop
             });
         }
-        Status::Later(seconds) if counts && open => {
+        Status::Later(seconds) if sending => {
             heard.wait = Some(Wait::Account(until(seconds)));
         }
-        Status::NotYet(seconds) if counts && open => {
+        Status::NotYet(seconds) if sending => {
             heard.wait = Some(Wait::Submission(until(seconds)));
         }
-        Status::Accepted(_) if counts && open => {
-            heard.row = Some(match row.state {
-                State::Unknown { .. } => row.unknown(false),
-                _ => Row { blob: false, ..row },
-            });
-        }
-        Status::KeyExpired | Status::Refused if counts && open => {
-            if row.state == State::Sending && !row.blob {
-                heard.row = Some(row.unknown(false));
-                heard.tell = Some(Tell::Contradiction);
-            } else {
+        Status::Accepted(_) if sending => heard.row = Some(Row { blob: false, ..row }),
+        Status::KeyExpired | Status::Refused if sending => {
+            if row.blob {
                 heard.row = Some(row.ended(State::Failed(if status == Status::Refused {
                     Failure::Refused
                 } else {
                     Failure::KeyExpired
                 })));
+            } else {
+                heard.row = Some(row.unknown());
+                heard.tell = Some(Tell::Contradiction);
             }
         }
         _ => {}

@@ -1,14 +1,26 @@
 //! The check of the caller and the work, which record every call.
 
-use std::future::pending;
+use std::future::{pending, ready};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use hyper::body::Bytes;
+use inkfold_authsvc::gate::joining::Head;
+use inkfold_authsvc::gate::{Purpose, Signed};
+use inkfold_wire::{LoginStart, RefreshRequest};
+use tokio::task::spawn_blocking;
+use zeroize::Zeroizing;
+
+use tokio::time::sleep;
+
 use crate::fakes::{FakeStore, MINE};
 use crate::http::answer::{Answer, Nonce, Refusal};
+use crate::http::path::EnrolCall;
 use crate::http::path::Route;
-use crate::http::serve::{Caller, Checks, Ended, FirstStep, Work};
+use crate::http::serve::{
+    Begun, Caller, Checks, Ended, Finish, FirstStep, Joins, Looked, Run, Strangers, Told, Work,
+};
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 
 pub const NONCE: &str = "example-nonce-2";
@@ -64,6 +76,10 @@ pub enum Hangs {
 
 type Reading = Box<dyn Fn(&[u8]) + Send + Sync>;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one switch of a fake"
+)]
 pub struct World {
     pub serving: bool,
     pub token_lives: bool,
@@ -91,6 +107,10 @@ pub struct World {
     pub looked_up_again: Mutex<Vec<bool>>,
     pub store: FakeStore,
     pub calls: Mutex<Vec<Call>>,
+    /// Whether the first step of a call of an enrolment passes. Otherwise it is a fault.
+    pub enrolment_passes: bool,
+    /// How long part A of an enrolment takes, which then answers `204`. `None`: the second step is a fault.
+    pub enrolment_run: Option<Duration>,
 }
 
 impl Default for World {
@@ -116,6 +136,8 @@ impl Default for World {
                 ..FakeStore::default()
             },
             calls: Mutex::default(),
+            enrolment_passes: false,
+            enrolment_run: None,
         }
     }
 }
@@ -151,6 +173,58 @@ impl World {
 /// An account that only the second step gives, and whether it has been looked up again since.
 pub struct Accepted(pub String, bool);
 
+// No test of this file sends a call without a token.
+impl Strangers for Arc<World> {
+    fn login_start(&self, _: LoginStart, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn login_finish(&self, _: Finish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
+
+// For the tests of the share in `ceiling.rs` and of the deadlines in `limits.rs`. The order is `http/joining.rs`.
+impl Joins for Arc<World> {
+    type Joining = ();
+
+    async fn before_body(&self, _: EnrolCall, _: Head<'_>) -> Result<Begun<()>, Told> {
+        self.may_hang(Hangs::FirstStep).await;
+        if !self.enrolment_passes {
+            return Err((Answer::Refused(Refusal::Fault), None));
+        }
+        Ok(Begun {
+            step: (),
+            account: AccountId(*b"an invited one.."),
+            nonce: Nonce::new(NONCE),
+        })
+    }
+
+    async fn after_body(
+        &self,
+        (): (),
+        _: Zeroizing<Vec<u8>>,
+        _: [u8; 32],
+    ) -> (Result<Run, Answer>, Option<Nonce>) {
+        self.may_hang(Hangs::SecondStep).await;
+        let run = self.enrolment_run.map(|takes| -> Run {
+            Box::pin(async move {
+                sleep(takes).await;
+                Answer::Nothing
+            })
+        });
+        (run.ok_or(Answer::Refused(Refusal::Fault)), None)
+    }
+
+    fn descriptor(&self) -> Option<Bytes> {
+        None
+    }
+}
+
 impl Checks for Arc<World> {
     type Token = String;
     type Step = String;
@@ -162,10 +236,10 @@ impl Checks for Arc<World> {
         self.serving
     }
 
-    async fn token(&self, text: &str) -> Option<String> {
+    async fn token(&self, text: &str) -> Result<Option<String>, Ended> {
         self.record(Call::Token(text.into()));
         self.may_hang(Hangs::Token).await;
-        self.token_lives.then(|| text.into())
+        Ok(self.token_lives.then(|| text.into()))
     }
 
     /// The token `of-` and a name is one of that account.
@@ -175,6 +249,7 @@ impl Checks for Arc<World> {
         proof: &str,
         method: &str,
         url: &str,
+        _: Purpose,
     ) -> FirstStep<String> {
         let account = token.strip_prefix("of-").unwrap_or(ME).to_owned();
         self.record(Call::FirstStep(
@@ -196,32 +271,53 @@ impl Checks for Arc<World> {
                 };
                 FirstStep::Passed(caller, nonce)
             }
-            Step::Revoked => FirstStep::Revoked,
-            Step::WantsNonce => FirstStep::WantsNonce(nonce),
-            Step::NotValid => FirstStep::NotValid,
-            Step::Fault => FirstStep::Fault,
-            Step::Suspended => FirstStep::Suspended(nonce),
-            Step::NotActive => FirstStep::NotActive(nonce),
-            Step::PasswordLoginNeeded => FirstStep::PasswordLoginNeeded(nonce),
+            Step::Revoked => FirstStep::Refused(Ended::Revoked, None),
+            Step::WantsNonce => FirstStep::Refused(Ended::WantsNonce, Some(nonce)),
+            Step::NotValid => FirstStep::Refused(Ended::NotValid, None),
+            Step::Fault => FirstStep::Refused(Ended::Fault, None),
+            Step::Suspended => FirstStep::Refused(Ended::Suspended, Some(nonce)),
+            Step::NotActive => FirstStep::Refused(Ended::NotActive, Some(nonce)),
+            Step::PasswordLoginNeeded => {
+                FirstStep::Refused(Ended::PasswordLoginNeeded, Some(nonce))
+            }
         }
     }
 
-    async fn second_step(
-        &self,
-        caller: Caller<String>,
-        sha256: [u8; 32],
-    ) -> Result<Accepted, Ended> {
+    async fn second_step(&self, caller: Caller<String>, sha256: [u8; 32]) -> Looked<Accepted> {
         let Caller { account, step, .. } = caller;
         self.record(Call::SecondStep(account.clone(), step, sha256));
         self.may_hang(Hangs::SecondStep).await;
-        self.found().map(|()| Accepted(account, false))
+        (self.found().map(|()| Accepted(account, false)), None)
     }
 
-    async fn still_allowed(&self, caller: Accepted) -> Result<Accepted, Ended> {
+    async fn still_allowed(&self, caller: Accepted) -> Looked<Accepted> {
         self.record(Call::StillAllowed(caller.0.clone()));
         self.may_hang(Hangs::StillAllowed).await;
-        self.found().map(|()| Accepted(caller.0, true))
+        (self.found().map(|()| Accepted(caller.0, true)), None)
     }
+
+    // The fake has no work of its own for the three: it reads and runs as the work does, so that a test sees the same.
+    async fn log_out(&self, caller: Accepted) -> Told {
+        read_and_run(self, Route::Logout, caller, Vec::new()).await
+    }
+
+    async fn password_start(&self, caller: Accepted, body: Vec<u8>) -> Told {
+        read_and_run(self, Route::PasswordStart, caller, body).await
+    }
+
+    async fn password_finish(&self, caller: Accepted, body: Zeroizing<Vec<u8>>) -> Told {
+        read_and_run(self, Route::PasswordFinish, caller, body.to_vec()).await
+    }
+}
+
+async fn read_and_run(world: &Arc<World>, route: Route, caller: Accepted, body: Vec<u8>) -> Told {
+    let world = Arc::clone(world);
+    let done = spawn_blocking(move || match world.read(&route, body) {
+        Ok(bytes) => world.run(route, caller, bytes),
+        Err(refusal) => Some(Answer::Refused(refusal)),
+    });
+    let answer = done.await.ok().flatten();
+    (answer.unwrap_or(Answer::Refused(Refusal::Fault)), None)
 }
 
 impl Work for Arc<World> {

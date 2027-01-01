@@ -2,6 +2,7 @@
 //! decision 2, and its test 13a; SCR-092).
 
 use std::io::{self, IoSlice};
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{LazyLock, Mutex};
 use std::task::{Context, Poll};
@@ -928,12 +929,14 @@ struct Spying(TcpListener, bool, Arc<Mutex<Vec<usize>>>);
 impl Listener for Spying {
     type Stream = Spy;
 
-    async fn accept(&mut self) -> io::Result<Spy> {
-        Ok(Spy {
-            stream: Listener::accept(&mut self.0).await?,
+    async fn accept(&mut self) -> io::Result<(Spy, SocketAddr)> {
+        let (stream, peer) = Listener::accept(&mut self.0).await?;
+        let spy = Spy {
+            stream,
             vectored: self.1,
             seen: Arc::clone(&self.2),
-        })
+        };
+        Ok((spy, peer))
     }
 }
 
@@ -978,5 +981,125 @@ fn each_answer_of_a_connection_has_a_deadline_of_its_own() {
             assert_eq!(client.reply().await, done());
             sleep(SHORT).await;
         }
+    });
+}
+
+/// A call without a token takes twice its body from the ceiling, like every other body (card T22d4d, deliverables 2
+/// and 6).
+#[test]
+fn a_call_without_a_token_takes_twice_its_body() {
+    on_loopback(async {
+        let vault = Vault::with(World::default(), limits(ONE_REQUEST, SHORT)).await;
+        // 30 times twice the largest body, and one body that leaves twice 99 bytes.
+        let _open = vault.open_bodies("aaaabbbbccccddddeeeeffffgggghh").await;
+        let mut last = vault.connect().await;
+        vault.world.calls();
+        last.send(announced(of("i", api()), LARGEST - 99)).await;
+        let first_step = |call: &Call| matches!(call, Call::FirstStep(..));
+        vault.world.until(1, first_step).await;
+        sleep(Duration::from_millis(200)).await;
+        for path in ["/auth/login/start", "/auth/login/finish", "/auth/refresh"] {
+            let call = Request::new("POST", path)
+                .without("Authorization")
+                .with("Content-Type", "application/json");
+            // 198 bytes are free, and a body of 100 needs 200.
+            let whole = [announced(call.clone(), 100), vec![b'a'; 100]].concat();
+            let reply = vault.ask_bytes(&whole).await;
+            assert_eq!(reply.status, "HTTP/1.1 503 Service Unavailable", "{path}");
+            // A body of 99 gets its share: it is read, and it is no JSON.
+            let whole = [announced(call, 99), vec![b'a'; 99]].concat();
+            let reply = vault.ask_bytes(&whole).await;
+            assert!(reply.body.contains("notJSON"), "{path}: {}", reply.body);
+        }
+    });
+}
+
+/// A head of a call without a token whose body does not come takes no share (CTO, on the review of card T22d4d).
+#[test]
+fn a_head_without_a_body_takes_no_share() {
+    on_loopback(async {
+        let vault = Vault::with(World::default(), limits(ONE_REQUEST, SHORT)).await;
+        let _open = vault.open_bodies("aaaabbbbccccddddeeeeffffgggghh").await;
+        let mut last = vault.connect().await;
+        vault.world.calls();
+        last.send(announced(of("i", api()), LARGEST - 99)).await;
+        let first_step = |call: &Call| matches!(call, Call::FirstStep(..));
+        vault.world.until(1, first_step).await;
+        sleep(Duration::from_millis(200)).await;
+        let call = Request::new("POST", "/auth/login/start")
+            .without("Authorization")
+            .with("Content-Type", "application/json");
+        // 198 bytes are free. A head that announces 99 bytes and sends none would hold them all.
+        let mut idle = vault.connect().await;
+        idle.send(announced(call.clone(), 99)).await;
+        sleep(Duration::from_millis(200)).await;
+        let whole = [announced(call, 99), vec![b'a'; 99]].concat();
+        let reply = vault.ask_bytes(&whole).await;
+        assert!(reply.body.contains("notJSON"), "{}", reply.body);
+    });
+}
+
+/// Card T37e2, test 3: a call of an enrolment is asked for its proof before it takes a share of twice its length, and
+/// with no share its body is not asked for.
+#[test]
+fn an_enrolment_takes_no_share_before_its_proof() {
+    on_loopback(async {
+        // Whether the proof passes, the declared length, and the status. 198 bytes are free.
+        for (passes, length, status) in [(false, 100, "500"), (true, 100, "503"), (true, 99, "100")]
+        {
+            let world = World {
+                enrolment_passes: passes,
+                ..World::default()
+            };
+            let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
+            // Bodies that do not come take the rest of the ceiling, four for each account.
+            let mut held = Vec::new();
+            let bodies = ONE_REQUEST / (2 * LARGEST);
+            for body in 0..bodies {
+                let bytes = LARGEST - if body + 1 == bodies { 99 } else { 0 };
+                held.push(vault.enter(&format!("full{}", body / 4), bytes).await);
+            }
+            let request = format!(
+                "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
+                 Content-Type: application/json\r\nContent-Length: {length}\r\n\
+                 Expect: 100-continue\r\n\r\n"
+            );
+            let reply = vault.ask_bytes(request.as_bytes()).await;
+            assert_eq!(&reply.status[9..12], status, "{passes} {length}");
+        }
+    });
+}
+
+/// The share of an enrolment is held until its call is answered, also past the deadline that ends the wait for it.
+#[test]
+fn an_enrolment_keeps_its_share_while_part_a_writes() {
+    on_loopback(async {
+        let world = World {
+            enrolment_passes: true,
+            enrolment_run: Some(Duration::MAX),
+            ..World::default()
+        };
+        let limits = Limits {
+            work: SHORT,
+            ..limits(ONE_REQUEST, SHORT)
+        };
+        let vault = Vault::with(world, limits).await;
+        // Bodies that do not come leave room for one body of 100 bytes.
+        let mut held = Vec::new();
+        let bodies = ONE_REQUEST / (2 * LARGEST);
+        for body in 0..bodies {
+            let bytes = LARGEST - if body + 1 == bodies { 100 } else { 0 };
+            held.push(vault.enter(&format!("full{}", body / 4), bytes).await);
+        }
+        let fields = "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
+                    Content-Type: application/json\r\nContent-Length: 100\r\n";
+        let mut first = vault.connect().await;
+        first.send(format!("{fields}\r\n{}", " ".repeat(100))).await;
+        // The wait ends with the deadline and no answer. Part A goes on.
+        assert!(matches!(first.0.read(&mut [0]).await, Ok(0) | Err(_)));
+
+        let second = format!("{fields}Expect: 100-continue\r\n\r\n");
+        let reply = vault.ask_bytes(second.as_bytes()).await;
+        assert!(reply.status.contains(" 503 "), "{}", reply.status);
     });
 }

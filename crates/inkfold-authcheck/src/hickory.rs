@@ -7,6 +7,7 @@ use mail_auth::hickory_resolver::config::{
 };
 use mail_auth::hickory_resolver::net::runtime::{Time, TokioRuntimeProvider, TokioTime};
 use mail_auth::hickory_resolver::net::{DnsError, NetError};
+use mail_auth::hickory_resolver::proto::ProtoError;
 use mail_auth::hickory_resolver::proto::op::ResponseCode;
 use mail_auth::hickory_resolver::proto::rr::{Name, RData, RecordType};
 use std::fmt;
@@ -65,13 +66,7 @@ impl HickoryResolver {
 
 impl Resolver for HickoryResolver {
     async fn resolve(&self, question: Question<'_>, limit: Duration) -> Answer {
-        let (name, kind) = match question {
-            Question::Txt(name) => (Name::from_str_relaxed(name), RecordType::TXT),
-            Question::Mx(name) => (Name::from_str_relaxed(name), RecordType::MX),
-            Question::A(name) => (Name::from_str_relaxed(name), RecordType::A),
-            Question::Aaaa(name) => (Name::from_str_relaxed(name), RecordType::AAAA),
-            Question::Ptr(address) => (Ok(Name::from(address)), RecordType::PTR),
-        };
+        let (name, kind) = wire(question);
         let Ok(mut name) = name else {
             return Answer::NoAnswer;
         };
@@ -86,6 +81,18 @@ impl Resolver for HickoryResolver {
                 lookup.answers().iter().map(|record| &record.data),
             )),
         }
+    }
+}
+
+/// The name and the record type that a question goes out with.
+fn wire(question: Question<'_>) -> (Result<Name, ProtoError>, RecordType) {
+    match question {
+        Question::Txt(name) => (Name::from_str_relaxed(name), RecordType::TXT),
+        Question::Mx(name) => (Name::from_str_relaxed(name), RecordType::MX),
+        Question::A(name) => (Name::from_str_relaxed(name), RecordType::A),
+        Question::Aaaa(name) => (Name::from_str_relaxed(name), RecordType::AAAA),
+        Question::Ptr(address) => (Ok(Name::from(address)), RecordType::PTR),
+        Question::Caa(name) => (Name::from_str_relaxed(name), RecordType::CAA),
     }
 }
 
@@ -147,6 +154,17 @@ pub(crate) fn records<'a>(kind: RecordType, answers: impl Iterator<Item = &'a RD
                 })
                 .collect(),
         ),
+        RecordType::CAA => Records::Caa(
+            answers
+                .filter_map(|data| {
+                    if let RData::CAA(caa) = data {
+                        Some((caa.issuer_critical, caa.tag.clone(), caa.value.clone()))
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        ),
         _ => Records::Txt(
             answers
                 .filter_map(|data| {
@@ -158,5 +176,35 @@ pub(crate) fn records<'a>(kind: RecordType, answers: impl Iterator<Item = &'a RD
                 })
                 .collect(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Question, RData, RecordType, Records, records, wire};
+    use mail_auth::hickory_resolver::proto::rr::rdata::{A, CAA};
+
+    #[test]
+    fn the_caa_question_asks_for_the_caa_type() {
+        let (name, kind) = wire(Question::Caa("mail.example.org."));
+        assert_eq!(kind, RecordType::CAA);
+        assert_eq!(
+            name.ok().map(|name| name.to_ascii()),
+            Some("mail.example.org.".into())
+        );
+    }
+
+    #[test]
+    fn caa_records_keep_their_flag_tag_and_value() {
+        let data = [
+            RData::A(A::new(192, 0, 2, 1)),
+            RData::CAA(CAA::new_issuewild(true, None, Vec::new())),
+        ];
+        let found = records(RecordType::CAA, data.iter());
+        assert_eq!((found.count(), found.bytes()), (1, 2 + 9 + 1));
+        let Records::Caa(found) = found else {
+            panic!("not CAA records");
+        };
+        assert_eq!(found, [(true, "issuewild".to_owned(), b";".to_vec())]);
     }
 }

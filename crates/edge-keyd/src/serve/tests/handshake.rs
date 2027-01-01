@@ -3,19 +3,24 @@
 
 use std::path::Path;
 
+use rustls::client::AlwaysResolvesClientRawPublicKeys;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::aws_lc_rs::cipher_suite::{TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls13_signature_with_raw_key};
 use rustls::pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::server::{AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage};
 use rustls::sign::{CertifiedKey, SigningKey};
 use rustls::{
-    CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, Error, HandshakeKind,
-    NamedGroup, ServerConfig, ServerConnection, SignatureAlgorithm, version,
+    CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, DistinguishedName,
+    Error, HandshakeKind, NamedGroup, ServerConfig, ServerConnection, SignatureAlgorithm, version,
 };
 
+use super::link::link_frame;
 use super::*;
-use crate::key::tests::{ED25519, KINDS, Kind, signed_bytes};
+use crate::key::LinkKey;
+use crate::key::tests::{ED25519, KINDS, Kind, client_bytes, signed_bytes};
 
 /// The caller's side. It strips the 98 fixed bytes and sends the hash.
 #[derive(Clone, Debug)]
@@ -276,7 +281,8 @@ fn handshake_with_a_daemon_that_never_answers_fails_in_time() {
 
 #[test]
 fn a_message_that_is_not_a_tls_13_server_signature_never_leaves_the_caller() {
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     listener.set_nonblocking(true).unwrap();
     let signer = Remote::new(P256, &path);
@@ -292,7 +298,6 @@ fn a_message_that_is_not_a_tls_13_server_signature_never_leaves_the_caller() {
         assert!(signer.sign(&message).is_err());
         assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
     }
-    fs::remove_file(&path).unwrap();
 }
 
 /// Prints the time of one signature, for the limits (T13, OP-13).
@@ -308,4 +313,162 @@ fn many_signatures_on_one_connection() {
         }
         println!("{:?}: {:?} each", kind.scheme, begun.elapsed() / 1000);
     }
+}
+
+/// The client's side of the link. It strips the 98 fixed bytes, sends the hash, and notes its length.
+#[derive(Clone, Debug)]
+struct LinkRemote {
+    path: PathBuf,
+    hashes: Arc<Mutex<Vec<usize>>>,
+}
+
+impl SigningKey for LinkRemote {
+    fn choose_scheme(&self, offered: &[SignatureScheme]) -> Option<Box<dyn Signer>> {
+        offered
+            .contains(&SignatureScheme::ED25519)
+            .then(|| Box::new(self.clone()) as _)
+    }
+
+    fn algorithm(&self) -> SignatureAlgorithm {
+        SignatureAlgorithm::ED25519
+    }
+}
+
+impl Signer for LinkRemote {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+        let hash = message
+            .strip_prefix(&*client_bytes(&[]))
+            .ok_or_else(|| Error::General("not a TLS 1.3 client signature".into()))?;
+        lock(&self.hashes).push(hash.len());
+        let mut client = Client::connect(&self.path);
+        client.send(&link_frame(hash));
+        let answer = read_answer(&mut client.0, 69).ok().flatten();
+        // Behind the length, the type and nothing else.
+        let signature = answer.and_then(|answer| answer.get(5..).map(<[u8]>::to_vec));
+        signature.ok_or_else(|| Error::General("no signature".into()))
+    }
+
+    fn scheme(&self) -> SignatureScheme {
+        SignatureScheme::ED25519
+    }
+}
+
+impl ClientCertVerifier for Pinned {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: UnixTime,
+    ) -> Result<ClientCertVerified, Error> {
+        if **end_entity == *self.spki {
+            Ok(ClientCertVerified::assertion())
+        } else {
+            Err(CertificateError::UnknownIssuer.into())
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        Err(Error::General("TLS 1.2".into()))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        ServerCertVerifier::verify_tls13_signature(self, message, cert, signed)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        true
+    }
+}
+
+/// One handshake in which the server demands the client's key, as the vault will. `expected` is what it pins; the
+/// client's side of the key is in the daemon behind `signer`.
+fn shake_link(
+    suite: rustls::SupportedCipherSuite,
+    signer: LinkRemote,
+    expected: Vec<u8>,
+) -> Result<(), Error> {
+    let mut provider = default_provider();
+    provider.cipher_suites = vec![suite];
+    let provider = Arc::new(provider);
+    let algorithms = provider.signature_verification_algorithms;
+    let own = provider
+        .key_provider
+        .load_private_key(rustls::pki_types::PrivatePkcs8KeyDer::from(ED25519.pkcs8(3)).into())?;
+    let server_spki = ED25519.spki(3);
+    let server_key = CertifiedKey::new(vec![CertificateDer::from(server_spki.clone())], own);
+    let client_key = CertifiedKey::new(
+        vec![CertificateDer::from(ED25519.spki(LINK_SEED))],
+        Arc::new(signer),
+    );
+    let pins = |spki| Arc::new(Pinned { spki, algorithms });
+    let client = ClientConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(&[&version::TLS13])?
+        .dangerous()
+        .with_custom_certificate_verifier(pins(server_spki))
+        .with_client_cert_resolver(Arc::new(AlwaysResolvesClientRawPublicKeys::new(Arc::new(
+            client_key,
+        ))));
+    let server = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&version::TLS13])?
+        .with_client_cert_verifier(pins(expected))
+        .with_cert_resolver(Arc::new(AlwaysResolvesServerRawPublicKeys::new(Arc::new(
+            server_key,
+        ))));
+    connect(&Arc::new(client), &Arc::new(server)).map(|_| ())
+}
+
+#[test]
+fn handshake_of_the_link_with_the_key_in_the_daemon() {
+    let running = start_with(IpcFrames, P256.load(7), FakeAudit::default(), |settings| {
+        std::mem::swap(&mut settings.edge_smtpd.uid, &mut settings.edge_spool.uid);
+    });
+    let signer = LinkRemote {
+        path: running.path.clone(),
+        hashes: Arc::default(),
+    };
+    for suite in [TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384] {
+        let pinned = ED25519.spki(LINK_SEED);
+        assert_eq!(shake_link(suite, signer.clone(), pinned), Ok(()));
+    }
+    assert_eq!(*lock(&signer.hashes), [32, 48]);
+    assert_eq!(running.outcomes(), [Outcome::Signed; 2]);
+    // The server expects another key: it refuses the client's before it looks at a signature.
+    let other = shake_link(TLS13_AES_128_GCM_SHA256, signer, ED25519.spki(8));
+    assert_eq!(other, Err(CertificateError::UnknownIssuer.into()));
+    // The daemon holds another key than the client shows: the signature does not verify.
+    let running = start_linked(
+        SystemTime::now,
+        IpcFrames,
+        P256.load(7),
+        LinkKey::load(ED25519.pkcs8(8)).unwrap(),
+        no_domains(),
+        FakeAudit::default(),
+        |settings| std::mem::swap(&mut settings.edge_smtpd.uid, &mut settings.edge_spool.uid),
+    );
+    let signer = LinkRemote {
+        path: running.path.clone(),
+        hashes: Arc::default(),
+    };
+    let pinned = ED25519.spki(LINK_SEED);
+    let other = shake_link(TLS13_AES_128_GCM_SHA256, signer, pinned);
+    assert_eq!(other, Err(CertificateError::BadSignature.into()));
+    assert_eq!(running.outcomes(), [Outcome::Signed]);
 }

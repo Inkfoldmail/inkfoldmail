@@ -9,6 +9,10 @@ use std::process::Command;
 #[cfg(test)]
 #[cfg(unix)]
 #[path = "../src/start/fixtures.rs"]
+#[cfg_attr(
+    not(feature = "test-install"),
+    expect(dead_code, reason = "a release has no client key")
+)]
 mod fixtures;
 
 #[test]
@@ -49,10 +53,11 @@ mod as_root {
     #[cfg(feature = "test-install")]
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use ed25519_dalek::{Signer, SigningKey};
     use inkfold_config::TEST_MARKER;
     use inkfold_tenancy::system::SystemDb;
 
-    use super::fixtures::{SEED, certificate, input, pkcs8, unhex};
+    use super::fixtures::{DIRECTORY_SEED, SEED, certificate, input, pkcs8};
 
     /// The finished program, where every user can run it.
     const PROGRAM: &str = "T20D_PROGRAM";
@@ -64,14 +69,25 @@ mod as_root {
     const RUN: &str = "/run/inkfoldmail";
     const HEALTH: &str = "/run/inkfoldmail/vault-health";
     const SOCKET: &str = "/run/inkfoldmail/vault-health/socket";
+    const AUTH: &str = "/run/inkfoldmail/auth-core";
+    const AUTH_USER: u32 = 47_202;
     const MARK: &str = "/var/lib/inkfoldmail/vault-core/config-mark";
     const LOG: &str = "/tmp/t20d-log";
 
-    /// The key that signed the two configurations below. Disposable.
-    const OWNER: &str = "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1";
-    /// Of the configuration of a test install, and of any other.
-    const SIGNATURE_TEST: &str = "2bfeb43e03e5eb68387fe78847e195ab4083a4d7831356d108fbcc48c1bbd9a18edcdebab39c99a87407064399fc5dfc586001ae1ce82b867c0e9ed4a5ecb109";
-    const SIGNATURE_REAL: &str = "9277ea3a21d1c41d41d7081efa480c8518379fcb8e458037a1edd2847b5dbddd82646cdc36ddc5eecba243d022ef91e5f73f3f51b01264c9e703f57629604909";
+    /// The public half of the key of the link, as `certificate` has it, and that of an edge. The vault refuses its own key
+    /// as the pin of an edge.
+    const OWN_PUBLIC: &str = "a186b06137782fa3d7561e192859cb3a09f6331d2bff92c24d158651a8a9cc81";
+    const EDGE_PUBLIC: &str = "48a3e244c7c9eee6a2960aed75280d370b4f0bdaa9719a09e1d295e1d3c4b000";
+    /// The key of the clients, in PKCS#8, and its certificate, as `http/tls/tests.rs` makes them. Published, and
+    /// never used outside a test.
+    #[cfg(feature = "test-install")]
+    const CLIENT_KEY: &str = "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02010104207c436e39e227be9ed99cbb9dab4b15b0ca188456d9d9b515510042e99038df7ba1440342000437e766da2f6ae15595814adfe13a673d3945fd3793c96462492526acbd0a5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8";
+    const CLIENT_CERTIFICATE: &str = "3081fb3081aea003020102020101300506032b6570300f310d300b06035504030c04746573743020170d3230303130313030303030305a180f32303939303130313030303030305a300f310d300b06035504030c04746573743059301306072a8648ce3d020106082a8648ce3d0301070342000437e766da2f6ae15595814adfe13a673d3945fd3793c96462492526acbd0a5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8300506032b657003410000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+    /// The key that signs the configuration here. Disposable.
+    fn owner() -> SigningKey {
+        SigningKey::from_bytes(&[7; 32])
+    }
 
     /// The id of an install of the kind that this build takes, and another one of the same kind.
     fn install_ids() -> [[u8; 16]; 2] {
@@ -89,20 +105,29 @@ mod as_root {
         }
     }
 
-    /// Version 7, with the link alone, which is all that this program reads.
+    /// Version 7, with the link, the clients and the Directory key.
     fn config() -> Vec<u8> {
         let id = format!("{:032x}", u128::from_be_bytes(install_ids()[0]));
-        let signature = if TEST_MARKER.is_some() {
-            SIGNATURE_TEST
-        } else {
-            SIGNATURE_REAL
-        };
         let certificate = certificate();
+        // The public half of `DIRECTORY_SEED`, by the crate that signs with it.
+        let directory = inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED)
+            .public_half()
+            .iter()
+            .fold(String::new(), |hex, byte| format!("{hex}{byte:02x}"));
+        let edge = certificate.replace(OWN_PUBLIC, EDGE_PUBLIC);
+        assert_ne!(edge, certificate);
         let toml = format!(
-            "version = 7\ninstall_id = \"{id}\"\n[link]\nvault = \"127.0.0.1:7443\"\n\
-             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{certificate}\"]\n"
+            "version = 7\ninstall_id = \"{id}\"\naccess = \"tailnet\"\n\
+             [link]\nvault = \"127.0.0.1:7443\"\n\
+             vault_certificate = \"{certificate}\"\nedge_certificates = [\"{edge}\"]\n\
+             [client]\nlisten = \"127.0.0.1:8444\"\napi_name = \"mail-api.example.org\"\n\
+             certificate = \"{CLIENT_CERTIFICATE}\"\n\
+             [vault]\ndirectory_key = \"{directory}\"\n"
         );
-        [unhex(signature), toml.into_bytes()].concat()
+        // SCR-033, decisions 2 and 4: the signature, then the text.
+        let length = (toml.len() as u64).to_be_bytes();
+        let message = [b"inkfoldmail/v1/sig/config", &length[..], toml.as_bytes()].concat();
+        [&owner().sign(&message).to_bytes()[..], toml.as_bytes()].concat()
     }
 
     fn set(path: &str, user: u32, group: u32, mode: u32) {
@@ -137,9 +162,19 @@ mod as_root {
             }
             set(&own, USER, USER, 0o700);
             set(DATA, USER, USER, 0o700);
+            // The deployment makes them, and the sandbox has a rule on each.
+            for folder in ["accounts", "snapshots"] {
+                let folder = format!("{DATA}/{folder}");
+                fs::create_dir(&folder).unwrap();
+                set(&folder, USER, USER, 0o700);
+            }
             set(HEALTH, USER, OPERATOR, 0o710);
+            // The folder of the socket of `vault-auth`, which the sandbox has a rule on. Nothing listens there.
+            fs::create_dir(AUTH).unwrap();
+            set(AUTH, AUTH_USER, USER, 0o710);
             file(&format!("{ETC}/config"), &config(), 0, 0o644);
-            file(&format!("{ETC}/owner-key"), &unhex(OWNER), 0, 0o644);
+            let public = owner().verifying_key().to_bytes();
+            file(&format!("{ETC}/owner-key"), &public, 0, 0o644);
             file(&format!("{ETC}/install-id"), &install_ids()[0], 0, 0o644);
             mark(6);
             let system = format!("{DATA}/system.db");
@@ -251,11 +286,41 @@ mod as_root {
             && answer.ends_with("{\"state\":\"serving\"}")
     }
 
+    /// SCR-075, test 4: every thread of the program has its filter, can gain no privilege and has no capability.
+    #[cfg(feature = "test-install")]
+    fn every_thread_is_confined(program: u32) {
+        let threads: Vec<_> = fs::read_dir(format!("/proc/{program}/task"))
+            .unwrap()
+            .map(|thread| fs::read_to_string(thread.unwrap().path().join("status")).unwrap())
+            .collect();
+        // The main one, and the one of the log.
+        assert!(threads.len() >= 2, "{}", threads.len());
+        for status in threads {
+            for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
+                let line = format!("{set}:\t0000000000000000");
+                assert!(status.lines().any(|has| has == line), "{status}");
+            }
+            for line in ["NoNewPrivs:\t1", "Seccomp:\t2"] {
+                assert!(status.lines().any(|has| has == line), "{status}");
+            }
+        }
+    }
+
+    #[cfg(feature = "test-install")]
+    fn keys() -> Vec<u8> {
+        input(&[
+            &pkcs8(SEED),
+            &super::fixtures::unhex(CLIENT_KEY),
+            DIRECTORY_SEED,
+        ])
+    }
+
     #[cfg(feature = "test-install")]
     fn serves(host: &Host) {
-        let mut started = host.start(&input(&[&pkcs8(SEED)]));
+        let mut started = host.start(&keys());
         started.stdin = None;
         until("serving", healthy);
+        every_thread_is_confined(started.child.id());
         let first = log().lines().next().unwrap().to_owned();
         assert!(first.contains(TEST_MARKER.unwrap()), "{first}");
     }
@@ -291,7 +356,7 @@ mod as_root {
         let host = Host::new();
         {
             let started = host.start(&[]);
-            until("step 6", || log().contains("without a sandbox"));
+            until("step 6", || log().contains("message=\"landlock "));
             sleep(Duration::from_secs(1));
             let tasks = format!("/proc/{}/task", started.child.id());
             // The main thread and the log's.
@@ -315,7 +380,7 @@ mod as_root {
         // Steps 1 to 5 have no place to stop at, since `cfg(test)` is off in the program: kills at moments that
         // nobody chose.
         for _ in 0..50 {
-            let mut started = host.start(&input(&[&pkcs8(SEED)]));
+            let mut started = host.start(&keys());
             // Closed, so that a kill can land anywhere in the start.
             started.stdin = None;
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -332,7 +397,16 @@ mod as_root {
     #[ignore = "needs root and Linux"]
     fn a_program_without_the_feature_refuses_at_step_6() {
         let host = Host::new();
-        let mut started = host.start(&input(&[&pkcs8(SEED)]));
+        // Card T28e1: anything at `/data/auth` refuses at step 4, in every build (SCR-104, change 6).
+        let auth = format!("{DATA}/auth");
+        fs::create_dir(&auth).unwrap();
+        let mut refused = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
+        until("the end", || refused.child.try_wait().unwrap().is_some());
+        assert_eq!(refused.child.wait().unwrap().code(), Some(1));
+        let line = "vault-core: refusing to start: there is something at /data/auth: the login records belong in /auth, outside /data\n";
+        assert_eq!(log(), line);
+        fs::remove_dir(auth).unwrap();
+        let mut started = host.start(&input(&[&pkcs8(SEED), DIRECTORY_SEED]));
         until("the end", || started.child.try_wait().unwrap().is_some());
         assert_eq!(started.child.wait().unwrap().code(), Some(1));
         let line = "message=\"refusing to start: this version has no way to unlock its keys\"\n";

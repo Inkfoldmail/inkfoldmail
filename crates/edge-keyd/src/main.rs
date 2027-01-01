@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use inkfold_config::{Dkim, Error, Link, Program, Verified, installed};
+use inkfold_evp::{KEYD_READ, KEYD_WRITE, SIGN_LINK_WAIT};
 use inkfold_obs::{error, log_to_stderr, log_written_within, refuse};
 use inkfold_signed::seal::SealKeys;
 use tokio::net::UnixListener;
@@ -23,7 +24,7 @@ use audit::CountedAudit;
 use frames::IpcFrames;
 use sandbox::{Abi, View};
 use serve::{Daemon, RoleSettings, Settings, SettingsRefused, serve};
-use socket::{EDGE_KEYD, EDGE_OUT, EDGE_SMTPD, PLACES, RUN};
+use socket::{EDGE_KEYD, EDGE_OUT, EDGE_SMTPD, EDGE_SPOOL, PLACES, RUN};
 use unlock::Keys;
 
 mod audit;
@@ -42,6 +43,11 @@ mod frames;
 )]
 mod key;
 mod limits;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing makes keys yet (card T13d2b)")
+)]
+mod make;
 #[cfg_attr(
     not(any(test, target_os = "linux")),
     expect(dead_code, reason = "only Linux can do the steps")
@@ -69,6 +75,9 @@ const LAST_LINES: Duration = Duration::from_secs(1);
 /// measurement.
 const FROM_SMTPD: usize = 300;
 const FROM_OUT: usize = 64;
+/// SCR-084, decision 5.
+const FROM_SPOOL: usize = 2;
+const LINK_REQUESTS: u32 = 20;
 
 /// How often each operation may be asked for in one [`WINDOW`]: twice the 10 messages a second of B1.
 // shortcut: a starting value for test installs, until the CTO rules on OP-13.
@@ -139,22 +148,31 @@ fn run(config: Config) {
     let (Some(keys), Some(audit)) = (keys, audit) else {
         return;
     };
-    // Nobody asks for it before card T13f.
-    drop(keys.link);
     let settings = settings(config.install_id, config.seal_keys);
     let daemon = Daemon::new(
         settings,
         keys.port_25,
-        None,
+        keys.link,
+        keys.seal,
         keys.domains,
         IpcFrames,
         audit.clone(),
     );
     let daemon = match daemon {
         Ok(daemon) => Arc::new(daemon),
-        Err(SettingsRefused::NoSealKey) => {
+        Err(SettingsRefused::OtherSealKey) => {
             error!(
-                "refusing to start: the configuration has edge.seal_keys, and this version has no way to their private key"
+                "refusing to start: the seal key is not that of the last entry in edge.seal_keys"
+            );
+            return;
+        }
+        Err(SettingsRefused::LinkKeyShared) => {
+            error!("refusing to start: the key of the link serves something else too");
+            return;
+        }
+        Err(SettingsRefused::AuditTooSlow) => {
+            error!(
+                "refusing to start: the time for the audit does not fit into the wait of edge-spool"
             );
             return;
         }
@@ -196,7 +214,8 @@ fn keys(config: &Config) -> Option<Keys> {
         error!("refusing to start: the system gives no second descriptor of standard input");
         return None;
     };
-    let keys = unlock::unlock(File::from(input), &config.dkim, &config.link);
+    let input = File::from(input);
+    let keys = unlock::unlock(input, &config.dkim, &config.link, &config.seal_keys);
     keys.map_err(unlock::Locked::log).ok()
 }
 
@@ -205,16 +224,19 @@ fn settings(install_id: [u8; 16], seal_keys: SealKeys) -> Settings {
     Settings {
         edge_smtpd: role(EDGE_SMTPD, FROM_SMTPD),
         edge_out: role(EDGE_OUT, FROM_OUT),
+        edge_spool: role(EDGE_SPOOL, FROM_SPOOL),
         window: WINDOW,
         sign_tls_requests: REQUESTS,
         sign_seal_requests: REQUESTS,
         sign_dkim_requests: REQUESTS,
+        sign_link_requests: LINK_REQUESTS,
         install_id,
         seal_keys,
-        // These three are ruled (SCR-084, decision 6).
-        read_deadline: Duration::from_secs(1),
-        write_deadline: Duration::from_secs(1),
+        // These are ruled (SCR-084, decision 6).
+        read_deadline: KEYD_READ,
+        write_deadline: KEYD_WRITE,
         audit_deadline: Duration::from_secs(2),
+        sign_link_wait: SIGN_LINK_WAIT,
         accept_pause: Duration::from_millis(100),
     }
 }
@@ -258,8 +280,6 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&output.stderr), said);
     }
 
-    /// The memory was measured with these connections (`plan/status/T13b2a.md`), and the deadlines are SCR-084's. The
-    /// limit of requests is a working value (OP-13).
     /// Card T28c2, test 5. A new field of the view does not compile here until somebody looks at it.
     #[test]
     fn the_view_is_these_places() {
@@ -274,13 +294,17 @@ mod tests {
         });
     }
 
+    /// The memory was measured with these connections (`plan/status/T13b2a.md`), and the deadlines are SCR-084's. The
+    /// limit of requests is a working value (OP-13).
     #[test]
     fn inv_1_the_settings_are_those_that_were_measured_and_ruled() {
         let none = SealKeys::new(&[]).ok().unwrap();
         let settings = settings([7; 16], none);
-        let roles =
-            [settings.edge_smtpd, settings.edge_out].map(|role| (role.uid, role.connections));
-        assert_eq!(roles, [(47_101, 300), (47_102, 64)]);
+        let roles = [settings.edge_smtpd, settings.edge_out, settings.edge_spool]
+            .map(|role| (role.uid, role.connections));
+        assert_eq!(roles, [(47_101, 300), (47_102, 64), (47_105, 2)]);
+        assert_eq!(settings.sign_link_requests, 20);
+        assert_eq!(settings.sign_link_wait.as_secs(), 5);
         assert_eq!(settings.install_id, [7; 16]);
         let times = [
             settings.read_deadline,

@@ -17,10 +17,12 @@ mod submission;
 mod thread;
 
 pub use admin::{
-    AccountGet, AccountGetAnswer, AccountObject, AccountPatch, AccountProperty, AccountQuery,
-    AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState, AccountStateOrder,
-    AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, DomainGet, DomainGetAnswer,
-    DomainId, DomainObject, DomainProperty, DomainState, Install,
+    AccountGet, AccountGetAnswer, AccountObject, AccountOffboard, AccountOffboardAnswer,
+    AccountPatch, AccountProperty, AccountQuery, AccountQueryAnswer, AccountRole, AccountSet,
+    AccountSetAnswer, AccountState, AccountStateOrder, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
+    AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, DomainCreate, DomainCreated,
+    DomainGet, DomainGetAnswer, DomainId, DomainObject, DomainPatch, DomainProperty, DomainSet,
+    DomainSetAnswer, DomainState, Install,
 };
 pub use alias::{
     AliasGet, AliasGetAnswer, AliasId, AliasObject, AliasPatch, AliasProperty, AliasSet,
@@ -77,7 +79,9 @@ macro_rules! closed_list {
                 }
             }
 
-            fn from_name(text: &str) -> Option<Self> {
+            /// The value that has this text. There is no second list of the names.
+            #[must_use]
+            pub fn from_name(text: &str) -> Option<Self> {
                 match text {
                     $($text => Some(Self::$variant),)*
                     _ => None,

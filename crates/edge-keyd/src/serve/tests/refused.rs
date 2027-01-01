@@ -119,7 +119,8 @@ fn the_writing_task_ends_with_serve() {
         ..FakeAudit::default()
     };
     let entries = Arc::clone(&audit.entries);
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     runtime().block_on(async {
         let listener = UnixListener::bind(&path).unwrap();
         // No process here has these UIDs.
@@ -128,6 +129,7 @@ fn the_writing_task_ends_with_serve() {
             Daemon::new(
                 settings,
                 P256.load(7),
+                link_key(),
                 seal_key(),
                 no_domains(),
                 IpcFrames,
@@ -152,5 +154,4 @@ fn the_writing_task_ends_with_serve() {
         };
         timeout(LONG, ended).await.unwrap();
     });
-    fs::remove_file(&path).unwrap();
 }

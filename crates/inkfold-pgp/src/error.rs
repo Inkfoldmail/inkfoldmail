@@ -12,8 +12,14 @@ pub enum Error {
     Io(io::ErrorKind),
     /// The operating system gave no randomness. Nothing was sealed.
     RandomSource,
+    /// A message of 0 bytes is not staged.
+    EmptyMessage,
     /// The library could not encrypt.
     Encrypt,
+    /// No body of the length named holds a message of the length named. Nothing was sealed.
+    Target,
+    /// The message has not the length that was named.
+    Length,
     /// The input is longer than [`crate::Budget::bytes`].
     BytesSpent,
     /// The input has more packets than [`crate::Budget::packets`].
@@ -59,7 +65,10 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::Io(kind) => return write!(f, "reading or writing failed: {kind}"),
             Self::RandomSource => "the operating system gave no randomness",
+            Self::EmptyMessage => "an empty message is not staged",
             Self::Encrypt => "encryption failed",
+            Self::Target => "no body of the length named holds the message",
+            Self::Length => "the message has not the length that was named",
             Self::BytesSpent => "the input is longer than the budget allows",
             Self::PacketsSpent => "the input has more packets than the budget allows",
             Self::DepthSpent => "the input is nested deeper than the budget allows",

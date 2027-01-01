@@ -1,6 +1,7 @@
 //! Task card T22b5. Every database here is a real file below `target`, opened by the calls that the product uses.
 
 mod client;
+mod close;
 mod crash;
 mod enrolment;
 mod events;
@@ -97,6 +98,21 @@ fn tokens_without_login(db: &mut AuthDb, device: DeviceId, now: u64) -> Result<P
     let (key, old) = state(&write.transaction, device, now)?.unwrap();
     let step = old.clone().login(&thumbprint(&key.pubkey)?, now, &rules)?;
     write.store(&old, now, step)
+}
+
+/// Card T28d, D-1: the sandbox of `vault-auth` has no place for a temporary file, so each connection keeps them in
+/// memory. That process opens two, both with [`AuthDb::open`].
+#[test]
+fn each_connection_keeps_its_temporary_files_in_memory() {
+    let dir = Dir::new();
+    AuthDb::create(&dir.file(), NOW).unwrap();
+    for db in [dir.open(), dir.open()] {
+        let kept: i64 = db
+            .conn
+            .pragma_query_value(None, "temp_store", |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, 2);
+    }
 }
 
 fn hash(token: &str) -> TokenHash {

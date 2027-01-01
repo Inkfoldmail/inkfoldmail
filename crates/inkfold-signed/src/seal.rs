@@ -216,7 +216,12 @@ impl SealKeys {
         self.0.last().map(|(epoch, key)| (*epoch, key))
     }
 
-    fn of_epoch(&self, epoch: u32) -> Option<&[u8; 32]> {
+    /// The public key of every entry, in the order of the list.
+    pub fn public_keys(&self) -> impl Iterator<Item = &[u8; 32]> {
+        self.0.iter().map(|(_, key)| key)
+    }
+
+    pub(crate) fn of_epoch(&self, epoch: u32) -> Option<&[u8; 32]> {
         self.0
             .iter()
             .find(|(known, _)| known.get() == epoch)

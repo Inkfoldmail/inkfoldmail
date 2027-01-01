@@ -1,6 +1,8 @@
 use std::sync::OnceLock;
 
-use inkfold_pgp::{Budget, Certificate, Error, SecretKey, open_message, seal_message};
+use inkfold_pgp::{
+    Budget, Certificate, Error, SecretKey, open_message, seal_message, smallest_body,
+};
 use pgp::composed::{
     EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedSecretKey, SubkeyParamsBuilder,
 };
@@ -73,10 +75,28 @@ pub fn only_subkey(key: &SignedSecretKey, index: usize) -> SecretKey {
     secret(&key)
 }
 
-pub fn seal(text: &[u8], compat_x25519: bool) -> (Vec<u8>, Vec<u8>) {
+/// Seals `text` into a body of `body` bytes and gives `pkesk` and `seipd`.
+pub fn seal_into(
+    certificate: &Certificate,
+    compat_x25519: bool,
+    text: &[u8],
+    body: u64,
+) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    let prepared = seal_message(certificate, compat_x25519, text.len() as u64, body)?;
+    let pkesk = prepared.pkesk().to_vec();
     let mut seipd = Vec::new();
-    let pkesk = seal_message(&certificate(account()), compat_x25519, text, &mut seipd).unwrap();
-    (pkesk, seipd)
+    prepared.write_body(text, &mut seipd)?;
+    Ok((pkesk, seipd))
+}
+
+/// The smallest body for `text`: every byte of it is then one that a test can change.
+pub fn smallest(text: &[u8]) -> u64 {
+    smallest_body(text.len() as u64).unwrap()
+}
+
+pub fn seal(text: &[u8], compat_x25519: bool) -> (Vec<u8>, Vec<u8>) {
+    let to = certificate(account());
+    seal_into(&to, compat_x25519, text, smallest(text)).unwrap()
 }
 
 pub fn open(pkesk: &[u8], seipd: &[u8], key: &SecretKey) -> Result<Vec<u8>, Error> {

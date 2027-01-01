@@ -8,7 +8,8 @@ use std::path::PathBuf;
 const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> \
     [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] \
     [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --vault <dir> [--web-name <name> --ca-account <uri> \
-    --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n       inkfoldmail init vault --vault <dir>";
+    --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n       inkfoldmail init vault --vault <dir>\n           \
+    (every folder above <dir> is root's, and only root may write in it)";
 
 /// What the command line asks for.
 pub(crate) enum Command {

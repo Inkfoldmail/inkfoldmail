@@ -129,6 +129,20 @@ names inkfold-tenancy SystemDb vault-core
 # Card T30c; SCR-078, decision 3: the closing of system.db and of auth.db after a restore.
 names inkfold-tenancy SystemAfterRestore vault-core
 names inkfold-authsvc AuthAfterRestore vault-auth
+# Card T44e3: `init vault` makes auth.db. Of this crate `inkfoldmail` may name `AuthDb`, and no type below.
+# A type whose name other crates use for their own is not held by a line here.
+names inkfold-authsvc AuthDb vault-auth inkfoldmail
+names inkfold-authsvc Gate vault-core xtask
+names inkfold-authsvc JoiningGate vault-core
+names inkfold-authsvc Logins vault-auth vault-core
+names inkfold-authsvc Tokens vault-core
+names inkfold-authsvc AccountProofs vault-auth
+names inkfold-authsvc ServerSetup vault-auth
+names inkfold-authsvc LoginState vault-auth
+names inkfold-authsvc SessionKey vault-auth
+names inkfold-authsvc AccessToken vault-auth
+names inkfold-authsvc RefreshToken vault-auth
+names inkfold-authsvc SpentToken vault-auth
 # Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
 names inkfold-tenancy AdminScope vault-core inkfold-admin-api
 # Card T32c5; SCR-070, decision 10: invites, and what a member's own call may write in system.db.

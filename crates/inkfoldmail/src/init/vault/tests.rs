@@ -2,8 +2,8 @@
 //! root can give a file away. The real ids are held by the test of `tests/binary.rs` that is run as root.
 
 use super::{
-    BUSY, MADE_ALREADY, NOT_A_FOLDER, NOT_ROOT, OWNERS, Owner, Owners, STRANGER, make, own_names,
-    remove,
+    ABOVE, BUSY, MADE_ALREADY, NOT_A_FOLDER, NOT_ROOT, OWNERS, Owner, Owners, STRANGER, make,
+    own_names, remove,
 };
 use crate::options::{Command, parse};
 use inkfold_authsvc::database::AuthDb;
@@ -27,6 +27,7 @@ impl Scratch {
         let path = exe.parent().unwrap().join("init-tests").join(name);
         fs::remove_dir_all(&path).ok();
         fs::create_dir_all(&path).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
         Self(path)
     }
 
@@ -66,21 +67,22 @@ impl Scratch {
 
     /// Runs the command and stops after change number `stop`. Gives the number of changes made.
     fn run_until(&self, stop: usize) -> (usize, Result<(), String>) {
-        let owners = self.owners();
         let mut done = 0;
-        let result = make(
-            &self.path("vault"),
-            owners,
-            Some(owners.root.uid),
-            &mut || {
-                done += 1;
-                if done == stop {
-                    return Err(io::Error::other("stopped"));
-                }
-                Ok(())
-            },
-        );
-        (done, result.map_err(|error| error.to_string()))
+        let result = self.run_with(&mut || {
+            done += 1;
+            if done == stop {
+                return Err(io::Error::other("stopped"));
+            }
+            Ok(())
+        });
+        (done, result)
+    }
+
+    fn run_with(&self, step: &mut dyn FnMut() -> io::Result<()>) -> Result<(), String> {
+        let owners = self.owners();
+        let vault = self.path("vault");
+        make(&vault, owners, Some(owners.root.uid), &self.0, step)
+            .map_err(|error| error.to_string())
     }
 
     fn run(&self) -> Result<(), String> {
@@ -185,22 +187,11 @@ fn expected(with_lost: bool) -> Vec<(String, u32)> {
     list
 }
 
-/// `.init-done` gets the mode that the umask leaves of it.
-fn layout_of(scratch: &Scratch) -> Vec<(String, u32)> {
-    let mut layout = scratch.layout();
-    for (name, mode) in &mut layout {
-        if name == ".init-done" {
-            *mode = 0o600;
-        }
-    }
-    layout
-}
-
 #[test]
 fn a_vault_is_made() {
     for (scratch, with_lost) in [(Scratch::new(), false), (Scratch::mounted(), true)] {
         assert_eq!(scratch.run(), Ok(()));
-        assert_eq!(layout_of(&scratch), expected(with_lost));
+        assert_eq!(scratch.layout(), expected(with_lost));
         scratch.databases_open();
     }
 }
@@ -228,7 +219,7 @@ fn a_run_stopped_after_any_change_is_finished_by_the_next() {
                 assert_eq!(again, Err(MADE_ALREADY.to_owned()));
             } else {
                 assert_eq!(again, Ok(()), "{stop}");
-                assert_eq!(layout_of(&scratch), expected(mounted), "{stop}");
+                assert_eq!(scratch.layout(), expected(mounted), "{stop}");
             }
             scratch.databases_open();
         }
@@ -252,7 +243,7 @@ fn a_run_stopped_while_it_removes_is_finished_by_the_next() {
             if !scratch.path("vault/.init-done").exists() {
                 assert_eq!(scratch.run(), Ok(()), "{first} {second}");
             }
-            assert_eq!(layout_of(&scratch), {
+            assert_eq!(scratch.layout(), {
                 // Stopped after `.init-done`, an empty `.init` may stay.
                 let mut expected = expected(false);
                 if scratch.path("vault/.init").exists() {
@@ -273,6 +264,9 @@ fn half_made_databases_are_removed() {
         let scratch = Scratch::mounted();
         scratch.folder("vault/.init", 0o700);
         scratch.file("vault/.init/.init-done");
+        // As init makes it; the rename keeps the mode.
+        let mark = scratch.path("vault/.init/.init-done");
+        fs::set_permissions(mark, Permissions::from_mode(0o600)).unwrap();
         for (folder, database) in [("data", "system.db"), ("auth", "auth.db")] {
             scratch.folder(&format!("{place}{folder}"), 0o700);
             for end in ["", "-wal", "-shm", "-journal"] {
@@ -280,7 +274,7 @@ fn half_made_databases_are_removed() {
             }
         }
         assert_eq!(scratch.run(), Ok(()), "{place}");
-        assert_eq!(layout_of(&scratch), expected(true));
+        assert_eq!(scratch.layout(), expected(true));
         scratch.databases_open();
     }
 }
@@ -365,6 +359,165 @@ fn the_other_name_of_the_vaults_folder_is_removed_only_when_empty() {
     used.refused_and_unchanged(STRANGER);
 }
 
+#[test]
+fn what_lies_in_init_without_the_mark_is_not_removed() {
+    let scratch = Scratch::mounted();
+    scratch.folder("vault/.init/auth", 0o700);
+    scratch.file("vault/.init/auth/auth.db");
+    scratch.refused_and_unchanged(STRANGER);
+}
+
+#[test]
+fn the_other_name_of_the_vaults_folder_is_left_when_it_is_another_users() {
+    let scratch = Scratch::new();
+    scratch.folder("vault.init-new", 0o755);
+    let mut owners = scratch.owners();
+    owners.root.uid += 1;
+    let before = scratch.tree();
+    let vault = scratch.path("vault");
+    let refused = make(
+        &vault,
+        owners,
+        Some(owners.root.uid),
+        &vault,
+        &mut || Ok(()),
+    );
+    assert_eq!(refused.unwrap_err().to_string(), STRANGER);
+    assert_eq!(scratch.tree(), before);
+}
+
+/// The vault is `a/b/vault`, so that a folder that is not the next one above is looked at too.
+fn refused_below(scratch: &Scratch, owners: Owners) {
+    let before = scratch.tree();
+    let vault = scratch.path("a/b/vault");
+    let refused = make(
+        &vault,
+        owners,
+        Some(owners.root.uid),
+        &scratch.0,
+        &mut || Ok(()),
+    );
+    assert_eq!(refused.unwrap_err().to_string(), ABOVE);
+    assert_eq!(scratch.tree(), before);
+}
+
+#[test]
+fn a_folder_above_of_another_user_is_refused() {
+    let scratch = Scratch::new();
+    scratch.folder("a/b", 0o755);
+    let mut owners = scratch.owners();
+    owners.root.uid += 1;
+    refused_below(&scratch, owners);
+}
+
+#[test]
+fn a_folder_above_that_others_may_write_in_is_refused() {
+    for mode in [0o775, 0o757, 0o1777] {
+        let scratch = Scratch::new();
+        scratch.folder("a", 0o755);
+        scratch.folder("a/b", 0o755);
+        scratch.folder("a", mode);
+        refused_below(&scratch, scratch.owners());
+    }
+}
+
+#[test]
+fn a_link_above_is_refused() {
+    let scratch = Scratch::new();
+    scratch.folder("elsewhere", 0o755);
+    scratch.folder("elsewhere/b", 0o755);
+    symlink(scratch.path("elsewhere"), scratch.path("a")).unwrap();
+    refused_below(&scratch, scratch.owners());
+}
+
+/// Runs the command on a missing `vault` and calls `swap` after step `at`.
+fn swapped_after(scratch: &Scratch, at: usize, swap: impl Fn()) -> Result<(), String> {
+    let mut done = 0;
+    scratch.run_with(&mut || {
+        done += 1;
+        if done == at {
+            swap();
+        }
+        Ok(())
+    })
+}
+
+/// Puts `other` where the vault's folder was.
+fn swap_for(scratch: &Scratch, other: &str) {
+    fs::rename(scratch.path("vault"), scratch.path("away")).unwrap();
+    fs::rename(scratch.path(other), scratch.path("vault")).unwrap();
+}
+
+/// Steps 1 to 3 are those of the making of `<dir>`; 4 is the second look; 5 is the lock.
+#[test]
+fn the_vaults_folder_is_looked_at_again_after_it_is_made() {
+    for link in [true, false] {
+        let scratch = Scratch::new();
+        if link {
+            scratch.folder("elsewhere", 0o755);
+            symlink(scratch.path("elsewhere"), scratch.path("other")).unwrap();
+        } else {
+            scratch.folder("other", 0o700);
+        }
+        let result = swapped_after(&scratch, 3, || swap_for(&scratch, "other"));
+        assert_eq!(result, Err(NOT_A_FOLDER.to_owned()), "{link}");
+        // Nothing went into what took its place.
+        assert_eq!(fs::read_dir(scratch.path("vault")).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_swap_around_the_lock_ends_the_run() {
+    for at in [4, 5] {
+        let scratch = Scratch::new();
+        scratch.folder("other", 0o755);
+        let result = swapped_after(&scratch, at, || swap_for(&scratch, "other"));
+        assert_eq!(result, Err(NOT_A_FOLDER.to_owned()), "{at}");
+        assert_eq!(fs::read_dir(scratch.path("vault")).unwrap().count(), 0);
+    }
+}
+
+/// A second run that removes, led to another vault after its first removal.
+#[test]
+fn a_run_that_removes_takes_nothing_from_another_vault() {
+    let scratch = Scratch::new();
+    let other = Scratch::new();
+    assert_eq!(other.run(), Ok(()));
+    let changes = Scratch::new().run_until(0).0;
+    // After two of the three moves.
+    assert!(scratch.run_until(changes - 2).1.is_err());
+    let mut before = Vec::new();
+    let mut done = 0;
+    let result = scratch.run_with(&mut || {
+        done += 1;
+        // Step 1 is the second look, 2 the lock, 3 the first removal.
+        if done == 3 {
+            fs::rename(scratch.path("vault"), scratch.path("away")).unwrap();
+            fs::rename(other.path("vault"), scratch.path("vault")).unwrap();
+            before = scratch.tree();
+        }
+        Ok(())
+    });
+    assert_eq!(result, Err(NOT_A_FOLDER.to_owned()));
+    assert_eq!(scratch.tree(), before);
+}
+
+/// With a umask that leaves more, `.init` still has its mode from the start.
+#[test]
+fn init_is_made_with_its_mode() {
+    let scratch = Scratch::mounted();
+    let mut first = None;
+    let result = scratch.run_with(&mut || {
+        if first.is_none() {
+            let found = fs::symlink_metadata(scratch.path("vault/.init"));
+            first = found.ok().map(|found| found.mode() & 0o7777);
+        }
+        Ok(())
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(first, Some(0o700));
+}
+
 /// The removal alone, without the look that comes before it: it has no way to reach another name.
 #[test]
 fn the_removal_takes_no_name_that_init_does_not_make() {
@@ -447,7 +600,9 @@ fn the_vaults_folder_is_a_real_folder_with_its_mode() {
     let before = link.tree();
     let owners = link.owners();
     let slash = PathBuf::from(format!("{}/", link.path("vault").display()));
-    let refused = make(&slash, owners, Some(owners.root.uid), &mut || Ok(()));
+    let refused = make(&slash, owners, Some(owners.root.uid), &link.0, &mut || {
+        Ok(())
+    });
     assert_eq!(refused.unwrap_err().to_string(), NOT_A_FOLDER);
     assert_eq!(link.tree(), before);
 }
@@ -458,10 +613,13 @@ fn a_folder_of_another_user_is_refused() {
     let mut owners = scratch.owners();
     owners.root.uid += 1;
     let before = scratch.tree();
+    // The vault's folder itself as `top`: nothing above it is looked at.
+    let vault = scratch.path("vault");
     let refused = make(
-        &scratch.path("vault"),
+        &vault,
         owners,
         Some(owners.root.uid),
+        &vault,
         &mut || Ok(()),
     );
     assert_eq!(refused.unwrap_err().to_string(), NOT_A_FOLDER);
@@ -474,7 +632,9 @@ fn only_root_runs_it() {
     let owners = scratch.owners();
     let before = scratch.tree();
     for me in [None, Some(owners.root.uid + 1)] {
-        let refused = make(&scratch.path("vault"), owners, me, &mut || Ok(()));
+        let refused = make(&scratch.path("vault"), owners, me, &scratch.0, &mut || {
+            Ok(())
+        });
         assert_eq!(refused.unwrap_err().to_string(), NOT_ROOT);
     }
     assert_eq!(scratch.tree(), before);

@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
 use std::process::{Command, Output};
 
-const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --vault <dir> [--web-name <name> --ca-account <uri> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n       inkfoldmail init vault --vault <dir>\n";
+const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --vault <dir> [--web-name <name> --ca-account <uri> --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n       inkfoldmail init vault --vault <dir>\n           (every folder above <dir> is root's, and only root may write in it)\n";
 
 fn run(words: &[&OsStr]) -> std::io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_inkfoldmail"))
@@ -87,7 +87,7 @@ fn the_vault_form_finds_auth_in_the_given_folder() {
 /// Owners and modes with the real ids, and both databases opened by the users that own them.
 ///
 /// It runs itself again as `vault-core` and as `vault-auth`, so this test binary must lie where those users can
-/// run it, and so must the folder of temporary files.
+/// run it. The vault is made in `/var/lib`, which is root's and closed to others.
 #[test]
 #[ignore = "needs root, to give files to other users; run with --ignored as root"]
 fn init_vault_as_root_gives_each_file_to_its_user() {
@@ -125,7 +125,20 @@ fn init_vault_as_root_gives_each_file_to_its_user() {
         return;
     }
 
-    let vault = std::env::temp_dir().join(format!("t44e3-{}", std::process::id()));
+    // The folder of temporary files is open to all, so no vault may be made in it.
+    let open = Path::new("/tmp").join(format!("t44e3-{}", std::process::id()));
+    let output = run(&[
+        "init".as_ref(),
+        "vault".as_ref(),
+        "--vault".as_ref(),
+        open.as_os_str(),
+    ])
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("every folder above"));
+    assert!(!open.exists());
+
+    let vault = Path::new("/var/lib").join(format!("t44e3-{}", std::process::id()));
     let output = run(&[
         "init".as_ref(),
         "vault".as_ref(),

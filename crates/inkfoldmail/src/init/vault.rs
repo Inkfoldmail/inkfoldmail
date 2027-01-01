@@ -6,6 +6,9 @@
 //! proof that what lies here is half made: a second run removes that by the names below and starts again.
 //! Without the proof nothing is removed.
 //!
+//! Every folder above `<vault>` is root's and only root may write in it, so no other user can swap a name on the
+//! way. `std` has no call that renames, makes or removes from an open folder: those go by name.
+//!
 //! No line that this module gives holds a name from the disk.
 
 use crate::ids::{VAULT_AUTH, VAULT_CORE};
@@ -13,9 +16,9 @@ use inkfold_authsvc::database::AuthDb;
 use inkfold_tenancy::system::Founding;
 use std::error::Error;
 use std::ffi::OsString;
-use std::fs::{self, File, Metadata, Permissions};
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -62,6 +65,8 @@ const DONE: &str = ".init-done";
 
 const NOT_ROOT: &str = "inkfoldmail: init vault: run it as root";
 const NOT_A_FOLDER: &str = "inkfoldmail: init vault: the vault's folder has to be a folder of root's with mode 0755, and no link";
+const ABOVE: &str = "inkfoldmail: init vault: every folder above the vault's folder has to be a folder of root's that \
+     only root may write in, and no link";
 const BUSY: &str = "inkfoldmail: init vault: another run holds the vault's folder";
 const MADE_ALREADY: &str =
     "inkfoldmail: init vault: this vault is made already; nothing was changed";
@@ -72,16 +77,18 @@ const STRANGER: &str = "inkfoldmail: init vault: the folder holds something that
 pub(crate) fn run(vault: &Path) -> Result<u8, Box<dyn Error>> {
     // The owner of this folder is the user that the process acts as. It is there on Linux.
     let me = fs::metadata("/proc/self").ok().map(|found| found.uid());
-    make(vault, OWNERS, me, &mut || Ok(()))?;
+    make(vault, OWNERS, me, Path::new("/"), &mut || Ok(()))?;
     Ok(0)
 }
 
-/// Every refusal comes before the first write. `step` is called after each change, for the tests that stop
-/// there.
+/// Every refusal of what is found comes before the first write. `top` is the highest folder above `<vault>` that is
+/// looked at: `/`, but for the tests, whose scratch folder lies in folders that are not theirs to choose.
+/// `step` is called after each change, and before and after the lock, for the tests that stop or swap there.
 fn make(
     vault: &Path,
     owners: Owners,
     me: Option<u32>,
+    top: &Path,
     step: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Box<dyn Error>> {
     if me != Some(owners.root.uid) {
@@ -92,23 +99,45 @@ fn make(
     // Without a final slash, which would follow a link.
     let vault: PathBuf = vault.components().collect();
 
+    if !above_is_roots(&vault, top, owners.root)? {
+        return Err(ABOVE.into());
+    }
     match fs::symlink_metadata(&vault) {
-        Ok(found) if found.is_dir() && found.uid() == owners.root.uid && mode(&found) == 0o755 => {}
-        Ok(_) => return Err(NOT_A_FOLDER.into()),
+        Ok(_) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {
             make_vault(&vault, owners.root, step)?;
         }
         Err(error) => return Err(error.into()),
     }
+    // Looked at after it is made, too.
+    let found = fs::symlink_metadata(&vault)?;
+    if !(found.is_dir() && found.uid() == owners.root.uid && mode(&found) == 0o755) {
+        return Err(NOT_A_FOLDER.into());
+    }
+    step()?;
     // Two runs at once would remove each other's work. The lock ends with this function.
     let lock = File::open(&vault)?;
     lock.try_lock().map_err(|_| BUSY)?;
+    let held = lock.metadata()?;
+    if !same(&held, &found) {
+        return Err(NOT_A_FOLDER.into());
+    }
+    // From here on, no change is made after the name has come to lead anywhere but to the locked folder.
+    let step = &mut || {
+        step()?;
+        if same(&held, &fs::symlink_metadata(&vault)?) {
+            Ok(())
+        } else {
+            Err(io::Error::other(NOT_A_FOLDER))
+        }
+    };
+    step()?;
 
     remove(&leftovers(&vault)?, step)?;
 
     let init = vault.join(INIT);
     if !exists(&init)? {
-        fs::create_dir(&init)?;
+        DirBuilder::new().mode(0o700).create(&init)?;
         step()?;
     }
     own(&init, owners.root, 0o700)?;
@@ -117,7 +146,9 @@ fn make(
     // Before anything that a later run may remove.
     let mark = init.join(DONE);
     if !exists(&mark)? {
-        File::create_new(&mark)?.sync_all()?;
+        let mut new = OpenOptions::new();
+        new.write(true).create_new(true).mode(0o600);
+        new.open(&mark)?.sync_all()?;
         sync(&init)?;
         step()?;
     }
@@ -165,6 +196,27 @@ fn make(
     Ok(())
 }
 
+/// Whether every folder above `vault`, up to `top`, is root's, and only root may write in it. From the top down,
+/// so that no link is followed on the way to the next one.
+fn above_is_roots(vault: &Path, top: &Path, root: Owner) -> io::Result<bool> {
+    let above: Vec<&Path> = vault
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| folder.starts_with(top))
+        .collect();
+    for folder in above.into_iter().rev() {
+        let found = fs::symlink_metadata(folder)?;
+        if !(found.is_dir() && found.uid() == root.uid && mode(&found) & 0o022 == 0) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn same(one: &Metadata, other: &Metadata) -> bool {
+    (one.dev(), one.ino()) == (other.dev(), other.ino())
+}
+
 /// Removes each path with the call for its kind, which takes nothing else with it: a folder that holds
 /// something ends the run.
 fn remove(list: &[(PathBuf, bool)], step: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()> {
@@ -205,7 +257,7 @@ fn make_vault(
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    fs::create_dir(&new)?;
+    DirBuilder::new().mode(0o755).create(&new)?;
     step()?;
     own(&new, root, 0o755)?;
     step()?;
@@ -325,9 +377,10 @@ fn mode(found: &Metadata) -> u32 {
 
 /// Owner and mode, on the disk. The owner first: a change of owner can take mode bits away.
 fn own(path: &Path, owner: Owner, mode: u32) -> io::Result<()> {
-    chown(path, Some(owner.uid), Some(owner.gid))?;
-    fs::set_permissions(path, Permissions::from_mode(mode))?;
-    sync(path)
+    let opened = File::open(path)?;
+    fchown(&opened, Some(owner.uid), Some(owner.gid))?;
+    opened.set_permissions(Permissions::from_mode(mode))?;
+    opened.sync_all()
 }
 
 fn sync(path: &Path) -> io::Result<()> {

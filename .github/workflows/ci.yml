@@ -423,6 +423,7 @@ jobs:
             port_25_without_the_capability_is_a_refusal \
             inv_8_a_configuration_that_is_refused_binds_nothing \
             inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
+            inv_1_a_keys_folder_that_is_not_as_it_must_be_is_a_refusal \
             a_certificate_put_in_place_after_a_refused_start_is_taken \
             inv_8_a_bad_certificate_file_is_one_line_and_no_port \
             inv_8_the_certificate_file_is_checked_with_real_uids \
@@ -444,7 +445,7 @@ jobs:
           "$(program one_thread)" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 23 passed; 0 failed; 0 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 25 passed; 0 failed; 0 ignored;' sandbox.txt
           test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             "$(program start)" --ignored --exact --show-output "$test" | tee root.txt

@@ -36,13 +36,14 @@ In `crates/vault-core/src/http/tls/tests.rs` the stand-in `Nothing` follows the 
 
 | Test | Before | Now |
 |---|---|---|
-| `an_empty_or_missing_directory_fails_every_check_that_is_made` | Of 13 lines, the two on backup and space are `NotCheckedYet` and the others `Fail` | All 13 are `Fail` |
-| `a_healthy_vault_passes_what_can_be_checked_and_no_file_changes` | The expected report, `PASSING`, has `NOT CHECKED YET` for backup and for space | It has `PASS` for both. The comment on the exit code changes; the code that is asserted does not |
+| `an_empty_or_missing_directory_fails_every_check_that_is_made` | Of 13 lines, the two on backup and space are `NotCheckedYet` and the others `Fail` | All 13 are `Fail`. The test gives no figure for the free space (`None`), so the line on space is that of a space that cannot be read |
+| `a_healthy_vault_passes_what_can_be_checked_and_no_file_changes` | The expected report, `PASSING`, has `NOT CHECKED YET` for backup and for space | It has `PASS` for both. The value that `report` gives, 1, is asserted as before; its comment changes |
 | `the_folder_of_the_vault_is_roots_and_only_root_may_write_in_it` | In the empty folder the line on the folder alone passes | The same assert. The case gives no figure for the free space (`None`), so that the new line on space does not pass |
 
 Where the new behaviour of the two lines is held:
 
-- **Backup and space on an empty or missing folder:** by the first test itself. A free space that cannot be read also fails in `below_a_tenth_of_free_space_fails` and, for a missing folder, in `doctor_measures_the_disk_of_the_given_folder`; a missing directory `backup` in `what_is_no_set_does_not_count`.
+- **Backup and space on an empty or missing folder:** by the first test itself, with no figure for the free space. A free space that cannot be read also fails in `below_a_tenth_of_free_space_fails` and, for a missing folder, in `doctor_measures_the_disk_of_the_given_folder`; the sentence for a missing directory `backup` is held by `what_is_no_set_does_not_count`.
+- **That the free space is measured:** by `the_free_space_is_that_of_the_folders_disk` and `doctor_measures_the_disk_of_the_given_folder`.
 - **Backup and space on a healthy vault:** by the second test; the limits of each line by `a_set_is_young_for_less_than_48_hours` and `below_a_tenth_of_free_space_fails`.
 
 The other changes of the file in merged tests and their helpers hand the clock and the free space to `inspect`, give the healthy vault a young backup set, and add asserts on those.

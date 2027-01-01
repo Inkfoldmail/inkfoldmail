@@ -1,6 +1,6 @@
 # SCR-198 — Reserve and hand off outgoing delivery reports
 
-- Status: §1 accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review. T24d2 is released for fixtures only. §2 remains proposed and grants no transport authority. §3 was accepted by the CTO under the CEO's delegation after full read and independent Astra review. T24d3 is released for the queue caller only.
+- Status: §1 accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review. T24d2 is released for fixtures only. §2 remains proposed and grants no transport authority. §3 was accepted by the CTO under the CEO's delegation after full read and independent Astra review. T24d3 is released for the queue caller only. §4 records a proposed T24d4 fixture composition using the current roles.
 - Date: 2027-01-01
 - Spec sections affected: B2.4 and B3.1 for the proposed callers, B5.4 and SCR-005 E6 for the report handoff.
 - Protected parts touched: the caller and socket authorization in SCR-051, SCR-057, SCR-059 and SCR-089. No frame number, frame body, record format, key material, signature construction or journal format changes.
@@ -69,3 +69,49 @@ adapter outcomes.
 rate budget, intake listener and startup limits. No transport or authorization delta is requested by §3. T24e must
 provide the original authorized sender/account binding before activation. The final T24f2b join must document the
 approved adapter, identity provenance and E6 witness. Disposable fixtures grant no real-mail approval.
+
+## 4. Proposed T24d4: keep the existing seal and intake roles
+
+At `b652a213`, there is no authorized running path from the outgoing report queue to inbound sealed intake.
+`edge-out` has the queue/journal entry point, and its existing spool connection is for relaying outbound
+submissions. The sealed intake and seal client belong to `edge-smtpd`. Keep those roles for disposable fixture
+work. The role sources are `edge-keyd/src/callers.rs`, `edge-spool/src/main.rs` and
+`edge-spool/src/receive.rs`; the sending connections are in `edge-smtpd/src/seal.rs` and
+`edge-smtpd/src/handover.rs`. The existing `edge-out` signing and submission-relay permissions remain in force.
+A running report service
+cannot use the fixture to cross this boundary.
+
+| Composition | Reading at the reviewed base |
+|---|---|
+| Current roles, disposable fixture | Exercise construction of one sealed report by the existing SMTP-side seal and handover code with synthetic in-memory content, an approved fixture key binding and the queue's reserved delivery ID. This tests composition without giving another process a new ability. |
+| Keep SMTP-side owner for a future installed path | The existing SMTP-to-keyd and SMTP-to-spool legs fit. The missing leg is an independently reviewed way for the SMTP owner to verify the sender/account and durable reservation binding before accepting a report. Its contract, authority and activation remain open. |
+| Direct outgoing adapter from §2 | Depends on changing who can request seals and who can reach sealed intake. No current-role card can build this path. Keep §2 proposed and outside T24d4. |
+| Reuse the existing outbound relay or call sealed intake directly | The relay has a different protocol and purpose. A direct call under the outgoing role has no current intake authorization. |
+
+**Exact proposed implementation ownership.** Only `crates/edge-smtpd/src/record.rs` and
+`crates/edge-smtpd/src/record/tests.rs` plus the task, SCR and status records. Reuse the smallest private
+record-building seam beneath `record::deliver`, which today takes inbound `Received` and `Staged`. Preserve
+inbound ID generation and receipt handling. The fixture-specific entry point can be compiled only for tests.
+Provide the previously reserved ID and one synthetic account binding through that entry. Do not build a
+second ciphertext writer or take the path through inbound SMTP envelope/authentication fabrication. Reuse
+`seal.rs` and `handover.rs` as they stand. If the private extraction requires any other source or a changed
+merged assertion, return for a named grant before editing it.
+
+**Shared limits.** Reuse the existing seal operation window and connection/read limits, spool frame and answer
+deadlines, and existing inbound capacity. There is no added window, bypass, or separate capacity pool. The fixture
+submits one record for one account, keeps its bounded ASCII body in memory until sealing, and does not run parallel
+attempts for its reservation. Any installed version sharing the limits must establish an explicit latency and
+capacity budget before release. The existing handover result groups name collision and bad record under
+`NotStored`. They can both remain unsettled in the fixture. The later adapter must preserve SCR-198 §1's
+different retry and redacted refusal semantics before activation. The existing code only recognizes
+`Stored` after a complete `Commit`, a condition this card preserves.
+
+**Acceptance and outstanding evidence.** Use the existing disposable record and handover fixtures with synthetic
+accounts. Check one report, one account, the exact reserved delivery ID, one attempt, and the expected sealed
+record and receipt. A missing binding, unconfirmed response or closed attempt produces no settlement.
+Keep the ordinary inbound tests and verify address/ID separation. Existing role checks, startup, workflows, test
+install provisioning, and the spool receiver stay untouched. The current record harness uses local stand-ins.
+Its receipt exercises the adapter contract. Installed peer identity, durable restart and vault deduplication still
+require the separate E6 witness. The later installed card
+must also retain both peer checks and document successful operation within shared limits. No real credentials or
+mail belong to the card.

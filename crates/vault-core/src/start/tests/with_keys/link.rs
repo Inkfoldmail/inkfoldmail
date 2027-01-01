@@ -112,6 +112,11 @@ impl Edge {
             if let Some((frame, taken)) = VaultToEdge::read(&self.unread, &mut budget).unwrap() {
                 let number = |id: [u8; 16]| u32::from_be_bytes(*id.first_chunk().unwrap());
                 let said = match frame {
+                    // A vault with a row of `directory` sends one of its own (card T17d2).
+                    VaultToEdge::Directory(_) => {
+                        self.unread.drain(..taken);
+                        continue;
+                    }
                     VaultToEdge::Welcome(_) => Said::Welcome,
                     VaultToEdge::Ack(ack) => Said::Ack(number(ack.delivery_id)),
                     VaultToEdge::Nack(nack) => Said::Nack(number(nack.delivery_id), nack.code),
@@ -382,7 +387,7 @@ fn each_deadline_of_the_link_is_that_of_inkfold_evp() {
         };
         let lines = Lines::new(since_the_start);
         let socket = Socket::bind(&link, Arc::new(own_key(SEED)), lines).unwrap();
-        tokio::spawn(edge_link::serve(socket, insert));
+        tokio::spawn(edge_link::serve(socket, insert, &edge_link::Quiet));
         let connect = || tokio::net::TcpStream::connect(("127.0.0.1", port));
 
         // A connection that says nothing.

@@ -16,7 +16,7 @@ use std::time::Instant;
 use inkfold_store::{AccountUuid, Databases, Lease, LeaseError, database_path};
 use inkfold_tenancy::{AccountDbPool, create_database};
 
-use super::fixtures::{SEED, certificate, input, pkcs8, unhex};
+use super::fixtures::{DIRECTORY_SEED, SEED, certificate, input, pkcs8, unhex};
 use super::*;
 #[cfg(feature = "test-install")]
 use crate::health::SOCKET;
@@ -334,6 +334,8 @@ fn the_start_that_a_test_runs() {
         health,
         operator_group,
         link: link(),
+        install_id: [0x17; 16],
+        directory_key: inkfold_signed::ed25519::SigningKey::from_seed(DIRECTORY_SEED).public_half(),
         clock: if env::var_os(FAST).is_some() {
             hours_in_seconds
         } else {
@@ -511,7 +513,7 @@ fn a_program_without_the_feature_refuses_at_step_6_and_reads_no_key() {
     let home = Home::new();
     let before = home.data();
     // Standard input stays open: it does not wait for the end either.
-    let mut started = home.start(8192, &input(&[&pkcs8(SEED)]), &[]);
+    let mut started = home.start(8192, &input(&[&pkcs8(SEED), DIRECTORY_SEED]), &[]);
     assert_eq!(started.end(), Some(1));
     let log = started.log();
     let line = "message=\"refusing to start: this version has no way to unlock its keys\"";
@@ -697,7 +699,7 @@ mod with_keys {
     const STARTING: &str = "{\"state\":\"starting\"}";
 
     fn keys() -> Vec<u8> {
-        input(&[&pkcs8(SEED)])
+        input(&[&pkcs8(SEED), DIRECTORY_SEED])
     }
 
     /// A start whose standard input is closed, so that step 6 goes on.
@@ -788,6 +790,7 @@ mod with_keys {
             "ca188456d9d9b515510042e99038df7ba1440342000437e766da2f6ae15595814adfe13a673d3945fd3793c96462492526acbd0a",
             "5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8",
         ));
+        let seed: &[u8] = DIRECTORY_SEED;
         let cases: [(&str, Vec<u8>); 9] = [
             (
                 "too many keys on standard input, or one that is too long",
@@ -803,15 +806,15 @@ mod with_keys {
             ),
             (
                 "not as many keys on standard input as the configuration needs",
-                input(&[&key, &key]),
+                input(&[&key, seed, seed]),
             ),
             (
                 "a key on standard input is not of the kind for its place",
-                input(&[b"no key"]),
+                input(&[b"no key", seed]),
             ),
             (
                 "a key on standard input is not of the kind for its place",
-                input(&[&ecdsa]),
+                input(&[&ecdsa, seed]),
             ),
             // 16 items are within the budget, the 17th is not.
             (
@@ -824,7 +827,7 @@ mod with_keys {
             ),
             (
                 "the key of the link is not that of the configured certificate",
-                input(&[&other]),
+                input(&[&other, seed]),
             ),
         ];
         for (line, items) in cases {

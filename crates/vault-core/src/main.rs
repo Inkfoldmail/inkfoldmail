@@ -26,6 +26,7 @@ mod conversation;
 mod databases;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T22d4c calls it"))]
 mod devices;
+mod directory;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T20d starts what calls it")
@@ -88,8 +89,12 @@ fn main() -> ExitCode {
     if let Err(line) = protect() {
         return refuse(NAME, line);
     }
-    let link = match installed(Program::VaultCore, |config| Ok(config.link()?.clone())) {
-        Ok(link) => link,
+    let found = installed(Program::VaultCore, |config| {
+        let directory_key = config.vault()?.directory_key;
+        Ok((config.link()?.clone(), *config.install_id(), directory_key))
+    });
+    let (link, install_id, directory_key) = match found {
+        Ok(found) => found,
         Err(error) => return refuse(NAME, Error::line(error)),
     };
     // Never `Stdin` itself, which reads into a buffer that nobody wipes.
@@ -104,6 +109,8 @@ fn main() -> ExitCode {
         health: "/run/inkfoldmail/vault-health".into(),
         operator_group: OPERATOR_GROUP,
         link,
+        install_id,
+        directory_key,
         clock: since_boot,
         idle_every: IDLE_EVERY,
         look: LOOK,

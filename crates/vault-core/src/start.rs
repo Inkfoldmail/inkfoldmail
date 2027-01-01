@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use inkfold_config::Link;
 use inkfold_obs::{error, log_to_stderr, refuse, warn};
+use inkfold_signed::ed25519::SigningKey;
 use inkfold_store::{AccountStore, AccountUuid, InsertDelivery, SweepAccount, database_path};
 use inkfold_tenancy::system::{AccountId, SystemAfterRestore, SystemDb, SystemError};
 use inkfold_tenancy::{Error, Migration, UpgradeError, remove_old_sets, upgrade_all};
@@ -19,6 +20,7 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinSet;
 
 use crate::databases::PoolDatabases;
+use crate::directory::{Directories, Issuing};
 use crate::edge_link::{self, Key, Lines, Socket, Unbound};
 use crate::health::{self, Health, State};
 use crate::reserve::{self, Fill};
@@ -26,7 +28,7 @@ use crate::unlock;
 use crate::upkeep::{self, Sweeper};
 
 #[cfg(test)]
-mod fixtures;
+pub mod fixtures;
 #[cfg(test)]
 pub mod tests;
 
@@ -54,6 +56,10 @@ pub struct Setup {
     /// The group that directory must have.
     pub operator_group: u32,
     pub link: Link,
+    /// Both from the configuration, for the Directory.
+    pub install_id: [u8; 16],
+    /// `vault.directory_key`.
+    pub directory_key: [u8; 32],
     /// The clock of the pool and of the idle timer: one that goes on while the host sleeps.
     pub clock: fn() -> Duration,
     /// How often idle accounts are closed.
@@ -88,19 +94,19 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
     unlock::log_marker();
     warn!("vault-core runs without a sandbox");
     step("log");
-    // Step 6 hands the link's key on to step 8.
-    let key = match unlock::unlock(keys, &setup.link) {
-        Ok(key) => key,
+    // Step 6 hands both keys on to step 8.
+    let keys = match unlock::unlock(keys, &setup.link, &setup.directory_key) {
+        Ok(keys) => keys,
         Err(locked) => {
             locked.log();
             return ExitCode::FAILURE;
         }
     };
-    after_the_keys(setup, key)
+    after_the_keys(setup, keys)
 }
 
 /// From step 7 on.
-fn after_the_keys(setup: &Setup, key: Key) -> ExitCode {
+fn after_the_keys(setup: &Setup, keys: (Key, SigningKey)) -> ExitCode {
     step("unlock");
     let limit = open_files();
     if limit < OPEN_FILES {
@@ -135,14 +141,14 @@ fn after_the_keys(setup: &Setup, key: Key) -> ExitCode {
     let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
         return Refusal::Runtime.end();
     };
-    serve(&runtime, limit, setup, key);
+    serve(&runtime, limit, setup, keys);
     // Dropped in the usual way it would wait for a blocking call that may never return.
     runtime.shutdown_background();
     ExitCode::FAILURE
 }
 
 /// Steps 7d to 9, and the life of the process. It returns when the process has to end.
-fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
+fn serve(runtime: &Runtime, limit: u64, setup: &Setup, (key, directory): (Key, SigningKey)) {
     runtime.block_on(async {
         let health = Arc::new(Health::new());
         let Some(listener) = health::bind(&setup.health) else {
@@ -178,16 +184,26 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
         } = opened;
         // Step 8: only here, after every account is migrated and a restore is closed, does the link listen. The order
         // of `Opening::open` stays: migrate, close, then listen here.
-        let socket = match Socket::bind(&setup.link, key, Lines::new(setup.clock)) {
+        let lines = Lines::new(setup.clock);
+        let socket = match Socket::bind(&setup.link, key, Arc::clone(&lines)) {
             Ok(socket) => socket,
             Err(Unbound::Refused) => return Refusal::LinkRefused.log(),
             Err(Unbound::NoSocket) => return Refusal::LinkSocket.log(),
         };
         health.set(State::Serving);
         step("serving");
+        let own = Directories(Arc::new(Issuing {
+            system: Arc::clone(&system),
+            key: directory,
+            install_id: setup.install_id,
+            mark: data.join("routes-unconfirmed"),
+            wall: Box::new(setup.wall),
+            clock: Box::new(setup.clock),
+            lines,
+        }));
         tasks.spawn(async move {
             step("link");
-            edge_link::serve(socket, insert).await;
+            edge_link::serve(socket, insert, &own).await;
         });
         // The end of the process closes the databases: nothing here waits for a call into them.
         std::mem::forget((Arc::clone(&system), databases.clone(), store));
@@ -607,6 +623,6 @@ fn absent_or_plain(path: &Path) -> bool {
 }
 
 /// Whether something has this name. What cannot be looked at counts as there.
-fn there(path: &Path) -> bool {
+pub fn there(path: &Path) -> bool {
     !matches!(fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }

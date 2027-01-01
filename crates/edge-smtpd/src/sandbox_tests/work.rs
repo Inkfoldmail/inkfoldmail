@@ -44,6 +44,8 @@ const SPOOL_UID: &str = "T28C_SPOOL_UID";
 const WITH_TLS: &str = "T12C2A_TLS";
 /// The program keeps each message and gives it to the check's thread (card T12c4c).
 const JUDGES: &str = "T12C4C_JUDGE";
+/// With [`WITH_TLS`], small limits for the signature and the handshake (card T12c5b1, deliverable 6).
+const SMALL_LIMITS: &str = "T12C5B1_SMALL";
 /// The program opens the routes folder and looks at its file once, confined (card T12c3a).
 const WITH_ROUTES: &str = "T12C3A_ROUTES";
 const MINUTE: Duration = Duration::from_mins(1);
@@ -96,8 +98,14 @@ pub fn daemon(root: &Path) {
         judges: env::var_os(JUDGES).map(|_| CheckSlot::new()),
     };
     // Before the sandbox, as the chain's file is read (card T12c2b). The key daemon runs as the spool's user here.
-    let tls =
-        env::var_os(WITH_TLS).map(|_| Arc::new(setup(root.join(KEYD).join("socket"), store.uid)));
+    let tls = env::var_os(WITH_TLS).map(|_| {
+        let mut tls = setup(root.join(KEYD).join("socket"), store.uid);
+        if env::var_os(SMALL_LIMITS).is_some() {
+            tls.signer_limit = Duration::from_secs(1);
+            tls.handshake_limit = Duration::from_secs(3);
+        }
+        Arc::new(tls)
+    });
     // Before the sandbox: the program itself never asks for this, so the call is not on the list.
     println!("\nport {}", socket.local_addr().unwrap().port());
     let routes = root.join(ROUTES);
@@ -893,6 +901,54 @@ fn a_confined_edge_outlives_a_tls_that_fails() {
     edge.still_runs();
 
     // The next connection to the daemon signs.
+    let mut secure = secured(&mut edge);
+    secure.say(QUIT.0, QUIT.1);
+    secure.expect_end();
+    edge.still_runs();
+}
+
+/// Card T12c5b1, test 6: a signature that never comes ends the handshake at its limit, confined.
+#[test]
+fn a_confined_edge_outlives_a_late_signature() {
+    let place = Place::new();
+    let keyd = Keyd::start(&place.root().join(KEYD).join("socket"), &[Does::Silent]);
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS, SMALL_LIMITS]);
+    let (mut tls, mut stream) = starttls(&mut edge);
+    let error = tls.complete_io(&mut stream).unwrap_err();
+    assert!(
+        !matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ),
+        "{error}"
+    );
+    assert!(!runtime().block_on(keyd.ended(1))[0].is_empty(), "not asked");
+    edge.still_runs();
+    let mut secure = secured(&mut edge);
+    secure.say(QUIT.0, QUIT.1);
+    secure.expect_end();
+    edge.still_runs();
+}
+
+/// Card T12c5b1, test 6: a client that sends nothing is ended at the handshake's limit, confined.
+#[test]
+fn a_confined_edge_outlives_a_client_that_sends_nothing() {
+    let place = Place::new();
+    let _keyd = Keyd::start(&place.root().join(KEYD).join("socket"), &[]);
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS, SMALL_LIMITS]);
+    let (_tls, mut stream) = starttls(&mut edge);
+    let started = Instant::now();
+    let mut said = Vec::new();
+    stream.read_to_end(&mut said).unwrap();
+    assert!(said.is_empty(), "{said:?}");
+    assert!(started.elapsed() >= Duration::from_secs(2), "ended early");
+    edge.still_runs();
     let mut secure = secured(&mut edge);
     secure.say(QUIT.0, QUIT.1);
     secure.expect_end();

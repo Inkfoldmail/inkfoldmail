@@ -43,6 +43,8 @@ mod tests {
     /// What `memory::NEEDED` is, in KiB.
     const NEEDED: &str = "-l 65536";
     const HIGH: u16 = 2525;
+    /// What the accounts of [`config`] ask for, in KiB: 844,474,000 bytes for 2 (card T12c5b1; SCR-107, R6).
+    const ENOUGH: &str = "-l 824682";
 
     /// The owner's key and signatures were made once, outside this repository, with the disposable key of 32 bytes `07`:
     /// Ed25519 over the label, the length and the text (SCR-033). A change of `toml` needs new ones.
@@ -52,21 +54,32 @@ mod tests {
     fn signature(test_install: bool, port: u16) -> &'static str {
         match (test_install, port) {
             (true, 25) => {
-                "4bec75ea02187ba41025965c10e0f0ee0fb89b2ee9d8e92eab6d2d6a63f1ab2b\
-             beaf8f5a90d38bd3a37b5fc4a61a3b4860eff77fce11a98cdbf45c6ee97dbf05"
+                "b3cfda48c5b58adceaf4c8745b6d69886029cd478162c188d487d7496074094e\
+             1ec80b219c40977c53601fa87a0b87e2d7c257c7aaea3670433fb9ea61275c02"
             }
             (true, _) => {
-                "85be339233f17e4b6444ca6c32d39ff34263561f27f5b3c14bed435f66f54652\
-             d907ef1550646f349db7126ccf749efe55f48911e04334b97d5125cbba936006"
+                "79a3f1e3c38c58735116d7f6676acb08c17ae3eadb52581384779a6503b0d10a\
+             0d0843e39052ddf5eed3a6f3a39903365470dfd2a5758ccf17682b0b22f3b50e"
             }
             (false, 25) => {
-                "1e50d18e78a177745b4d473b90bdc1b37f2c074cc2dfd24cd3ba3239b3496455\
-             05288427b6b8920fd8598ac895c735daaec9cefd4ed234ca335c05e856b78c0b"
+                "d674b6b8c069275e73a71d2eb37ab304ba6faf20413e739dbd2df806b98bc037\
+             e41ffcf3c5ccb152a9f1cf857187a522655bd7f26eccbfcd0d80b0270e517900"
             }
             (false, _) => {
-                "db82b99f0fc0c72ccbf6e17c272569a0843afa2f50d583e4a3a6d3b53f206b20\
-             ef441e8157f3fc70b6d9f19cc687798979a3c9fd3c70b97314686df7b9c6d003"
+                "cbd91e3584bb784e1d27ac66164fff7c2f664905088d20d73a354922b27ba859\
+             a198792e3d73807c792de94c021a0cacc8753bba1fa26fbea4a80b6043b89600"
             }
+        }
+    }
+
+    /// For port 25, and for a file without `accounts`.
+    fn signature_without_accounts(test_install: bool) -> &'static str {
+        if test_install {
+            "81393edc4a48f34f5c6b92d5e4721dec246bf2180f28d32620268221a2acf423\
+             9524c1ec7fe6ee7b1dec9ffc5d7dd6da8f93cd29a8f860c9384f92ea7fb02a0c"
+        } else {
+            "aeaf5c9a1758bf31f2fbc61ffbd37c2cc781a9985e270103a677a3f9ea8deae0\
+             ed4c201d68f82e40079c6c57356f768b04b42be2fc1aed89c5bd0c2839dd3406"
         }
     }
 
@@ -88,16 +101,21 @@ mod tests {
             .collect()
     }
 
-    /// The file of version 7.
+    /// The file of version 7. The key of the Directory is the owner's, whose private half the tests have.
     fn config(test_install: bool, port: u16) -> Vec<u8> {
+        let signature = signature(test_install, port);
+        signed_file(test_install, port, "accounts = 2\n", signature)
+    }
+
+    fn signed_file(test_install: bool, port: u16, accounts: &str, signature: &str) -> Vec<u8> {
         let id = install_id(test_install)
             .map(|byte| format!("{byte:02x}"))
             .concat();
         let toml = format!(
-            "version = 7\ninstall_id = \"{id}\"\n[edge]\nhost_name = \"mx.example.org\"\nsmtp_listen = \"127.0.0.1:{port}\"\n\
-         resolver = \"127.0.0.1:53\"\npostmaster = \"anna@example.org\"\n"
+            "version = 7\ninstall_id = \"{id}\"\n{accounts}[edge]\nhost_name = \"mx.example.org\"\nsmtp_listen = \"127.0.0.1:{port}\"\n\
+         resolver = \"127.0.0.1:53\"\npostmaster = \"anna@example.org\"\n[vault]\ndirectory_key = \"{OWNER_KEY}\"\n"
         );
-        [bytes(signature(test_install, port)), toml.into_bytes()].concat()
+        [bytes(signature), toml.into_bytes()].concat()
     }
 
     /// Base64 (RFC 4648, 4).
@@ -418,7 +436,7 @@ mod tests {
     }
 
     fn reaches_the_directory(host: &Host, port: u16, capability: bool) {
-        let seen = start(port, NEEDED, capability);
+        let seen = start(port, ENOUGH, capability);
         assert!(seen.held);
         for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
             // The thread of the log has sets of its own.
@@ -466,6 +484,12 @@ mod tests {
             let edge = verified.edge().unwrap();
             assert_eq!(edge.smtp_listen, SocketAddr::from(([127, 0, 0, 1], port)));
             assert_eq!(edge.host_name.as_str(), "mx.example.org");
+            assert_eq!(verified.accounts(), Ok(2));
+        }
+        for form in [false, true] {
+            let file = signed_file(form, 25, "", signature_without_accounts(form));
+            let verified = load(&file, &bytes(OWNER_KEY), &install_id(form), &mark(6)).unwrap();
+            assert!(verified.accounts().is_err());
         }
     }
 
@@ -504,7 +528,7 @@ mod tests {
         let _host = Host::new(HIGH);
         for directory in VIEW {
             fs::remove_dir(directory).unwrap();
-            let seen = start(HIGH, NEEDED, false);
+            let seen = start(HIGH, ENOUGH, false);
             let line = "edge-smtpd: refusing to start: a path of the sandbox is missing\n";
             assert_eq!(seen.said, line, "{directory}");
             fs::create_dir(directory).unwrap();
@@ -518,7 +542,7 @@ mod tests {
         let _host = Host::new(HIGH);
         let line = "the folder of the key bundles is not as it must be";
         // As `Host` makes it, it is taken: the start goes on past it.
-        let taken = start(HIGH, NEEDED, false);
+        let taken = start(HIGH, ENOUGH, false);
         assert!(!taken.said.contains(line), "{}", taken.said);
         for (owner, group, mode) in [
             (EDGE_SMTPD, EDGE_SMTPD, 0o710),
@@ -528,17 +552,17 @@ mod tests {
             (EDGE_SPOOL, EDGE_SMTPD, 0o770),
         ] {
             set_keys_folder(owner, group, mode);
-            refuses(HIGH, NEEDED, false, line);
+            refuses(HIGH, ENOUGH, false, line);
         }
         fs::remove_dir(KEYS).unwrap();
-        refuses(HIGH, NEEDED, false, line);
+        refuses(HIGH, ENOUGH, false, line);
         // A link to a folder that is as it must be.
         let other = format!("{VAR}/other");
         fs::create_dir(&other).unwrap();
         chown(&other, Some(EDGE_SPOOL), Some(EDGE_SMTPD)).unwrap();
         fs::set_permissions(&other, fs::Permissions::from_mode(0o710)).unwrap();
         std::os::unix::fs::symlink(&other, KEYS).unwrap();
-        refuses(HIGH, NEEDED, false, line);
+        refuses(HIGH, ENOUGH, false, line);
     }
 
     #[test]
@@ -547,7 +571,7 @@ mod tests {
         let _host = Host::new(25);
         let line =
             "the port of edge.smtp_listen: a port below 1024 needs the capability NET_BIND_SERVICE";
-        refuses(25, NEEDED, false, line);
+        refuses(25, ENOUGH, false, line);
     }
 
     /// It shows that the program holds no port while it writes its refusal, and that the mark is as it was. A port that was
@@ -596,7 +620,7 @@ mod tests {
     fn a_certificate_put_in_place_after_a_refused_start_is_taken() {
         let host = Host::new(25);
         fs::remove_file(CERTIFICATE).unwrap();
-        refuses(25, NEEDED, true, "the certificate of port 25: no file");
+        refuses(25, ENOUGH, true, "the certificate of port 25: no file");
         put_certificate(&chain());
         reaches_the_directory(&host, 25, true);
     }
@@ -608,7 +632,7 @@ mod tests {
         let _host = Host::new(25);
         let refuses = |reason| {
             let line = format!("the certificate of port 25: {reason}");
-            refuses(25, NEEDED, true, &line);
+            refuses(25, ENOUGH, true, &line);
         };
 
         fs::remove_file(CERTIFICATE).unwrap();
@@ -635,7 +659,7 @@ mod tests {
         let _host = Host::new(25);
         let refuses = |reason| {
             let line = format!("the certificate of port 25: {reason}");
-            refuses(25, NEEDED, true, &line);
+            refuses(25, ENOUGH, true, &line);
         };
 
         // The program's own user is another owner than root too.
@@ -661,6 +685,20 @@ mod tests {
             &[&[0; 64], &config(TEST_INSTALL, 25)[64..]].concat(),
         );
         refuses(25, NEEDED, true, "the configuration has no good signature");
+    }
+
+    /// Card T12c5b1, test 12. The second check of locked memory comes after the configuration and before the port.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_1_a_limit_below_what_the_accounts_need_or_no_accounts_is_no_start() {
+        let host = Host::new(25);
+        let line = "locked memory: the limit on locked memory (RLIMIT_MEMLOCK) is below what the configured accounts \
+                need; raise it in the unit (LimitMEMLOCK=) or in the container's settings (memlock)";
+        refuses(25, "-l 824681", true, line);
+        let without = signed_file(TEST_INSTALL, 25, "", signature_without_accounts(TEST_INSTALL));
+        host.write("config", &without);
+        let line = "the configuration has a wrong value or lacks a table";
+        refuses(25, ENOUGH, true, line);
     }
 
     /// 64 KiB are too few for the lock itself. With 1 KiB below the figure it passes, and step 4 refuses: it reads the soft

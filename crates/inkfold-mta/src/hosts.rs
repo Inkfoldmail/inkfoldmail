@@ -141,7 +141,6 @@ impl DnsResolver {
         let context = Arc::new(PoolContext::new(options, tls));
         let pool = NameServerPool::from_config([server], context, TokioRuntimeProvider::default());
         Ok(Self {
-            // The count is of the tries after the first.
             client: RetryDnsHandle::new(pool, usize::from(TRIES - 1)),
             bound: try_time * u32::from(TRIES),
         })

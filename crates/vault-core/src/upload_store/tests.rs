@@ -9,8 +9,8 @@ use std::thread;
 use std::time::Instant;
 
 use inkfold_store::{
-    AccountHandle, CreateAccount, Created, Databases, Lease, LeaseError, NewSubmission,
-    SubmissionRefused, SubmissionSet, SweepAccount, Sweeping, database_path,
+    AccountHandle, CreateAccount, Created, Databases, FirstKeys, Lease, LeaseError, NewDevice,
+    NewSubmission, SubmissionRefused, SubmissionSet, SweepAccount, Sweeping, database_path,
 };
 use inkfold_tenancy::AccountDbPool;
 
@@ -137,6 +137,34 @@ impl<F: FnMut() -> io::Result<usize>> Read for By<F> {
 
 fn unread() -> impl Read {
     By(|| panic!("the body was read"))
+}
+
+/// Card T22d4c: the key is the one of this account's device with this id.
+#[test]
+fn inv_11_a_device_key_is_the_one_of_the_account_and_the_device() {
+    let vault = Vault::new(1_000_000);
+    let keys = FirstKeys {
+        device: NewDevice {
+            id: [0xd0; 16],
+            pubkey: [7; 32],
+        },
+        signed_device_list: &[1],
+        wrapped_arks: &[1; 213],
+        wrapped_openpgp: &[1; 97],
+        wrapped_mek: &[1; 126],
+        wrapped_thread_hmac: &[1; 132],
+        wrapped_aik: &[1; 124],
+        enrolment_binding: &[1; 244],
+    };
+    vault
+        .handle(A)
+        .enrol(&keys, SystemTime::now())
+        .ok()
+        .unwrap();
+    let of = |account, device| device_key(&vault.store, account, device).ok().unwrap();
+    assert_eq!(of(A, [0xd0; 16]), Some([7; 32]));
+    assert_eq!(of(A, [0xd1; 16]), None);
+    assert_eq!(of(B, [0xd0; 16]), None);
 }
 
 #[test]

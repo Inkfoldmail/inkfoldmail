@@ -190,6 +190,7 @@ pub fn serve(
     let standing = Arc::new(SystemStanding(Arc::clone(parts.system)));
     let methods = StoreMethods::new(Arc::clone(parts.store), standing, HANDLERS)
         .with_key_get(Arc::clone(parts.system))
+        .with_device_get()
         .with_invites(Administration {
             system: Arc::clone(parts.system),
             data: parts.data.to_path_buf(),

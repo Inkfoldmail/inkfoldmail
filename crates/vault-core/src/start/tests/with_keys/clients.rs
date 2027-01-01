@@ -342,6 +342,25 @@ fn a_session_and_an_api_call_over_tls() {
                 r#"["Key/get",{{"accountId":"{account}","list":[{{"id":"singleton","submissionKey":null,"signedDeviceList":"{signed}"}}],"notFound":[]}},"k"]"#
             )
         );
+
+        let devices = format!(
+            r#"["Device/get",{{"accountId":"{account}","ids":null,"properties":["revoked","encName"]}},"d"]"#
+        );
+        let (reply, _) = vault.api(who, &devices);
+        assert_eq!(reply.said(), "200 - nonce");
+        let (responses, _) = reply
+            .body
+            .strip_prefix(r#"{"methodResponses":["#)
+            .unwrap()
+            .rsplit_once(r#"],"sessionState":"#)
+            .unwrap();
+        let device = hex(&who.device);
+        assert_eq!(
+            responses,
+            format!(
+                r#"["Device/get",{{"accountId":"{account}","list":[{{"id":"{device}","encName":null,"revoked":false}}],"notFound":[]}},"d"]"#
+            )
+        );
     }
     invites_at_the_administration_door(&vault);
     vault.log_is_clean();
@@ -574,6 +593,7 @@ fn inv_11_the_matrix_on_the_running_server() {
         ("EncryptedEmail/query", ""),
         ("Quota/get", ""),
         ("Key/get", r#","ids":null"#),
+        ("Device/get", r#","ids":null"#),
     ] {
         let of = |id: &str| {
             let call = format!(r#"["{method}",{{"accountId":"{id}"{arguments}}},"c"]"#);
@@ -732,6 +752,21 @@ fn inv_4_a_revoked_device_is_refused() {
     let (reply, _) = vault.send(&request);
     assert!(reply.status.starts_with("403"), "{}", reply.said());
     assert!(reply.body.contains("deviceRevoked"), "{}", reply.body);
+    let account = ANNAS.id();
+    let body = format!(
+        r#"{{"using":["urn:ietf:params:jmap:core","urn:x-inkfoldmail:crypto"],"methodCalls":[["Device/get",{{"accountId":"{account}","ids":null}},"d"]]}}"#
+    );
+    let device_get = Signer::signed_at(
+        ANNAS,
+        ANNAS.seed,
+        Route { body: &body, ..API },
+        None,
+        now.as_secs(),
+        "jti-revoked-device-get",
+    );
+    let (refused, _) = vault.send(&device_get);
+    assert_eq!(refused.status, reply.status);
+    assert_eq!(refused.body, reply.body);
     assert_eq!(vault.ask(OWNERS, API).0.said(), "200 - nonce");
     vault.log_is_clean();
 }

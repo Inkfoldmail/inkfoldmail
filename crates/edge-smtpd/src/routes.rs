@@ -4,6 +4,7 @@
 //! Not reviewed by a human cryptographer.
 
 use std::fs::{self, File};
+use std::future::Future;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,8 @@ pub mod tests;
 const FILE: &str = "directory";
 /// How often the file is looked at (SCR-088, decision 7).
 const LOOK_EVERY: Duration = Duration::from_secs(10);
+/// The fixed refusal when the directory worker cannot start.
+pub const WATCH_REFUSED: &str = "no thread to watch the directory, not listening";
 
 /// Where the file lies, and who has to own it.
 #[derive(Clone, Copy)]
@@ -170,8 +173,12 @@ impl Routes {
         }
     }
 
-    /// Looks every 10 seconds, away from the runtime's threads. It returns only if it cannot: the line to end with.
-    pub async fn watch(self: Arc<Self>) -> &'static str {
+    /// Starts the worker and gives back the task that schedules its looks. That task gives the fixed line when the
+    /// worker has stopped.
+    ///
+    /// # Errors
+    /// The fixed line if the worker could not start.
+    pub fn watch(self: Arc<Self>) -> Result<impl Future<Output = &'static str>, &'static str> {
         // One tick waits at most, so a disk that hangs queues no looks.
         let (ticks, waiting) = sync_channel::<()>(1);
         // Not `spawn_blocking`: it panics when there is no thread.
@@ -181,15 +188,17 @@ impl Routes {
                 self.look().ok();
             }
         };
-        if thread::Builder::new().spawn(looks).is_err() {
-            return "no thread to watch the directory";
-        }
-        loop {
-            tokio::time::sleep(LOOK_EVERY).await;
-            if let Err(TrySendError::Disconnected(())) = ticks.try_send(()) {
-                return "the watcher of the directory has ended";
+        thread::Builder::new()
+            .spawn(looks)
+            .map_err(|_| WATCH_REFUSED)?;
+        Ok(async move {
+            loop {
+                tokio::time::sleep(LOOK_EVERY).await;
+                if let Err(TrySendError::Disconnected(())) = ticks.try_send(()) {
+                    return "the watcher of the directory has ended";
+                }
             }
-        }
+        })
     }
 
     fn current(&self) -> Arc<Current> {

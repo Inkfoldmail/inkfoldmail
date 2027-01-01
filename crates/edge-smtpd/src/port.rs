@@ -20,6 +20,7 @@ pub fn bind(address: SocketAddr) -> Result<TcpSocket, &'static str> {
     let bound = socket.and_then(|socket| {
         // Without it connections that have just ended would hold up a start again.
         socket.set_reuseaddr(true)?;
+        v6_only(&socket, address)?;
         socket.bind(address)?;
         Ok(socket)
     });
@@ -28,6 +29,22 @@ pub fn bind(address: SocketAddr) -> Result<TcpSocket, &'static str> {
         ErrorKind::AddrInUse => TAKEN,
         _ => NOT_BOUND,
     })
+}
+
+/// What `[::]` takes is set here and not by the host: IPv6 alone.
+#[cfg(target_os = "linux")]
+fn v6_only(socket: &TcpSocket, address: SocketAddr) -> std::io::Result<()> {
+    if address.is_ipv6() {
+        rustix::net::sockopt::set_ipv6_v6only(socket, true)?;
+    }
+    Ok(())
+}
+
+/// Off Linux nothing listens: `memory::lock` has refused before.
+#[cfg(not(target_os = "linux"))]
+#[expect(clippy::unnecessary_wraps, reason = "as on Linux")]
+fn v6_only(_: &TcpSocket, _: SocketAddr) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Empties the ambient, effective, permitted and inheritable set, and reads them back, the ambient one for
@@ -86,6 +103,14 @@ mod tests {
             let _listener = runtime.block_on(async { socket.listen(1) }).unwrap();
             TcpStream::connect(address).unwrap();
         }
+    }
+
+    /// Whatever the host's setting says (`net.ipv6.bindv6only`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_unspecified_ipv6_address_takes_ipv6_alone() {
+        let socket = bind("[::]:0".parse().unwrap()).unwrap();
+        assert!(rustix::net::sockopt::ipv6_v6only(&socket).unwrap());
     }
 
     #[test]

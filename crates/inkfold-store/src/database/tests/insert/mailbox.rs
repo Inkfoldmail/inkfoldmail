@@ -240,7 +240,10 @@ fn a_destroy_gets_the_first_refusal_that_holds() {
     on_both(|data, source| {
         let store = data.on(source);
         // The inbox has a child and mail, the junk mailbox has nothing. 3 has a child and mail, 4 only mail.
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         for (parent, id) in [(1, 3), (3, 4)] {
             assert_eq!(create(&store, below(parent)), Ok(id));
             data.sql(&format!("INSERT INTO email_mailbox VALUES(1,{id})"));
@@ -374,7 +377,10 @@ fn an_old_state_changes_nothing() {
         }
         assert_eq!(set(&store, &at(2)).states, [2, 4]);
         // Mail has a state of its own.
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         assert_eq!(set(&store, &at(4)).states, [4, 5]);
     });
 }
@@ -601,7 +607,10 @@ fn without_an_answer_nothing_is_done() {
     on_both(|_, source| {
         let data = with_a_third();
         let mut store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         let everything = || {
             let found = data.on(source).mailboxes(ALICE).ok().unwrap();
             let names: Vec<_> = found.list.into_iter().map(|m| m.enc_name).collect();
@@ -841,7 +850,10 @@ fn deliveries_beside_a_set_are_whole() {
         thread::scope(|scope| {
             scope.spawn(|| {
                 for id in 1..=12 {
-                    assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+                    assert_eq!(
+                        send(&store, id, b"body"),
+                        Inserted::Committed(PushHandles::default())
+                    );
                 }
             });
             scope.spawn(|| {

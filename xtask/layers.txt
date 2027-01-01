@@ -89,17 +89,23 @@ allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-ingest inkfold-wire
 # Card T17, ruling Q1: the server side of EVP.
 allow inkfold-ingest tokio
+# Card T17d1: the writer of a link wipes its buffer, which holds `dir_key` with a `Directory`.
+allow inkfold-ingest zeroize
 # Card T17b2, for its tests.
 dev-allow inkfold-ingest proptest
 # Card T17a, for its tests: they join the real pool to the store.
 dev-allow inkfold-ingest inkfold-tenancy
 allow inkfold-store rusqlite
+# SCR-077, card T26c1: a push handle is wiped on drop and compared in constant time.
+allow inkfold-store subtle zeroize
 # Card T16a, for its tests.
 dev-allow inkfold-store proptest
 # Card T16b5; SCR-038, decision 6: the four calls that take no user. Only vault-core makes their types, and
 # inkfold-ingest may use the one that inserts. AuthContext, who is signed in, is ruling R2 of card T16.
 names inkfold-store made_by_vault_core vault-core
 names inkfold-store InsertDelivery vault-core inkfold-ingest
+# SCR-077, decision 3; card T26c1: inkfold-ingest passes the handles on and cannot open them.
+names inkfold-store PushHandles vault-core
 names inkfold-store CreateAccount vault-core
 names inkfold-store SweepAccount vault-core
 names inkfold-store SetQuotaLimit vault-core
@@ -281,6 +287,8 @@ allow edge-spool landlock seccompiler libc
 allow edge-spool inkfold-config
 # Card T15k: the Directory (SCR-088); zeroize, because its buffers hold `dir_key`.
 allow edge-spool inkfold-signed zeroize
+# Card T15m (SCR-004, part b): the KeyBundle is checked before it is stored. It brings inkfold-crypto with it.
+allow edge-spool inkfold-keybundle
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
@@ -315,3 +323,7 @@ allow edge-smtpd rustls tokio-rustls
 allow edge-smtpd inkfold-pgp
 # Card T12c4b: the reader of staging appends to a `Zeroizing` buffer.
 allow edge-smtpd zeroize
+# Card T12c4c: sha2, for the hash of the whole message (SCR-004, P7).
+allow edge-smtpd sha2
+# Card T12c3a: the Directory is read and looked up here; its bytes hold `dir_key` and are wiped.
+allow edge-smtpd inkfold-signed zeroize

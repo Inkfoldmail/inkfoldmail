@@ -142,6 +142,7 @@ card's own branch and arrives here when that card merges.
 | [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | `127-t16b3-create-sweep-limit` | 103 | merged (103) |
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | merged (115) |
+| [T16b6](../plan/tasks/T16.md) | the insert bounds `pkesk` and `envelope` together | none | none | card written, not released: waits for the CTO's read, T26c1 (366, in train 17) and 383 (its OP-2) |
 | [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | `268-t16c5` | 213 | merged (213). Its contract lines are on `main` (203, 209). The migration `004.sql` for `outbound_store` is not in its pull request: T32c6. The module that writes the table is a card of its own, owed by the CTO |
 | [T16c6](../plan/tasks/T16.md) | open a message's blob by its id | `414-t16c6` | 291 | merged (291) |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` | none | none | cut to the end: T16c1 to T16c6, and T26c1 for the push handles. T16c3 is written and not released; mail that a client sealed has no contract (T16, C6-1) |
@@ -229,9 +230,11 @@ card's own branch and arrives here when that card merges.
 | [T25c0b](../plan/tasks/T25.md) | the state of one account by its id | `465-t25c0b` | 331 | merged (331, in train 9); released by the CTO on 2026-12-31 ([status](../plan/status/T25c0b.md)) |
 | [T25c1](../plan/tasks/T25.md) | the frames of outgoing mail through a link | `467-t25c1` | 335 | merged (335, in train 12); released by the CTO on 2026-12-31 ([status](../plan/status/T25c1.md)) |
 | [T25c2](../plan/tasks/T25.md) | the sender's conversation, pure | `469-t25c2` | 339 | merged (339, in train 12); released by the CTO on 2026-12-31 ([status](../plan/status/T25c2.md)) |
-| [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | card written, not released: waits for the CTO's read; all cards it builds on are merged; its wiring into `vault-core` waits for a reader of submission keys (no card), T25a's wake (380) and T30g (364) (OP-1) |
+| [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | card written, not released: waits for the CTO's read; all cards it builds on are merged; its wiring into `vault-core` is T25c4, which waits for T25f, T25a's wake (380) and T30g (364) (OP-1) |
+| [T25c4](../plan/tasks/T25.md) | the sender is switched on | none | none | card written, not released: waits for the CTO's read, T25c3, T25f, T25a (380), T30g (364) and T28e (370) |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms (ruling sheet) | none | none | needed before real mail; needs a request; D4 |
 | [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | `457-t25e` | 324 | merged (324, in train 8) |
+| [T25f](../plan/tasks/T25.md) | the reader of submission keys | none | none | card written, not released: waits for the CTO's read, the layout of the signed record (SCR-108, decision 5, proposed) and T25c3 |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | `500-t26c1` | 366 | merged (366, in train 17); the contract lines of `spec/account.sql` (SCR-077, decision 4) came with 369 (train 15) |
@@ -408,13 +411,13 @@ here, so the heading stands for every split.
   (shares) and T14d (the order inside a spool file, SCR-056).
 - **T15** is split into T15a to T15g by its card. T15b has three parts, T15d has four parts, two of them in halves, T15e has two and T15g
   has four, the third in two (T15g3a, T15g3b). T15h and T15i came with SCR-005, and T15m with SCR-004, part b. T17d, in T15's card, is split into T17d1 and T17d2.
-- **T16** is split into T16a (blob files), T16b1 to T16b5 (the account database for mail from the edge) and T16c1 to
+- **T16** is split into T16a (blob files), T16b1 to T16b6 (the account database for mail from the edge) and T16c1 to
   T16c6 (the rest of `account.db`).
 - **T19** is split into T19a1, T19a2 (reading), T19b1 (changing) and T19b3 (uploads) by its card, which also has the text of T25a (submissions).
   A row that waits for T19 or T19a waits for T19a1.
 - **T20** is split into T20a to T20d, **T23** into T23a to T23d (T23b since into T23b1 to T23b4), and **T33** into T33a to T33d, each by
   its card. T20c is split into T20c1 to T20c5, and T20d into T20d1a, T20d1b, T20d2, T20d3 and T20d3a.
-- **T24** is split into T24a to T24e, T24f1 and T24f2 and **T25** into T25a, T25b1, T25b2, T25b3, T25c0, T25c0b, T25c1, T25c2, T25c3, T25d and T25e, each by its card. T08b, T15h, T15i and
+- **T24** is split into T24a to T24e, T24f1 and T24f2 and **T25** into T25a, T25b1, T25b2, T25b3, T25c0, T25c0b, T25c1, T25c2, T25c3, T25c4, T25d, T25e and T25f, each by its card. T08b, T15h, T15i and
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4d. The card on `main` still
   has T22b and T22d as one row each. T22c was closed after T22c1: nothing was left for it.

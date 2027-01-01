@@ -155,6 +155,7 @@ card's own branch and arrives here when that card merges.
 | [T17b2](../plan/tasks/T17.md) | one record in work: the check, the body, the places | `173-t17b2-record` | 148 | merged (148) |
 | [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | `194-t17a-store-call` | 166 | merged (166) |
 | [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | merged (171) |
+| [T17b3c](../plan/tasks/T17.md) | the link tests wait until the outcome is told | `561-t17b3c` | none | in review |
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | merged (187) |
 | [T17d1](../plan/tasks/T15.md) | the loop of a link sends a `Directory` of the vault's own | `482-t17d1` | 355 | merged (355, in train 17) ([status](../plan/status/T17d1.md)) |
 | [T17d2](../plan/tasks/T15.md) | `vault-core` issues the Directory | `537-t17d2` | none | released by the CTO on 2026-12-31, being built, on T32c8 (with `signer`; merged, 373, in train 20); T20d2 (343, in train 15), T17d1 (355, in train 17) and T15k (344, in train 14) are merged; SCR-122 is accepted |

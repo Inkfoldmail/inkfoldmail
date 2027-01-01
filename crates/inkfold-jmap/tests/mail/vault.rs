@@ -80,6 +80,7 @@ pub struct Fields<'a> {
     pub edge_sig: [u8; 64],
     pub hour: u32,
     pub bucket: u8,
+    pub epoch: u32,
 }
 
 pub struct Vault {
@@ -223,6 +224,7 @@ impl Vault {
             edge_sig: [0; 64],
             hour,
             bucket: 0,
+            epoch: 1,
         };
         self.deliver_fields(account, &fields)
     }
@@ -236,7 +238,7 @@ impl Vault {
             pkesk: fields.pkesk,
             envelope: fields.envelope,
             edge_sig: fields.edge_sig,
-            seal_epoch: 1,
+            seal_epoch: fields.epoch,
             received_hour: fields.hour,
             size_bucket: fields.bucket,
             mailbox: Delivered::Inbox,

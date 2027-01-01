@@ -61,12 +61,16 @@ pub(crate) fn get(args: Arguments) -> Result<Ready, MethodErrorType> {
                 .collect::<Result<_, _>>()?,
         })
         .map_err(unwritable)?;
-        // The ids that were asked for count, found or not.
-        if asked.len() > 1 && answer.written() > MOST {
+        if too_long(asked.len(), answer.written()) {
             return Err(MethodErrorType::RequestTooLarge);
         }
         Ok(answer)
     }))
+}
+
+/// The rule of SCR-061, 3.2. The different ids that were asked for count, found or not.
+fn too_long(asked: usize, written: usize) -> bool {
+    asked > 1 && written > MOST
 }
 
 /// A stored value is turned into its type only if its member goes into the answer. `pkesk` and `envelope` are
@@ -155,6 +159,13 @@ mod tests {
             mailboxes: vec![1],
             keywords: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_call_with_one_id_always_passes() {
+        assert!(!too_long(1, MOST + 1));
+        assert!(too_long(2, MOST + 1));
+        assert!(!too_long(2, MOST));
     }
 
     /// None of these can be stored without SQL, so the conversions are asked here.

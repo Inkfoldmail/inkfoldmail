@@ -38,6 +38,7 @@ fn large(vault: &Vault, account: u8, pkesk: usize, envelope: usize) -> i64 {
         edge_sig: EDGE_SIG,
         hour: 494_112,
         bucket: 2,
+        epoch: 1,
     };
     vault.deliver_fields(account, &fields)
 }
@@ -82,6 +83,7 @@ fn the_example_of_scr_061_section_3_2() {
         edge_sig: EDGE_SIG,
         hour: 494_112,
         bucket: 2,
+        epoch: 1,
     };
     let email = vault.deliver_fields(1, &fields);
     vault.keyword(1, email, "$seen", true);
@@ -202,38 +204,36 @@ fn the_whole_answer_counts() {
         entry.strip_prefix(&head).unwrap().len() - r#","c0"]"#.len()
     };
     // The sixth is made so long that the whole answer has the most bytes that pass. `n` bytes are
-    // (4n + 2) / 3 characters, and every count but 1 more than a multiple of 4 has an `n`.
+    // (4n + 2) / 3 characters. The envelope is given a length to which one more byte adds one character, not two:
+    // its characters are 2 or 3 more than a multiple of 4. `pkesk` takes up the rest.
     let probe = large(&vault, 1, 3, 3);
     let base = written(&with(probe));
     let characters = MOST - base + 4;
     let (pkesk, characters) = match characters % 4 {
-        1 => (4, characters - 2),
+        0 | 1 => (4, characters - 2),
         _ => (3, characters),
     };
     let envelope = characters * 3 / 4;
+    assert_ne!(envelope % 3, 0);
     let exact = large(&vault, 1, pkesk, envelope);
     assert_eq!(written(&with(exact)), MOST);
     let above = large(&vault, 1, pkesk, envelope + 1);
+    // One byte more is one character more: 8,388,609.
     assert_eq!(with(above), error("requestTooLarge"));
     // The two large members of those six stay below the most, so the store has let them through.
     let both = 5 * 2 * 699_051 + (4 * pkesk).div_ceil(3) + (4 * (envelope + 1)).div_ceil(3);
     assert!(both <= MOST, "{both}");
 }
 
+/// The store is given the most too, so that it says no before a row is read: the keyword without a form is
+/// never met.
 #[test]
-fn a_call_with_one_id_always_passes() {
+fn the_store_says_no_before_it_reads() {
     let vault = Vault::new();
     two(&vault);
-    // No delivery of the product is so long; the rule does not depend on that. `pkesk` and `envelope` are
-    // 8,388,608 characters, which the store lets through, so only the rule of the whole answer can refuse.
-    let email = large(&vault, 1, 3, 6_291_453);
-    let answer = vault.answer(1, GET, &ids(&[email, email]));
-    assert!(answer.len() > MOST, "{}", answer.len());
-    // Two different ids, one of them not there.
-    assert_eq!(
-        vault.call(1, GET, &ids(&[email, 99])),
-        error("requestTooLarge")
-    );
+    let six: Vec<i64> = (0..6).map(|_| large(&vault, 1, HALF, HALF)).collect();
+    vault.keyword(1, six[0], "$secret", true);
+    assert_eq!(vault.call(1, GET, &ids(&six)), error("requestTooLarge"));
 }
 
 #[test]
@@ -278,6 +278,7 @@ fn the_routing_bytes_come_back_as_stored() {
         edge_sig: EDGE_SIG,
         hour: 5,
         bucket: 1,
+        epoch: 1,
     };
     let email = vault.deliver_fields(1, &fields);
     let more = format!(
@@ -290,6 +291,25 @@ fn the_routing_bytes_come_back_as_stored() {
         "_".repeat(52)
     );
     assert_eq!(list_of(&answer), expected);
+}
+
+#[test]
+fn the_seal_epoch_comes_back_as_stored() {
+    let vault = Vault::new();
+    two(&vault);
+    let fields = Fields {
+        pkesk: b"p",
+        envelope: b"e",
+        routing: &ROUTING,
+        edge_sig: EDGE_SIG,
+        hour: 5,
+        bucket: 1,
+        epoch: u32::MAX,
+    };
+    let email = vault.deliver_fields(1, &fields);
+    let more = format!(r#"{},"properties":["sealEpoch"]"#, ids(&[email]));
+    let answer = vault.answer(1, GET, &more);
+    assert_eq!(list_of(&answer), r#"[{"id":"e1","sealEpoch":4294967295}]"#);
 }
 
 #[test]
@@ -387,6 +407,22 @@ fn bad_arguments_come_first() {
         );
     }
     assert_eq!(vault.asked(), before, "the store is not asked");
+}
+
+#[test]
+fn inv_7_a_failure_shows_nothing() {
+    let vault = Vault::new();
+    two(&vault);
+    let damaged = small(&vault, 1);
+    vault.keyword(1, damaged, "$secret", true);
+    let large: Vec<i64> = (0..6).map(|_| large(&vault, 1, HALF, HALF)).collect();
+    for (more, kind) in [
+        (ids(&[damaged]), "serverFail"),
+        (ids(&large), "requestTooLarge"),
+        (r#","ids":["secret"]"#.to_owned(), "invalidArguments"),
+    ] {
+        assert_eq!(vault.call(1, GET, &more), error(kind), "{kind}");
+    }
 }
 
 #[test]

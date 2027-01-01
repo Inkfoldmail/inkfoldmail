@@ -1,5 +1,5 @@
-//! What the sender calls (card T25c3): the four calls without a user on the queue, seven calls on `system.db`, and the
-//! end of a submission key. Seams that a test can put a fake behind.
+//! What the sender calls (card T25c3): the four calls without a user on the queue, five calls on `system.db`, and
+//! the kept submission keys. Seams that a test can put a fake behind.
 
 use std::io::Read;
 use std::sync::Arc;
@@ -42,14 +42,27 @@ pub trait System: Send {
         accepted: u64,
     ) -> Result<(EdgeStore, StoreNamed), SystemError>;
     fn edge_store_accepted(&self, accepted: u64) -> Result<(), SystemError>;
-    fn add_submission_key(&self, signed: &[u8]) -> Result<(), SystemError>;
-    fn newest_submission_key(&self) -> Result<Option<Vec<u8>>, SystemError>;
 }
 
-/// When a submission key ends. `Ok(None)`: the vault keeps no such key. `Err`: it could not be read, which is not
+/// Outcome of a submission key frame. Each variant carries only its outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    Added,
+    Known,
+    Refused,
+    Ended,
+    Full,
+    NotWritten,
+}
+
+/// The kept submission keys. For `end`: `Ok(None)`: the vault keeps no such key. `Err`: it could not be read, which is not
 /// "ended".
 pub trait KeyEnds: Send {
     fn end(&self, key_id: [u8; 32]) -> Result<Option<u64>, ()>;
+    /// Keeps a checked, live record if there is room. Also gives the unreadable count of any sweep it ran.
+    fn keep(&self, signed: &[u8], now: u64) -> (Kept, usize);
+    /// Removes ended records and gives the number of unreadable records encountered. Times are Unix seconds.
+    fn sweep(&self, now: u64) -> (Result<(), ()>, usize);
 }
 
 impl Queue for OutboundQueue {
@@ -106,13 +119,5 @@ impl System for Arc<SystemDb> {
 
     fn edge_store_accepted(&self, accepted: u64) -> Result<(), SystemError> {
         SystemDb::edge_store_accepted(self, accepted)
-    }
-
-    fn add_submission_key(&self, signed: &[u8]) -> Result<(), SystemError> {
-        SystemDb::add_submission_key(self, signed)
-    }
-
-    fn newest_submission_key(&self) -> Result<Option<Vec<u8>>, SystemError> {
-        SystemDb::newest_submission_key(self)
     }
 }

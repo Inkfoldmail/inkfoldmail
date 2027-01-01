@@ -361,6 +361,9 @@ fn run<H: Handlers>(
 
 /// How many objects a call names. An id that stands twice counts twice.
 fn objects(name: &str, arguments: &Arguments) -> usize {
+    if name == "Invite/set" {
+        return arguments.count("create") + arguments.count("destroy");
+    }
     let members: &[&str] =
         if name.ends_with("/get") || name == "Device/revoke" || name == "Account/offboard" {
             &["ids"]

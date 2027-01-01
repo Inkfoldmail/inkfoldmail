@@ -143,9 +143,12 @@ fn request(
     more: &str,
 ) -> String {
     let target = target.to_text();
-    let body = format!(
-        r#"{{"using":["{CORE}","{CRYPTO}"],"methodCalls":[["{method}",{{"accountId":"{target}"{more}}},"c0"]]}}"#
-    );
+    let calls = format!(r#"["{method}",{{"accountId":"{target}"{more}}},"c0"]"#);
+    request_calls(methods, member, &calls)
+}
+
+fn request_calls(methods: &TestMethods, member: AccountId, calls: &str) -> String {
+    let body = format!(r#"{{"using":["{CORE}","{CRYPTO}"],"methodCalls":[{calls}]}}"#);
     let account = member.to_text();
     let caller = Caller {
         account: &account,
@@ -437,4 +440,256 @@ fn inv_11_each_checked_member_reads_only_the_own_keyset() {
             failure("forbidden")
         );
     }
+}
+
+const DEVICE_GET: &str = "Device/get";
+
+struct DeviceFixture {
+    inner: Fixture,
+}
+
+impl DeviceFixture {
+    fn new() -> Self {
+        let inner = Fixture::new();
+        for (account, login) in [(ANNA, "anna"), (BEN, "ben")] {
+            inner.enrol(account, &[1]);
+            let id = DeviceId(account.0).to_text();
+            open_database(&inner.data.join("system.db"))
+                .unwrap()
+                .execute_batch(&format!(
+                    "INSERT INTO account(uuid,login,role,state,quota_bytes,outbound_per_day,updated)
+                       VALUES (x'{id}','{login}','member','active',0,0,0);
+                     INSERT INTO device_index(device_id,account_uuid) VALUES (x'{id}',x'{id}');"
+                ))
+                .unwrap();
+        }
+        Self { inner }
+    }
+
+    fn system_sql(&self, sql: &str) {
+        open_database(&self.inner.data.join("system.db"))
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
+    }
+
+    fn methods(&self) -> TestMethods {
+        self.inner.enabled().with_device_get()
+    }
+
+    fn get(&self, arguments: &str) -> String {
+        ask(&self.methods(), ANNA, ANNA, DEVICE_GET, arguments)
+    }
+}
+
+fn device_answer(account: AccountId, list: &str, not_found: &str) -> String {
+    let account = account.to_text();
+    format!(
+        r#"["{DEVICE_GET}",{{"accountId":"{account}","list":[{list}],"notFound":[{not_found}]}},"c0"]"#
+    )
+}
+
+#[test]
+fn inv_11_device_get_joins_only_the_callers_rows() {
+    let f = DeviceFixture::new();
+    let anna = DeviceId(ANNA.0).to_text();
+    let ben = DeviceId(BEN.0).to_text();
+    let account_only = DeviceId([3; 16]).to_text();
+    let system_only = DeviceId([4; 16]).to_text();
+    let revoked = DeviceId([5; 16]).to_text();
+    f.inner.account_sql(
+        ANNA,
+        &format!(
+            "INSERT INTO device(id,pubkey,created) VALUES (x'{account_only}',zeroblob(32),20);
+             INSERT INTO device(id,pubkey,name_enc,created)
+               VALUES (x'{revoked}',zeroblob(32),x'010203',30);"
+        ),
+    );
+    f.system_sql(&format!(
+        "INSERT INTO device_index(device_id,account_uuid,revoked) VALUES
+           (x'{revoked}',x'{anna}',1), (x'{system_only}',x'{anna}',0);"
+    ));
+    let own =
+        format!(r#"{{"id":"{anna}","encName":null,"created":0,"revoked":false,"cert":null}}"#);
+    let blocked =
+        format!(r#"{{"id":"{revoked}","encName":"AQID","created":30,"revoked":true,"cert":null}}"#);
+    assert_eq!(
+        f.get(r#","ids":null"#),
+        device_answer(ANNA, &format!("{own},{blocked}"), "")
+    );
+    assert_eq!(
+        f.get(&format!(
+            r#","ids":["{revoked}","{ben}","{system_only}","{account_only}","{revoked}"],"properties":["revoked"]"#
+        )),
+        device_answer(
+            ANNA,
+            &format!(r#"{{"id":"{revoked}","revoked":true}}"#),
+            &format!(r#""{ben}","{account_only}","{system_only}""#)
+        )
+    );
+    let methods = f.methods();
+    let ids = r#","ids":null,"properties":[]"#;
+    assert_eq!(
+        ask(&methods, BEN, BEN, DEVICE_GET, ids),
+        device_answer(BEN, &format!(r#"{{"id":"{ben}"}}"#), "")
+    );
+    assert_eq!(
+        ask(&methods, ANNA, BEN, DEVICE_GET, ids),
+        failure("forbidden")
+    );
+    assert_eq!(
+        ask(&methods, ANNA, AccountId([9; 16]), DEVICE_GET, ids),
+        failure("forbidden")
+    );
+}
+
+#[test]
+fn inv_4_device_get_refuses_a_caller_revoked_after_the_door_check() {
+    let f = DeviceFixture::new();
+    let anna = DeviceId(ANNA.0).to_text();
+    let ids = r#","ids":null,"properties":[]"#;
+    assert_eq!(
+        f.get(ids),
+        device_answer(ANNA, &format!(r#"{{"id":"{anna}"}}"#), "")
+    );
+    f.system_sql(&format!(
+        "UPDATE device_index SET revoked=1 WHERE device_id=x'{anna}';"
+    ));
+    assert_eq!(f.get(ids), failure("forbidden"));
+    f.system_sql(&format!(
+        "UPDATE device_index SET revoked=0 WHERE device_id=x'{anna}';
+         UPDATE account SET state='suspended' WHERE uuid=x'{anna}';"
+    ));
+    assert_eq!(f.get(ids), failure("forbidden"));
+}
+
+#[test]
+fn device_get_uses_typed_arguments_and_requires_its_own_opt_in() {
+    let f = DeviceFixture::new();
+    let epoch = || UNIX_EPOCH;
+    let disabled = [
+        f.inner.methods(),
+        f.inner.enabled(),
+        f.inner
+            .methods()
+            .with_push(Arc::clone(&f.inner.system), epoch),
+    ];
+    for methods in disabled {
+        assert_eq!(
+            ask(&methods, ANNA, ANNA, DEVICE_GET, r#","ids":null"#),
+            failure("unknownMethod")
+        );
+    }
+    assert_eq!(
+        f.get(r#","ids":[],"properties":null"#),
+        device_answer(ANNA, "", "")
+    );
+    for bad in [
+        "",
+        r#","ids":["xyz"]"#,
+        r#","ids":null,"properties":["pubkey"]"#,
+    ] {
+        assert_eq!(f.get(bad), failure("invalidArguments"));
+    }
+    let id = DeviceId(ANNA.0).to_text();
+    let mut ids = Vec::new();
+    for _ in 0..256 {
+        ids.push(format!(r#""{id}""#));
+    }
+    assert_eq!(
+        f.get(&format!(r#","ids":[{}],"properties":[]"#, ids.join(","))),
+        device_answer(ANNA, &format!(r#"{{"id":"{id}"}}"#), "")
+    );
+    ids.push(format!(r#""{id}""#));
+    assert_eq!(
+        f.get(&format!(r#","ids":[{}]"#, ids.join(","))),
+        failure("requestTooLarge")
+    );
+}
+
+#[test]
+fn device_get_fails_closed_on_damaged_rows_and_read_failures() {
+    let f = DeviceFixture::new();
+    f.inner
+        .account_sql(ANNA, "UPDATE device SET created=-1, name_enc=x'';");
+    for property in ["created", "encName"] {
+        assert_eq!(
+            f.get(&format!(r#","ids":null,"properties":["{property}"]"#)),
+            failure("serverFail")
+        );
+    }
+    let id = DeviceId(ANNA.0).to_text();
+    assert_eq!(
+        f.get(r#","ids":null,"properties":[]"#),
+        device_answer(ANNA, &format!(r#"{{"id":"{id}"}}"#), "")
+    );
+    f.inner.account_sql(
+        ANNA,
+        "PRAGMA ignore_check_constraints=ON; UPDATE device SET id=x'01';",
+    );
+    assert_eq!(
+        f.get(r#","ids":null,"properties":[]"#),
+        failure("serverFail")
+    );
+    f.inner.account_sql(
+        ANNA,
+        &format!("UPDATE device SET id=x'{id}', created=0, name_enc=NULL;"),
+    );
+    assert_eq!(
+        f.get(r#","ids":null,"properties":[]"#),
+        device_answer(ANNA, &format!(r#"{{"id":"{id}"}}"#), "")
+    );
+    f.system_sql("DROP TABLE device_index;");
+    assert_eq!(
+        f.get(r#","ids":null,"properties":[]"#),
+        failure("serverFail")
+    );
+}
+
+#[test]
+fn device_get_accepts_the_exact_limit_and_refuses_one_byte_more() {
+    let f = DeviceFixture::new();
+    let device = DeviceId(ANNA.0).to_text();
+    let account = ANNA.to_text();
+    let ids = "WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<5746)";
+    let make_id = "CAST(printf('%016d',n) AS BLOB)";
+    f.inner.account_sql(
+        ANNA,
+        &format!(
+            "{ids} INSERT INTO device(id,pubkey,name_enc,created)
+             SELECT {make_id},zeroblob(32),
+               CASE WHEN n=5746 THEN zeroblob(481) ELSE zeroblob(1024) END,0 FROM ids;"
+        ),
+    );
+    f.system_sql(&format!(
+        "{ids} INSERT INTO device_index(device_id,account_uuid,revoked)
+         SELECT {make_id},x'{device}',1 FROM ids;"
+    ));
+
+    // The empty method answer is 76 bytes, Anna's device adds 96, the
+    // 5,745 full revoked rows add 1,460 each, and the last row adds 736.
+    let full = f.get(r#","ids":null"#);
+    let answer = full
+        .strip_prefix(r#"["Device/get","#)
+        .and_then(|body| body.strip_suffix(r#","c0"]"#));
+    assert_eq!(answer.map(str::len), Some(8_388_608));
+    assert_eq!(full.matches(r#""id":"#).count(), 5747);
+    drop(full);
+
+    f.inner.account_sql(
+        ANNA,
+        "UPDATE device SET name_enc=zeroblob(482) WHERE id=CAST(printf('%016d',5746) AS BLOB);",
+    );
+    let calls = format!(
+        r#"["Device/get",{{"accountId":"{account}","ids":null}},"c0"],["Device/get",{{"accountId":"{account}","ids":["{device}"],"properties":[]}},"c1"]"#
+    );
+    let response = request_calls(&f.methods(), ANNA, &calls);
+    let expected = format!(
+        r#"{},["Device/get",{{"accountId":"{account}","list":[{{"id":"{device}"}}],"notFound":[]}},"c1"]"#,
+        failure("requestTooLarge")
+    );
+    assert_eq!(entry(&response), expected);
+
+    let projected = f.get(r#","ids":null,"properties":[]"#);
+    assert_eq!(projected.matches(r#""id":"#).count(), 5747);
 }

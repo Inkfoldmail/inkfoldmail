@@ -2201,11 +2201,15 @@ dependencies = [
 name = "inkfoldmail"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
  "inkfold-authcheck",
  "inkfold-authsvc",
+ "inkfold-crypto",
  "inkfold-tenancy",
+ "inkfold-wire",
  "rustix",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -4169,6 +4173,7 @@ version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
  "hyper",
+ "inkfold-admin-api",
  "inkfold-authsvc",
  "inkfold-config",
  "inkfold-evp",

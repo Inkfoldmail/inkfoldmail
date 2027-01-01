@@ -15,6 +15,8 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+mod first_owner;
+
 /// A folder of its own for one test, removed at the end. The vault is `vault` in it.
 struct Scratch(PathBuf);
 

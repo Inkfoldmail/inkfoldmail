@@ -23,6 +23,7 @@ use tokio::net::TcpListener;
 use zeroize::Zeroizing;
 
 use crate::account_locks::AccountLocks;
+use crate::administration::Administration;
 use crate::callers::{Callers, Enrolling};
 use crate::enrol::NoEdge;
 use crate::http::api::Api;
@@ -188,9 +189,18 @@ pub fn serve(
     )?;
     let standing = Arc::new(SystemStanding(Arc::clone(parts.system)));
     let methods = StoreMethods::new(Arc::clone(parts.store), standing, HANDLERS)
-        .with_key_get(Arc::clone(parts.system));
-    // Only what has a method or an endpoint here: no WebSocket (T20c4), no administration (T34).
-    let served = Served::new(&[Capability::Submission, Capability::Crypto]);
+        .with_key_get(Arc::clone(parts.system))
+        .with_device_get()
+        .with_invites(Administration {
+            system: Arc::clone(parts.system),
+            data: parts.data.to_path_buf(),
+            wall,
+        });
+    let served = Served::new(&[
+        Capability::Submission,
+        Capability::Crypto,
+        Capability::Admin,
+    ]);
     let api = Api::new(base, served, Arc::clone(parts.system), methods);
     let random = parts.random;
     let blobs = move || {

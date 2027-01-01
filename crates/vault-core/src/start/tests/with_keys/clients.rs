@@ -7,7 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use inkfold_store::{AuthContext, FirstKeys, MessageStore, NewDevice, Role};
-use inkfold_wire::Bytes;
+use inkfold_wire::{AccountId, Budget, Bytes, Call, InviteSetAnswer, Session, read};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
@@ -306,9 +306,10 @@ fn a_session_and_an_api_call_over_tls() {
         for served in ["core", "submission", "crypto"] {
             assert!(body.contains(&format!(":{served}\"")), "{served}: {body}");
         }
-        for not_served in ["websocket", ":admin\""] {
-            assert!(!body.contains(not_served), "{not_served}: {body}");
-        }
+        let session: Session = read(body.as_bytes(), &mut administration_budget()).unwrap();
+        assert!(session.capabilities.admin.is_some());
+        assert!(session.capabilities.websocket.is_none());
+        assert_eq!(session.account_id.to_text(), who.id());
         // A real method of the store, and one that this version does not have.
         let mailboxes = format!(
             r#"["Mailbox/get",{{"accountId":"{}","ids":null}},"m"]"#,
@@ -341,8 +342,210 @@ fn a_session_and_an_api_call_over_tls() {
                 r#"["Key/get",{{"accountId":"{account}","list":[{{"id":"singleton","submissionKey":null,"signedDeviceList":"{signed}"}}],"notFound":[]}},"k"]"#
             )
         );
+
+        let devices = format!(
+            r#"["Device/get",{{"accountId":"{account}","ids":null,"properties":["revoked","encName"]}},"d"]"#
+        );
+        let (reply, _) = vault.api(who, &devices);
+        assert_eq!(reply.said(), "200 - nonce");
+        let (responses, _) = reply
+            .body
+            .strip_prefix(r#"{"methodResponses":["#)
+            .unwrap()
+            .rsplit_once(r#"],"sessionState":"#)
+            .unwrap();
+        let device = hex(&who.device);
+        assert_eq!(
+            responses,
+            format!(
+                r#"["Device/get",{{"accountId":"{account}","list":[{{"id":"{device}","encName":null,"revoked":false}}],"notFound":[]}},"d"]"#
+            )
+        );
     }
+    invites_at_the_administration_door(&vault);
     vault.log_is_clean();
+}
+
+fn administration_budget() -> Budget {
+    Budget {
+        bytes: 32_768,
+        items: 4_096,
+        depth: 16,
+    }
+}
+
+fn administration_call(vault: &Served, who: Who, using: &str, call: &str) -> Call {
+    let body = format!(r#"{{"using":[{using}],"methodCalls":[{call}]}}"#);
+    let (reply, _) = vault.ask(who, Route { body: &body, ..API });
+    assert!(reply.status.starts_with("200 "), "{}", reply.said());
+    assert!(reply.nonce().is_some());
+    let (entry, _) = reply
+        .body
+        .strip_prefix(r#"{"methodResponses":["#)
+        .unwrap()
+        .rsplit_once(r#"],"sessionState":"#)
+        .unwrap();
+    read(entry.as_bytes(), &mut administration_budget()).unwrap()
+}
+
+fn invite_call(account: &str, number: u8, role: &str) -> String {
+    let id = AccountId([number; 16]).to_text();
+    let key = Bytes(vec![number; 32]).to_text();
+    format!(
+        r#"["Invite/set",{{"accountId":"{account}","create":{{"x":{{"accountUuid":"{id}","inviteKey":"{key}","login":"i{number}@example.org","role":"{role}","quotaBytes":9,"outboundPerDay":5,"expiresIn":120}}}}}},"i"]"#
+    )
+}
+
+fn invites_at_the_administration_door(vault: &Served) {
+    const ADMIN: &str = r#""urn:x-inkfoldmail:admin""#;
+    const CRYPTO: &str = r#""urn:x-inkfoldmail:crypto""#;
+    let target = [0x5a; 16];
+    let create = invite_call("install", target[0], "member");
+    invite_refusals(vault, target[0], &create, ADMIN, CRYPTO);
+    invite_with_browser_credentials_only(vault, ADMIN, &create);
+    invite_lifecycle(vault, target, &create, ADMIN);
+    invite_reach(vault, ADMIN);
+}
+
+fn invite_refusals(vault: &Served, number: u8, create: &str, admin: &str, crypto: &str) {
+    for (who, using, call, wanted) in [
+        (OWNERS, crypto, create.to_owned(), "unknownMethod"),
+        (
+            OWNERS,
+            admin,
+            invite_call(&OWNERS.id(), number, "member"),
+            "unknownMethod",
+        ),
+        (
+            OWNERS,
+            admin,
+            invite_call(&ANNAS.id(), number, "member"),
+            "unknownMethod",
+        ),
+        (ANNAS, admin, create.to_owned(), "forbidden"),
+        (
+            OWNERS,
+            admin,
+            r#"["Account/get",{"accountId":"install","ids":null},"i"]"#.to_owned(),
+            "unknownMethod",
+        ),
+        (
+            OWNERS,
+            admin,
+            r#"["Device/revoke",{"accountId":"install","ids":[]},"i"]"#.to_owned(),
+            "unknownMethod",
+        ),
+        (
+            OWNERS,
+            &format!("{admin},{crypto}"),
+            r#"["Device/revoke",{"accountId":"install","ids":[]},"i"]"#.to_owned(),
+            "forbidden",
+        ),
+    ] {
+        let Call(name, entry, id) = administration_call(vault, who, using, &call);
+        assert_eq!(
+            (name.as_str(), entry.text("type"), id.as_str()),
+            ("error", Some(wanted), "i")
+        );
+    }
+}
+
+fn invite_with_browser_credentials_only(vault: &Served, admin: &str, call: &str) {
+    let body = format!(r#"{{"using":[{admin}],"methodCalls":[{call}]}}"#);
+    // The native listener has no web identity. A browser cookie supplies neither a device token nor a proof.
+    let request = format!(
+        "POST /jmap HTTP/1.1\r\nHost: vault.example.org\r\nCookie: session=browser-only-fixture\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len(),
+    );
+    let (reply, body) = vault.send(request.as_bytes());
+    assert!(reply.status.starts_with("401 "), "{}", reply.said());
+    assert_eq!(
+        reply.field("www-authenticate"),
+        Some(r#"DPoP algs="EdDSA""#)
+    );
+    assert!(reply.nonce().is_none());
+    assert_eq!(body, [] as [u8; 0]);
+}
+
+fn invite_rows(vault: &Served, target: [u8; 16]) -> [u32; 4] {
+    open_database(&vault.home.path("data/system.db"))
+        .unwrap()
+        .query_row(
+            "SELECT (SELECT count(*) FROM account WHERE uuid=?1), \
+             (SELECT count(*) FROM address WHERE account_uuid=?1), \
+             (SELECT count(*) FROM invite WHERE account_uuid=?1), \
+             (SELECT count(*) FROM audit WHERE target=?1)",
+            [target],
+            |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?]),
+        )
+        .unwrap()
+}
+
+fn invite_lifecycle(vault: &Served, target: [u8; 16], create: &str, admin: &str) {
+    let db = open_database(&vault.home.path("data/system.db")).unwrap();
+    assert_eq!(invite_rows(vault, target), [0, 0, 0, 0]);
+
+    let Call(name, entry, id) = administration_call(vault, OWNERS, admin, create);
+    assert_eq!((name.as_str(), id.as_str()), ("Invite/set", "i"));
+    let result: InviteSetAnswer = entry.into_type().unwrap();
+    let created = result.created.values().next().unwrap();
+    assert_eq!(result.created.len(), 1);
+    assert!(result.not_created.is_empty());
+    assert_eq!(created.id, AccountId(target));
+    assert_eq!(invite_rows(vault, target), [1, 1, 1, 1]);
+    let expires: i64 = db
+        .query_row(
+            "SELECT expires FROM invite WHERE account_uuid=?1",
+            [target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(created.expires.get(), u64::try_from(expires).unwrap());
+    assert!(!database_path(&vault.home.path("data"), AccountUuid(target)).exists());
+
+    let destroy = format!(
+        r#"["Invite/set",{{"accountId":"install","destroy":["{}"]}},"i"]"#,
+        created.id.to_text()
+    );
+    let Call(name, entry, _) = administration_call(vault, OWNERS, admin, &destroy);
+    assert_eq!(name, "Invite/set");
+    let result: InviteSetAnswer = entry.into_type().unwrap();
+    assert_eq!(result.destroyed, [AccountId(target)]);
+    assert_eq!(invite_rows(vault, target), [0, 0, 0, 2]);
+    let audit: String = db.query_row(
+        "SELECT group_concat(action, ',') FROM (SELECT action FROM audit WHERE actor=?1 AND target=?2 ORDER BY seq)",
+        [OWNER, target],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(audit, "inviteMade,inviteWithdrawn");
+}
+
+fn invite_reach(vault: &Served, admin: &str) {
+    vault
+        .home
+        .sql("UPDATE account SET role='admin' WHERE login='a@example.org'");
+    for (role, number) in [("member", 0x5b), ("admin", 0x5c), ("owner", 0x5d)] {
+        let Call(name, entry, _) =
+            administration_call(vault, ANNAS, admin, &invite_call("install", number, role));
+        assert_eq!(name, "Invite/set");
+        let result: InviteSetAnswer = entry.into_type().unwrap();
+        if role == "member" {
+            assert_eq!(
+                result.created.values().next().unwrap().id,
+                AccountId([number; 16])
+            );
+        } else {
+            assert_eq!(invite_rows(vault, [number; 16]), [0, 0, 0, 0]);
+            assert!(result.created.is_empty());
+            assert_eq!(
+                result.not_created.values().next(),
+                Some(&inkfold_wire::SetError::Only(
+                    inkfold_wire::SetErrorName::Forbidden
+                ))
+            );
+        }
+    }
 }
 
 #[test]
@@ -390,6 +593,7 @@ fn inv_11_the_matrix_on_the_running_server() {
         ("EncryptedEmail/query", ""),
         ("Quota/get", ""),
         ("Key/get", r#","ids":null"#),
+        ("Device/get", r#","ids":null"#),
     ] {
         let of = |id: &str| {
             let call = format!(r#"["{method}",{{"accountId":"{id}"{arguments}}},"c"]"#);
@@ -548,6 +752,21 @@ fn inv_4_a_revoked_device_is_refused() {
     let (reply, _) = vault.send(&request);
     assert!(reply.status.starts_with("403"), "{}", reply.said());
     assert!(reply.body.contains("deviceRevoked"), "{}", reply.body);
+    let account = ANNAS.id();
+    let body = format!(
+        r#"{{"using":["urn:ietf:params:jmap:core","urn:x-inkfoldmail:crypto"],"methodCalls":[["Device/get",{{"accountId":"{account}","ids":null}},"d"]]}}"#
+    );
+    let device_get = Signer::signed_at(
+        ANNAS,
+        ANNAS.seed,
+        Route { body: &body, ..API },
+        None,
+        now.as_secs(),
+        "jti-revoked-device-get",
+    );
+    let (refused, _) = vault.send(&device_get);
+    assert_eq!(refused.status, reply.status);
+    assert_eq!(refused.body, reply.body);
     assert_eq!(vault.ask(OWNERS, API).0.said(), "200 - nonce");
     vault.log_is_clean();
 }

@@ -73,7 +73,7 @@ fn one_store_and_one_pool() {
     let serving = serve(&clients, bound, tls, &parts).unwrap();
     // The joining gate and enrolment also hold the same database, and enrolment holds the same account store.
     let after = (Arc::strong_count(&store), Arc::strong_count(&system));
-    assert_eq!((after.0 - before.0, after.1 - before.1), (4, 7));
+    assert_eq!((after.0 - before.0, after.1 - before.1), (4, 8));
     assert_eq!(Arc::strong_count(&locks), 2);
     drop(serving);
     assert_eq!(Arc::strong_count(&locks), 1);

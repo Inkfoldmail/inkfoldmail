@@ -389,7 +389,7 @@ No Rust was built or run. The SQL ran in the system's `sqlite3` tool and in Pyth
 - Spec sections changed: B5.4 ("Submission", "Delivery"), B5.3 ("Semantics"), B5.1 ("Directory"), B2.3 (one row), B3.1 (rows `edge-spool` and `edge-out`)
 - Accepted requests changed: SCR-005 (sections 2, 4, 5, 7 and 8), SCR-088 (decision 7), SCR-033 (who reads two fields), SCR-075 (decision 4, two views)
 - Protected parts touched (B0.9): the EVP semantics (B5.3), in the order of two frames; no byte of a frame changes. INV-2 is read more widely (question 2 for the CEO). No invariant's words change
-- Human review needed: the CTO; the CEO for the two questions at the end. No cryptography is chosen: the keyed hash and the signature are SCR-088's
+- Human review needed: the CTO. The CEO answered the two owner questions on [2027-01-01](#for-the-ceo-two-questions). No cryptography is chosen: the keyed hash and the signature are SCR-088's
 - Sources: `spec/SPEC.md` B1.2, B5.1, B5.4; SCR-005, 033, 057, 059, 060, 061, 072, 073, 075, 078, 088, 097 (accepted); SCR-004, part b (accepted); part a (accepted); `adr/000-decisions.md` (H32); the CEO's directive of 2026-12-28; `plan/tasks/T24.md`, `T15.md`, `T47.md`; `crates/inkfold-signed/src/directory.rs`, `crates/edge-out/src/dkim.rs`, `crates/inkfold-mta/src/queue.rs`; RFC 5322. **Proposed only, and named so where used:** ADR-013, ADR-018.
 - Line numbers: `main` at `6af24ba3`, written as in part a; for SCR-004 (`004:496`) `main` at `b113aadf`, because its part b came in between. `dir` is `docs/company/directives/2026-12-28-architecture-decision.md`, `a18` is `adr/018-permission-to-send.md`
 
@@ -588,7 +588,7 @@ No program can make an alias: `create` waits (`T47:85`), and part a makes primar
 
 | Invariant | Under part b |
 |---|---|
-| INV-2 | SCR-088 read it so that `dir_key` may lie in a file and in two other processes of the edge than `edge-keyd` (`088:128`). `edge-out` is a third. It is no user's key and opens no mail. **A wider reading, so the CEO's (question 2)** |
+| INV-2 | SCR-088 read it so that `dir_key` may lie in a file and in two other processes of the edge than `edge-keyd` (`088:128`). `edge-out` is a third. It is no user's key and opens no mail. **A wider reading, with the CEO’s scoped answer recorded under [question 2](#for-the-ceo-two-questions)** |
 | INV-4 | Not weakened and not proven here: the device's signature inside the message is SCR-004's |
 | INV-5 | The two addresses, the header and the Directory are read under a `Budget` |
 | INV-7 | No address, HMAC, domain or name in a log, an error, an audit entry or a `Debug` |
@@ -669,7 +669,7 @@ The CTO gives the new ids. **None is released by this text.**
 | S1 | Is a row of the Directory the right to send, for test installs? | Yes; grants before real mail | high | The CEO's answer to question 1 |
 | S2 | Must the envelope sender and `From` be one address? | Yes | medium-high | Somebody needs bounces at another own address |
 | S3 | `Sender` and `Resent-*` refused, `Reply-To` and names free, but no `@` in a name? | Yes. The first two are outside the signature. **The name is the CTO's choice of three:** no rule (then B3, test 4, the text for B5.4 and the note to the CEO lose the exception); the raw bytes only (cheap, and a changed app gets past it with an encoded word); **decoded (recommended,** since only this holds against a changed app; it costs a decoder at the edge, under a `Budget`, and T24e grows by about an S, *judgment*) | medium-high; `Resent-*` and the `@` medium | A member needs "redirect" |
-| S4 | A second folder for `edge-out`, and not the socket (B5, (d))? | Yes. Until question 2 is answered it can only be a working reading | medium-high | The CEO's answer to question 2; or a lookup key in `edge-keyd` (ADR-013) comes first |
+| S4 | A second folder for `edge-out`, and not the socket (B5, (d))? | Yes. Before the CEO’s answer on [2027-01-01](#for-the-ceo-two-questions) it could only be a working reading | medium-high | The CEO's answer to question 2; or a lookup key in `edge-keyd` (ADR-013) comes first |
 | S5 | Both rules of the order, and `Later` while the newest Directory is refused? | Yes, with the mark in memory (rule 1) and the cost for repeats (S9) | medium | A `Submit` that waits measurably delays incoming mail |
 | S6 | Check again before each attempt, and then every recipient without a final outcome fails at once? | Yes | medium-high | |
 | S7 | `Later` for a domain without `dkim[]`? | Yes, 3,600 s. A refusal for good for a fault of the install is the worse error | medium | The repeated transfer costs too much on a slow home line: then `Refused` |
@@ -686,6 +686,8 @@ The CTO gives the new ids. **None is released by this text.**
 | (c) An owner gets it | Somebody is told. But an owner then reads to whom a member wrote: against INV-11, so not without the CEO |
 
 ## For the CEO: two questions
+
+**2027-01-01 owner decision note.** The CEO answered yes to both questions within their stated scope. The [decision log](../docs/company/decisions.md) records both answers. Part b remains proposed. SCR-088 P8 remains a separate question before real mail.
 
 1. **When someone is invited with an address, may they send from it at once, with no separate permission?** *I recommend yes.* You asked for explicit permission to send from each address, and I read the invite as that permission for the member's main address. Extra addresses do not exist yet. When they come, whoever makes one will have to say whether it may send.
 2. **May a third program on the rented server read the key that recognises your addresses?** Two programs there can read it today, in test installs. The one that sends mail needs it to check that a member uses only their own address. The key opens no mail. Whoever breaks into that program could test guesses at your addresses. *I recommend yes for test installs.* It goes together with a question on the same key that is already owed to you before real mail (SCR-088, P8): may this key lie in a file on the rented server at all?

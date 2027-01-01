@@ -839,6 +839,15 @@ pub enum OwnerRemoved {
     Used,
 }
 
+fn foundation_exists(conn: &Connection) -> Result<bool, SystemError> {
+    exists(
+        conn,
+        "SELECT 1 FROM main.directory UNION ALL SELECT 1 FROM main.domain \
+         UNION ALL SELECT 1 FROM main.account",
+        [],
+    )
+}
+
 /// `system.db` for `inkfoldmail init`, on the host and with the vault stopped (SCR-070, decision 9). Once an account
 /// is active, it can read the install and repeat the same install write.
 pub struct Founding(pub(super) SystemDb);
@@ -963,6 +972,19 @@ impl Founding {
         })
     }
 
+    /// Whether ordinary founding can proceed: the directory, domain and account tables are all empty.
+    ///
+    /// Call with both vault daemon locks held, before writing setup files. A true answer describes the
+    /// current read and grants no write authority. [`Self::found`] checks again in its transaction.
+    ///
+    /// # Errors
+    ///
+    /// A failure of `SQLite`.
+    pub fn can_found(&self) -> Result<bool, SystemError> {
+        let reader = lock(&self.0.reader);
+        Ok(!foundation_exists(&reader)?)
+    }
+
     /// Makes, in one transaction, the key of the Directory, the domains as `pending`, and the invite of the first owner
     /// with their primary address; gives the second at which the invite is over. **Only this writes the key,** which
     /// the caller draws from the random source of the system. Run again it is refused whole, whatever it is given.
@@ -990,12 +1012,7 @@ impl Founding {
         step: &mut dyn FnMut(),
     ) -> Result<Result<i64, FoundRefusal>, SystemError> {
         write(&self.0, step, |transaction, step| {
-            if exists(
-                transaction,
-                "SELECT 1 FROM main.directory UNION ALL SELECT 1 FROM main.domain \
-                 UNION ALL SELECT 1 FROM main.account",
-                [],
-            )? {
+            if foundation_exists(transaction)? {
                 return Ok(Err(FoundRefusal::Again));
             }
             if !(1..=DOMAINS).contains(&domains.len())

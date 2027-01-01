@@ -388,11 +388,13 @@ impl Rig {
             probe.shutdown().await.unwrap();
             assert_eq!(probe.read(&mut [0]).await.unwrap(), 0);
             loop {
-                let spooled = lock(&self.spooled);
-                if spooled.ended == spooled.connections {
-                    return spooled.connections - 1;
+                let (ended, connections) = {
+                    let spooled = lock(&self.spooled);
+                    (spooled.ended, spooled.connections)
+                };
+                if ended == connections {
+                    return connections - 1;
                 }
-                drop(spooled);
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };
@@ -856,14 +858,14 @@ async fn a_member_opens_the_record_and_the_seal_holds() {
         assert_eq!(record.epoch, EPOCH);
         let mut out = Vec::new();
         let body = open_message(pkesk, seipd, &secret, &mut out, &mut budget());
-        if record.account != BOB {
-            body.unwrap();
-            assert_eq!(out, text);
-        } else {
+        if record.account == BOB {
             // Bob's record is not for Alice: neither the body nor the envelope. His certificate has no secret half here.
             assert!(body.is_err());
             let alice = xwing("sk", pair(&ALICE));
             assert!(open_envelope(&rig, record, &alice).is_none());
+        } else {
+            body.unwrap();
+            assert_eq!(out, text);
         }
         // The routing record by its bytes (SCR-047): version, account, Junk, hour, bucket 256 KiB, id.
         let mut routing = vec![1];
@@ -1004,7 +1006,7 @@ async fn the_staged_message_is_gone_before_the_last_signature() {
 /// second record ahead. No body does.
 #[test]
 fn the_pipe_is_smaller_than_the_smallest_body() {
-    assert!(PIPE < usize::try_from(BUCKET_SIZES[0]).unwrap());
+    assert!(PIPE < BUCKET_SIZES[0]);
 }
 
 /// One record ahead and no more: the first record is taken whole, with its signature, and then nothing is taken. The

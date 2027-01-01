@@ -209,5 +209,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [181](181-t47b1a-changed-tests.md) | none | Card T47b1a: three startup test cases cover the shared database reference, authenticated reads and account isolation for `Key/get`. `Key/set` is the unknown-method witness | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [182](182-t20d3c-idle-measurement.md) | none | T20d3c adds Linux idle CPU and RSS samples to the existing ignored 250-account test. Existing assertions stay | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [196](196-t31a4-running-vault-login.md) | none | T31a4 adds one disposable login, Session and Inbox test using the real vault daemons. A1 protects its transient buffers and keeps existing test witnesses | Accepted by the CTO under the CEO's delegation, 2027-01-01, with A1 |
+| [237](237-t31a4-fixture-and-repository-checks.md) | none | T31a4 declares its existing login fixture as an ordinary Rust module and reads the bare Cargo feature list in the existing repository check | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

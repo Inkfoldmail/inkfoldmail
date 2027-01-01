@@ -11,9 +11,10 @@ Retain the original checked caller while the handlers use its projections. If `M
 | File under `crates/vault-core/src/` | Existing assertion retained |
 |---|---|
 | `callers/tests/fixture.rs` | The actual checked gate caller supplies the same account, role and device. |
+| `administration/tests.rs:109` | Borrow the existing checked caller at `methods.of`; preserve the full administration request, response and assertions. |
 | `http/tests/api.rs` | The handler compares the same account text, owning only that projection if necessary. |
 | `http/tests/blobs.rs` | The route records method construction exactly as before. |
 | `http/joining/tests.rs`, `http/open/tests/fixture.rs` | Existing named routes and their refusals retain every assertion. |
 | `methods/tests.rs` and its submodules; `http/tests/push.rs` | Existing direct method calls borrow the fixture caller and preserve all dispatch, standing, member-origin, transaction and account assertions. |
 
-Add separate completion tests for the once-only original-caller handoff, dropped reply, committed-only result, and successful logout/revoke-fixture invalidation. Leave existing startup TLS count and Key/set unknown-method witness intact. The request changes no gate authority, logout outcome, production dispatch, startup exposure, queue or link. The later activation grant still belongs to the parent card and SCR-203.
+Add separate completion tests for the once-only gate-derived caller, dropped reply, confirmed commit and actual successful `gate.log_out` in `Callers::log_out` with synthetic fixtures. Inject revocation only in the observer fixture. A request generation is captured before work can wait, invalidated results and stale cleanup cannot act, and a freshly checked generation of the same device can complete. Prove bounded tracking and cleanup as specified in the card; keep one K2 place per account, at most 250 × 16,384 bytes, and the 68-byte minimum. Run the default-feature all-targets check so the administration fixture is included. Leave existing startup TLS count and Key/set unknown-method witness intact. The request changes no gate authority, logout outcome, production dispatch, startup exposure, queue or link. The later activation grant still belongs to the parent card and SCR-203.

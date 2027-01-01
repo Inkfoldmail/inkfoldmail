@@ -128,6 +128,8 @@ names inkfold-tenancy Routes vault-core edge-spool edge-smtpd
 # line for `Routed` names the crate that defines it.
 names inkfold-tenancy Routing inkfold-wire inkfold-jmap
 names inkfold-tenancy Routed inkfold-tenancy
+# Card T17d2 (granted by the CTO, 2026-12-31): vault-core reads `Routes::read`, so it matches its result.
+names inkfold-tenancy Routed vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
 # Card T32d: only the owner of a database file opens it. inkfold-authsvc owns auth.db (SCR-062).
@@ -295,6 +297,7 @@ dev-allow vault-core ed25519-dalek
 # Card T20d2: the link from the edge. inkfold-evp is allowed above; here for its pins, its times and `AuditHead`.
 allow vault-core inkfold-ingest
 # Card T25f; SCR-149: the reader of the signed record of a submission key.
+# Card T17d2: the Directory is written and signed here.
 allow vault-core inkfold-signed
 # Cards T28e1 and T28e2 (SCR-075, decision 2): the sandbox.
 allow vault-core landlock seccompiler libc

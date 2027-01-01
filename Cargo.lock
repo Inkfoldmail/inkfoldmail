@@ -2152,7 +2152,9 @@ name = "inkfold-tenancy"
 version = "0.0.0"
 dependencies = [
  "inkfold-audit",
+ "inkfold-signed",
  "rusqlite",
+ "zeroize",
 ]
 
 [[package]]

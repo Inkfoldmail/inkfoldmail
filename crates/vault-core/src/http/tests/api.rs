@@ -691,6 +691,13 @@ fn a_written_call_id_is_no_longer_than_it_was_sent() {
         (r"\/", "/"),
         (r"\u000a", r"\n"),
         (r"\u0001", r"\u0001"),
+        (r"\b", r"\b"),
+        (r"\f", r"\f"),
+        (r"\t", r"\t"),
+        (r"\r", r"\r"),
+        (r"\n", r"\n"),
+        (r#"\""#, r#"\""#),
+        (r"\\", r"\\"),
     ];
     let quota = |id: &str| call("Quota/get", ACCOUNT, "").replace(r#""c0""#, &format!(r#""{id}""#));
     on_loopback(async {

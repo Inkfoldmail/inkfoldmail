@@ -21,14 +21,14 @@ use tokio::time::sleep;
 
 #[cfg(feature = "test-install")]
 use crate::clients::{self, Clients};
-#[cfg(feature = "test-install")]
-use inkfold_obs::Registry;
 use crate::databases::PoolDatabases;
 use crate::edge_link::{self, Key, Lines, Socket, Unbound};
 use crate::health::{self, Health, State};
 use crate::reserve::{self, Fill};
 use crate::unlock;
 use crate::upkeep::{self, Sweeper};
+#[cfg(feature = "test-install")]
+use inkfold_obs::Registry;
 
 #[cfg(test)]
 mod fixtures;
@@ -257,7 +257,13 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
             None => health.set(State::Degraded),
         }
         step("serving");
-        tasks.spawn(link_task(socket, bind, Arc::clone(&health), accounts, insert));
+        tasks.spawn(link_task(
+            socket,
+            bind,
+            Arc::clone(&health),
+            accounts,
+            insert,
+        ));
         // The end of the process closes the databases: nothing here waits for a call into them.
         std::mem::forget((Arc::clone(&system), databases.clone(), store));
         tasks.spawn(upkeep::idle(
@@ -267,23 +273,7 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
             setup.look,
             Arc::clone(&health),
         ));
-        let wall = setup.wall;
-        let sweeper = Sweeper {
-            data: setup.data.clone(),
-            sweep,
-            // Once after the start and once a day, "with the old sets" (T20, OP-30).
-            accounts: Box::new(move || {
-                remove_old(&data, wall);
-                let ids = system.account_ids().ok()?;
-                Some(ids.into_iter().map(|id| AccountUuid(id.0)).collect())
-            }),
-            wall: setup.wall,
-            clock: setup.clock,
-            free: reserve::free,
-            random: setup.random,
-            routine_at: None,
-            progress: Arc::default(),
-        };
+        let sweeper = sweeper(setup, data, sweep, system);
         tasks.spawn(upkeep::sweeps(
             sweeper,
             setup.sweep_every,
@@ -294,6 +284,27 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
         tasks.join_next().await;
         error!("a task of the process ended");
     });
+}
+
+/// The sweep of the blobs, and with it the removal of old copies, once after the start and once a day.
+fn sweeper(setup: &Setup, data: PathBuf, sweep: SweepAccount, system: Arc<SystemDb>) -> Sweeper {
+    let wall = setup.wall;
+    Sweeper {
+        data: setup.data.clone(),
+        sweep,
+        // Once after the start and once a day, "with the old sets" (T20, OP-30).
+        accounts: Box::new(move || {
+            remove_old(&data, wall);
+            let ids = system.account_ids().ok()?;
+            Some(ids.into_iter().map(|id| AccountUuid(id.0)).collect())
+        }),
+        wall: setup.wall,
+        clock: setup.clock,
+        free: reserve::free,
+        random: setup.random,
+        routine_at: None,
+        progress: Arc::default(),
+    }
 }
 
 /// Binds the listener for clients and serves it, unless it is held back. `marks` is `restored` and
@@ -396,10 +407,16 @@ struct Opened {
     store: Arc<AccountStore>,
     sweep: SweepAccount,
     /// The mark `restored` is there: no client is answered (T20d3, OP-2).
-    #[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+    #[cfg_attr(
+        not(any(test, feature = "test-install")),
+        expect(dead_code, reason = "a release serves nothing (O-31)")
+    )]
     restored: bool,
     /// The mark `routes-unconfirmed` is there: the same.
-    #[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+    #[cfg_attr(
+        not(any(test, feature = "test-install")),
+        expect(dead_code, reason = "a release serves nothing (O-31)")
+    )]
     routes_unconfirmed: bool,
 }
 

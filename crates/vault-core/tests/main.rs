@@ -9,7 +9,10 @@ use std::process::Command;
 #[cfg(test)]
 #[cfg(unix)]
 #[path = "../src/start/fixtures.rs"]
-#[cfg_attr(not(feature = "test-install"), expect(dead_code, reason = "a release has no client key"))]
+#[cfg_attr(
+    not(feature = "test-install"),
+    expect(dead_code, reason = "a release has no client key")
+)]
 mod fixtures;
 
 #[test]

@@ -112,7 +112,9 @@ pub fn held(clients: &Clients, restored: bool, routes_unconfirmed: bool) -> Opti
         (true, true) => Held::BothMarks,
     };
     match held {
-        Held::Restored => warn!("the listener for clients is not opened: the mark restored is there"),
+        Held::Restored => {
+            warn!("the listener for clients is not opened: the mark restored is there");
+        }
         Held::RoutesUnconfirmed => {
             warn!("the listener for clients is not opened: the mark routes-unconfirmed is there");
         }
@@ -160,7 +162,12 @@ pub fn serve(
     let logins = Logins::new(auth, parts.registry).ok()?;
     let wall = parts.wall;
     // Whole seconds since 1970. A clock before that gives 0.
-    let clock = move || wall().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let clock = move || {
+        wall()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+    };
     let callers = Callers::new(
         Arc::clone(parts.system),
         logins,

@@ -8,9 +8,9 @@ use inkfold_tenancy::system::{self as tenancy, ReusedDevice};
 use inkfold_wire::{AccountId, DeviceId};
 
 use super::*;
-use crate::methods::Standing;
 use crate::callers::tests::fixture::{ANNA, OWNER, PHONE, plain_store, system_db};
 use crate::http::tls::tests::{CLIENT_KEY, VALID, certificate};
+use crate::methods::Standing;
 
 fn folder(name: &str) -> PathBuf {
     let data = std::env::temp_dir().join(format!("t20d3-{name}-{}", std::process::id()));
@@ -85,7 +85,11 @@ fn what_holds_the_listener_back() {
     let tailnet = clients("127.0.0.1:443");
     assert!(tailnet.below_1024());
     for (port, below) in [(0, false), (1, true), (1023, true), (1024, false)] {
-        assert_eq!(clients(&format!("127.0.0.1:{port}")).below_1024(), below, "{port}");
+        assert_eq!(
+            clients(&format!("127.0.0.1:{port}")).below_1024(),
+            below,
+            "{port}"
+        );
     }
     assert_eq!(tailnet.port(), Some(443));
     let public = Clients {
@@ -93,9 +97,15 @@ fn what_holds_the_listener_back() {
         ..tailnet.clone()
     };
     assert_eq!(public.port(), None);
-    assert!(matches!(held(&public, false, false), Some(Held::PublicMode)));
+    assert!(matches!(
+        held(&public, false, false),
+        Some(Held::PublicMode)
+    ));
     assert!(held(&tailnet, false, false).is_none());
     assert!(matches!(held(&tailnet, true, false), Some(Held::Restored)));
-    assert!(matches!(held(&tailnet, false, true), Some(Held::RoutesUnconfirmed)));
+    assert!(matches!(
+        held(&tailnet, false, true),
+        Some(Held::RoutesUnconfirmed)
+    ));
     assert!(matches!(held(&tailnet, true, true), Some(Held::BothMarks)));
 }

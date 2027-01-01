@@ -672,13 +672,19 @@ fn a_link_that_cannot_listen_is_a_refusal() {
     let number = port.to_string();
     let mut started = start(&home, &[(PORT, &number)]);
     until("the line", || {
-        started.log().contains("message=\"the link cannot listen: it is tried again\"")
+        started
+            .log()
+            .contains("message=\"the link cannot listen: it is tried again\"")
     });
     until("degraded", || {
         let answer = home.health("GET /healthz");
         answer.is_some_and(|answer| answer.ends_with("{\"state\":\"degraded\"}"))
     });
-    assert!(started.child.try_wait().unwrap().is_none(), "{}", started.log());
+    assert!(
+        started.child.try_wait().unwrap().is_none(),
+        "{}",
+        started.log()
+    );
     drop(taken);
     serves(&home, &mut started);
     assert!(Edge::open(port, EDGE, &unhex(&certificate())).is_some());

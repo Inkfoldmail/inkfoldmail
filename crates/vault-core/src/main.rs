@@ -19,7 +19,10 @@ use inkfold_obs::{log_written_within, refuse};
 
 use start::{NAME, Setup};
 
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod callers;
 #[cfg(feature = "test-install")]
 mod clients;
@@ -29,28 +32,49 @@ mod clients;
 )]
 mod conversation;
 mod databases;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod devices;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod download;
 mod edge_link;
 #[cfg(test)]
 mod fakes;
 mod health;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod http;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T37f calls it"))]
 mod links;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod logins;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod methods;
 mod names;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T25c has the sender"))]
 mod outbox;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod places;
-#[cfg_attr(not(test), expect(dead_code, reason = "only tests refuse a caller that has no device"))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only tests refuse a caller that has no device")
+)]
 mod ports;
 mod reserve;
 mod sandbox;
@@ -62,9 +86,15 @@ mod standing;
 mod start;
 mod unlock;
 mod upkeep;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod upload;
-#[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
+#[cfg_attr(
+    not(any(test, feature = "test-install")),
+    expect(dead_code, reason = "a release serves nothing (O-31)")
+)]
 mod upload_store;
 
 /// The directory of the health socket, which the deployment has made (SCR-102, decision 4).

@@ -14,8 +14,8 @@ use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use super::link::{Edge, Record, Said, accounts, free_port, older, store};
 use super::*;
 use crate::callers::tests::fixture::{
-    ANNA, ANNAS, API, OWNER, OWNERS, PHONE, Reply, Route, SESSION, State, Token,
-    Vault as Signer, Who, public, says, sha256, system_db,
+    ANNA, ANNAS, API, OWNER, OWNERS, PHONE, Reply, Route, SESSION, State, Token, Vault as Signer,
+    Who, public, says, sha256, system_db,
 };
 use crate::http::tls::tests::{Known, VALID, certificate};
 use crate::logins::fake::Fake;
@@ -98,14 +98,16 @@ fn auth() -> (Arc<Mutex<State>>, Fake) {
 
 /// A started vault with its members, and no more waited for than these variables ask.
 fn launch(home: Home, variables: &[(&str, &str)]) -> Served {
-    let (state, fake) = auth();
+    let (state, mut fake) = auth();
+    // Where the sandbox of the child lets it connect: the socket in the folder `auth-core` of the home.
+    let socket = home.path("auth-core/socket");
+    fs::rename(&fake.socket, &socket).unwrap();
+    fake.socket = socket;
     let (client, link) = (free_port(), free_port());
     let (client_port, link_port) = (client.to_string(), link.to_string());
-    let socket = fake.socket.display().to_string();
     let mut all = vec![
         (CLIENT_PORT, client_port.as_str()),
         (PORT, link_port.as_str()),
-        (AUTH_SOCKET, socket.as_str()),
     ];
     all.extend_from_slice(variables);
     let started = start(&home, &all);
@@ -208,7 +210,14 @@ impl Served {
     fn ask_once(&self, who: Who, route: Route<'_>) -> (Reply, Vec<u8>) {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let jti = format!("jti-once-{}-{}", route.path, now.as_nanos());
-        self.send(&Signer::signed_at(who, who.seed, route, None, now.as_secs(), &jti))
+        self.send(&Signer::signed_at(
+            who,
+            who.seed,
+            route,
+            None,
+            now.as_secs(),
+            &jti,
+        ))
     }
 
     /// The methods `calls`, as the API hears them.
@@ -221,9 +230,15 @@ impl Served {
 
     /// The bytes that the account has used, by `Quota/get`.
     fn used(&self, who: Who) -> String {
-        let call = format!(r#"["Quota/get",{{"accountId":"{}","ids":null}},"q"]"#, who.id());
+        let call = format!(
+            r#"["Quota/get",{{"accountId":"{}","ids":null}},"q"]"#,
+            who.id()
+        );
         let (reply, _) = self.api(who, &call);
-        let at = reply.body.find(r#""used":"#).unwrap_or_else(|| panic!("{}", reply.body));
+        let at = reply
+            .body
+            .find(r#""used":"#)
+            .unwrap_or_else(|| panic!("{}", reply.body));
         let rest = &reply.body[at + 7..];
         rest[..rest.find([',', '}']).unwrap()].to_owned()
     }
@@ -300,7 +315,10 @@ fn a_session_and_an_api_call_over_tls() {
             assert!(!body.contains(not_served), "{not_served}: {body}");
         }
         // A real method of the store, and one that this version does not have.
-        let mailboxes = format!(r#"["Mailbox/get",{{"accountId":"{}","ids":null}},"m"]"#, who.id());
+        let mailboxes = format!(
+            r#"["Mailbox/get",{{"accountId":"{}","ids":null}},"m"]"#,
+            who.id()
+        );
         let (reply, _) = vault.api(who, &mailboxes);
         assert!(reply.body.contains(r#""inbox""#), "{}", reply.body);
         let keys = format!(r#"["Key/get",{{"accountId":"{}"}},"k"]"#, who.id());
@@ -385,7 +403,8 @@ fn inv_11_the_matrix_on_the_running_server() {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    let byte = |byte: &u8| [byte >> 4, byte & 15].map(|half| char::from_digit(half.into(), 16).unwrap());
+    let byte =
+        |byte: &u8| [byte >> 4, byte & 15].map(|half| char::from_digit(half.into(), 16).unwrap());
     bytes.iter().flat_map(byte).collect()
 }
 
@@ -393,7 +412,9 @@ fn hex(bytes: &[u8]) -> String {
 /// name the private trait that holds them, so they are read from its source.
 fn paths_of_vault_auth() -> Vec<&'static str> {
     let source = include_str!("../../../../../inkfold-authsvc/src/gate/joining.rs");
-    let lists = source.split("const PATHS: &'static [&'static str] = &[").skip(1);
+    let lists = source
+        .split("const PATHS: &'static [&'static str] = &[")
+        .skip(1);
     let lists = lists.map(|list| list.split(']').next().unwrap());
     lists
         .flat_map(|list| list.split('"').skip(1).step_by(2))
@@ -411,7 +432,11 @@ fn no_path_is_served_by_both_checks() {
     assert!(unknown.0.status.starts_with("404"), "{}", unknown.0.said());
     for path in theirs {
         let answer = vault.ask_once(ANNAS, post(path));
-        assert_eq!((answer.0.status, answer.1), (unknown.0.status.clone(), unknown.1.clone()), "{path}");
+        assert_eq!(
+            (answer.0.status, answer.1),
+            (unknown.0.status.clone(), unknown.1.clone()),
+            "{path}"
+        );
     }
     // Every path of this check asks for the token, and a proof alone is no credentials.
     let account = ANNAS.id();
@@ -420,7 +445,10 @@ fn no_path_is_served_by_both_checks() {
         ("POST", "/jmap".to_owned()),
         ("GET", "/jmap/ws".to_owned()),
         ("POST", format!("/jmap/upload/{account}")),
-        ("GET", format!("/jmap/download/{account}/{account}/application%2Foctet-stream/blob")),
+        (
+            "GET",
+            format!("/jmap/download/{account}/{account}/application%2Foctet-stream/blob"),
+        ),
         ("POST", "/auth/logout".to_owned()),
         ("POST", "/auth/password/start".to_owned()),
         ("POST", "/auth/password/finish".to_owned()),
@@ -430,7 +458,10 @@ fn no_path_is_served_by_both_checks() {
         );
         let (reply, _) = vault.send(request.as_bytes());
         assert!(reply.status.starts_with("401"), "{path}: {}", reply.said());
-        assert!(reply.fields.iter().any(|field| field.1.contains("DPoP")), "{path}");
+        assert!(
+            reply.fields.iter().any(|field| field.1.contains("DPoP")),
+            "{path}"
+        );
         assert!(!reply.said().contains("error"), "{path}: {}", reply.said());
     }
     vault.log_is_clean();
@@ -484,7 +515,10 @@ fn no_client(variables: &[(&str, &str)], marks: &[&str], line: &str) {
     let record = Record::new(1, ANNA[0]);
     assert_eq!(Edge::up(vault.link).deliver(&record), Said::Ack(1));
     let log = vault.started.log();
-    let lines: Vec<_> = log.lines().filter(|l| l.contains("is not opened")).collect();
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("is not opened"))
+        .collect();
     assert_eq!(lines.len(), 1, "{log}");
     assert!(lines[0].contains(line), "{line}: {log}");
     vault.log_is_clean();
@@ -585,8 +619,13 @@ fn an_upload_that_a_kill_interrupts() {
     assert_ne!(charged, "0");
 
     // Half of a body, and the process is killed while it writes it.
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-    let (first, _) = vault.send(&Signer::signed_at(ANNAS, ANNAS.seed, SESSION, None, now, "jti-a"));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let (first, _) = vault.send(&Signer::signed_at(
+        ANNAS, ANNAS.seed, SESSION, None, now, "jti-a",
+    ));
     let nonce = first.nonce().unwrap().to_owned();
     let body = leaked("x".repeat(200_000));
     let request = Signer::signed_at(
@@ -609,18 +648,13 @@ fn an_upload_that_a_kill_interrupts() {
     // The next start sweeps, and finds nothing damaged: the charge is that of what is there.
     let port = vault.client.to_string();
     let link = vault.link.to_string();
-    let socket = vault.fake.socket.display().to_string();
-    vault.started = start(
-        &vault.home,
-        &[
-            (CLIENT_PORT, &port),
-            (PORT, &link),
-            (AUTH_SOCKET, &socket),
-        ],
-    );
+    vault.started = start(&vault.home, &[(CLIENT_PORT, &port), (PORT, &link)]);
     serves(&vault.home, &mut vault.started);
     until("the sweep", || {
-        vault.started.log().contains("a sweep of all accounts has ended")
+        vault
+            .started
+            .log()
+            .contains("a sweep of all accounts has ended")
     });
     let log = vault.started.log();
     assert!(!log.contains("were not swept or are damaged"), "{log}");

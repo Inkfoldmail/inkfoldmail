@@ -115,7 +115,13 @@ fn vault(second: bool) -> Place {
         chown(&auth, Some(AUTH), Some(AUTH)).unwrap();
     }
     symlink(auth.join("auth.db"), data.join("link")).unwrap();
-    for folder in ["data", "data/accounts", "data/snapshots", "run", "auth-core"] {
+    for folder in [
+        "data",
+        "data/accounts",
+        "data/snapshots",
+        "run",
+        "auth-core",
+    ] {
         chown(root.join(folder), Some(CORE), Some(CORE)).unwrap();
         mode(&root.join(folder), 0o700);
     }

@@ -234,9 +234,6 @@ const PUBLIC_MODE: &str = "T20D_PUBLIC_MODE";
 /// Set to have a certificate for clients that is not that of the key.
 #[cfg(feature = "test-install")]
 const OTHER_CERTIFICATE: &str = "T20D_OTHER_CERTIFICATE";
-/// The socket of the fake `vault-auth`, if not the one in the folder `auth-core` of the home.
-#[cfg(feature = "test-install")]
-const AUTH_SOCKET: &str = "T20D_AUTH_SOCKET";
 
 #[cfg(feature = "test-install")]
 fn clients(dir: &Path) -> crate::clients::Clients {
@@ -267,8 +264,7 @@ fn clients_of(dir: &Path, port: u16) -> crate::clients::Clients {
             inkfold_config::Access::Tailnet
         },
         certificate: Vec::new(),
-        auth_socket: env::var_os(AUTH_SOCKET)
-            .map_or_else(|| dir.join("auth-core/socket"), PathBuf::from),
+        auth_socket: dir.join("auth-core/socket"),
         auth_uid: rustix::process::getuid().as_raw(),
     }
 }

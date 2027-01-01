@@ -187,6 +187,18 @@ fn an_id_twice_in_destroy_is_answered_once() {
 }
 
 #[test]
+fn a_doubled_destroy_keeps_its_first_place() {
+    let vault = Vault::new();
+    two(&vault);
+    vault.mailbox(1, None, None);
+    vault.mailbox(1, None, Some(3));
+    assert_eq!(
+        set(&vault, r#","destroy":["m4","m3","m4"]"#),
+        done((4, 6), &[("destroyed", r#"["m4","m3"]"#)])
+    );
+}
+
+#[test]
 fn an_id_in_update_and_destroy_is_destroyed() {
     let vault = Vault::new();
     two(&vault);
@@ -205,6 +217,17 @@ fn an_id_in_update_and_destroy_is_destroyed() {
 fn what_the_vault_defaulted_is_in_created() {
     let vault = Vault::new();
     two(&vault);
+    let stored = [
+        r#""role":null,"encName":"AQ","parentId":null,"sort":0"#,
+        r#""role":null,"encName":"AQ","parentId":null,"sort":0"#,
+        r#""role":"sent","encName":"AQ","parentId":null,"sort":0"#,
+        r#""role":null,"encName":"AQ","parentId":null,"sort":0"#,
+        r#""role":null,"encName":"AQ","parentId":"m1","sort":0"#,
+        r#""role":null,"encName":"AQ","parentId":null,"sort":0"#,
+        r#""role":null,"encName":"AQ","parentId":null,"sort":3"#,
+        r#""role":"drafts","encName":"AQ","parentId":null,"sort":0"#,
+        r#""role":"archive","encName":"AQ","parentId":null,"sort":0"#,
+    ];
     for (n, (sent, told)) in [
         ("", r#","role":null,"parentId":null,"sort":0"#),
         (r#","role":null"#, r#","parentId":null,"sort":0"#),
@@ -213,10 +236,13 @@ fn what_the_vault_defaulted_is_in_created() {
         (r#","parentId":"m1""#, r#","role":null,"sort":0"#),
         (r#","sort":0"#, r#","role":null,"parentId":null"#),
         (r#","sort":3"#, r#","role":null,"parentId":null"#),
+        (r#","role":"drafts""#, r#","parentId":null,"sort":0"#),
+        (r#","role":"archive""#, r#","parentId":null,"sort":0"#),
     ]
     .into_iter()
     .enumerate()
     {
+        let stored = stored[n];
         let n = i64::try_from(n).unwrap();
         let mailbox = number('m', 3 + n);
         let created = format!(r#"{{"k":{{"id":"{mailbox}"{told}}}}}"#);
@@ -228,7 +254,29 @@ fn what_the_vault_defaulted_is_in_created() {
             done((2 + n, 3 + n), &[("created", &created)]),
             "{sent}"
         );
+        let listed = vault.answer(1, "Mailbox/get", &format!(r#","ids":["{mailbox}"]"#));
+        assert!(
+            listed.contains(&format!(r#""id":"{mailbox}",{stored}"#)),
+            "{sent}: {listed}"
+        );
     }
+}
+
+#[test]
+fn each_update_of_two_gets_its_own_result() {
+    let vault = Vault::new();
+    two(&vault);
+    let not_updated = format!(r#"{{"m2":{}}}"#, property("parentId"));
+    assert_eq!(
+        set(
+            &vault,
+            r#","update":{"m1":{"sort":5},"m2":{"parentId":"m99"}}"#
+        ),
+        done(
+            (2, 3),
+            &[("updated", r#"{"m1":null}"#), ("notUpdated", &not_updated)]
+        )
+    );
 }
 
 #[test]

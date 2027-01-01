@@ -188,6 +188,22 @@ fn one_entry_of_three_fails_and_leaves_no_trace() {
 }
 
 #[test]
+fn each_update_of_two_gets_its_own_result() {
+    let vault = with_mail(2);
+    let not_updated = format!(r#"{{"e2":{BAD_MAILBOXES}}}"#);
+    assert_eq!(
+        set(
+            &vault,
+            r#","update":{"e1":{"keywords/$seen":true},"e2":{"mailboxIds/m9":true}}"#
+        ),
+        done(
+            (2, 3),
+            &[("updated", r#"{"e1":null}"#), ("notUpdated", &not_updated)]
+        )
+    );
+}
+
+#[test]
 fn four_keys_are_one_change_and_null_takes_away() {
     let vault = with_mail(1);
     let hint = hint_text([7; 32]);

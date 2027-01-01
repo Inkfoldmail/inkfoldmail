@@ -574,17 +574,22 @@ fn a_partition_at_each_step_of_a_record_loses_nothing() {
     for seed in SEEDS {
         let plan = partition_plan(seed);
         let edge = Edge::start(World::new());
-        let mut link = new_link();
         for (case, step) in (0u16..).zip(plan) {
             eprintln!("seed {seed}: {step:?}");
             let net = Net::new(&edge.world, [step]);
+            // Each case has a runtime of its own, and so a window of its own.
+            let mut link = new_link();
             paused(async {
                 let records = [(key(case * 2, 1), 150_000), (key(case * 2 + 1, 1), 900)];
                 edge.store(records);
                 linked(&edge, &mut link, &net, all_done(&edge)).await;
             });
             net.check_arrivals();
-            assert_eq!(net.0.state().fired.len(), 1, "the place was not reached");
+            let state = net.0.state();
+            assert_eq!(state.fired.len(), 1, "the place was not reached");
+            let cut = step.then == Then::Hold(Repair::Cut);
+            assert_eq!(state.cuts, usize::from(cut), "the repair");
+            assert!(!cut || state.conns.len() >= 2, "no new connection");
         }
         assert_eq!(edge.notices(), []);
     }
@@ -636,17 +641,18 @@ fn a_vault_that_is_away_for_three_days_gets_every_record_afterwards() {
                     edge.store([(key(record, 1), 5000)]);
                 }
                 tokio::time::sleep_until(began + seconds(THREE_DAYS)).await;
-                // The waits stay at 600 s at most: 438 attempts refused, 418 unanswered.
+                // A link was up, so the first attempt comes 5 s after the loss: at 5, 15, 35, 75, 155, 315 and 635 s
+                // and then every 600 s, the longest wait. An unanswered attempt takes 30 s more.
                 let attempts = net.0.state().attempts.len() - had;
-                assert!((400..=450).contains(&attempts), "{attempts} attempts");
+                assert_eq!(attempts, if connect == Fail::Refused { 437 } else { 417 });
                 net.0.repair(false);
                 all_done(&edge).await;
-                // A link that came up sets the wait back, so a short outage has several attempts.
+                // A link that came up sets the wait back: a short outage has five attempts, answered or not.
                 net.cut(connect);
                 let had = net.0.state().attempts.len();
                 sleep(seconds(300)).await;
                 let attempts = net.0.state().attempts.len() - had;
-                assert!(attempts >= 4, "{attempts} attempts in 300 s");
+                assert_eq!(attempts, 5, "attempts in 300 s");
                 edge.store([(key(100, 1), 5000)]);
                 net.0.repair(false);
                 all_done(&edge).await;
@@ -661,10 +667,11 @@ fn a_vault_that_is_away_for_three_days_gets_every_record_afterwards() {
 
 #[test]
 fn a_lost_ack_brings_a_duplicate_that_is_stored_once_and_then_deleted() {
-    for lost in [1, 2] {
+    // At `Whole` the edge wrote the whole record and the vault stored nothing.
+    for (lost, at) in [(1, Place::Whole), (1, Place::Stored), (2, Place::Stored)] {
         let edge = Edge::start(World::new());
         let cut = Step {
-            at: Place::Stored,
+            at,
             then: Then::Cut,
             connect: Fail::Refused,
             after: Duration::ZERO,
@@ -685,6 +692,7 @@ fn a_lost_ack_brings_a_duplicate_that_is_stored_once_and_then_deleted() {
         net.check_arrivals();
         let state = net.0.state();
         assert_eq!(state.arrived[&record], lost + 1);
+        assert_eq!(state.unanswered[&record], lost);
         assert_eq!(state.new[&record], 1);
         assert_eq!(state.fired.len(), lost);
         assert!(edge.world.dir.is_empty());
@@ -727,7 +735,9 @@ fn repeated_reconnects_under_load_deliver_each_record() {
             linked(&edge, &mut link, &net, all_done(&edge)).await;
         });
         net.check_arrivals();
-        cuts += net.0.state().cuts;
+        let state = net.0.state();
+        assert!(state.conns.len() > state.cuts, "a cut ended no connection");
+        cuts += state.cuts;
         assert_eq!(edge.notices(), []);
     }
     // Not all places are reached, but most runs are cut several times.
@@ -770,6 +780,39 @@ fn a_held_network_ends_the_link_at_its_silent_time() {
         net.check_arrivals();
         assert_eq!(edge.notices(), []);
     }
+}
+
+#[test]
+fn a_record_sent_three_times_into_silence_waits_before_its_fourth_sending() {
+    let hold = Step {
+        at: Place::Whole,
+        then: Then::Hold(Repair::Never),
+        connect: Fail::Refused,
+        after: Duration::ZERO,
+    };
+    let edge = Edge::start(World::new());
+    let net = Net::new(&edge.world, [hold; 3]);
+    let mut link = new_link();
+    let sendings = || -> usize { net.0.state().conns.iter().map(|conn| conn.seen.len()).sum() };
+    paused(async {
+        edge.store([(key(1, 1), 900)]);
+        linked(&edge, &mut link, &net, async {
+            for ended in 1..=3 {
+                until(|| net.0.state().ended.len() == ended).await;
+                net.0.repair(false);
+            }
+            let (why, since) = net.0.state().ended[2];
+            assert_eq!((why, sendings()), (End::Silent, 3));
+            // The record's third step is 20 s, spread from its half to its whole. The link's own wait is only 5 s.
+            tokio::time::sleep_until(since + seconds(10) - TICK).await;
+            assert_eq!(sendings(), 3, "sent again too soon");
+            all_done(&edge).await;
+            assert_eq!(sendings(), 4);
+        })
+        .await;
+    });
+    net.check_arrivals();
+    assert_eq!(edge.notices(), []);
 }
 
 #[test]

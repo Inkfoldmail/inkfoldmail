@@ -150,8 +150,8 @@ pub struct Freshness<'a> {
     pub nonces: &'a [&'a str],
 }
 
-/// The `jti`s that one account has used, and the latest time it was given. One for each account: the
-/// caller keeps it and locks it over the one call of [`check`].
+/// The `jti`s that one device has used, and the latest time it was given. One for each registered device, and one of
+/// the account for callers without a device (SCR-091): the caller keeps it and locks it over the one call of [`check`].
 ///
 /// The [`Limits`] are the cache's and never change: under other limits, a proof whose entry has gone could be
 /// young again. New limits need a new cache, which ends every nonce of the account.
@@ -244,7 +244,8 @@ pub fn check(
 }
 
 /// [`check`] for a call that has no access token. The device is the one that the body names, so the caller
-/// has read the body. The cache is the one that the account's other requests use.
+/// has read the body. The cache is the one that the device's other requests use, or that of the account's callers
+/// without a device.
 ///
 /// `RevokedDevice` and `UnknownDevice` go to a sender who has shown nothing yet: the caller decides what a
 /// client may hear of them.

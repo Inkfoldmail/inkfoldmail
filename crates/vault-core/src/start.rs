@@ -11,13 +11,18 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use inkfold_config::Link;
-use inkfold_obs::{error, log_to_stderr, refuse, warn};
+use inkfold_obs::{error, info, log_to_stderr, refuse, warn};
 use inkfold_store::{AccountStore, AccountUuid, InsertDelivery, SweepAccount, database_path};
 use inkfold_tenancy::system::{AccountId, SystemAfterRestore, SystemDb, SystemError};
 use inkfold_tenancy::{Error, Migration, UpgradeError, remove_old_sets, upgrade_all};
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinSet;
+use tokio::time::sleep;
 
+#[cfg(feature = "test-install")]
+use crate::clients::{self, Clients};
+#[cfg(feature = "test-install")]
+use inkfold_obs::Registry;
 use crate::databases::PoolDatabases;
 use crate::edge_link::{self, Key, Lines, Socket, Unbound};
 use crate::health::{self, Health, State};
@@ -36,6 +41,10 @@ pub const NAME: &str = "vault-core";
 const OPEN_FILES: u64 = 8192;
 /// The length of the header of a database: a shorter file is none.
 const HEADER: u64 = 100;
+/// Between two tries to bind a link that cannot listen (T20d3, deliverable 10; a judgment).
+const LINK_AGAIN: Duration = Duration::from_secs(5);
+/// For the store's calls and the other blocking ones (T20, OP-30).
+const BLOCKING: usize = 128;
 /// How often `system.db` is opened while it is busy (T20, OP-30).
 const TRIES: u32 = 5;
 /// The migrations of an account database. There is version 1 alone, which *create* of the store makes, so this file is
@@ -54,6 +63,9 @@ pub struct Setup {
     /// The group that directory must have.
     pub operator_group: u32,
     pub link: Link,
+    /// What the clients are served with.
+    #[cfg(feature = "test-install")]
+    pub clients: Clients,
     /// The clock of the pool and of the idle timer: one that goes on while the host sleeps.
     pub clock: fn() -> Duration,
     /// How often idle accounts are closed.
@@ -88,19 +100,50 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
     unlock::log_marker();
     crate::sandbox::log_in_force();
     step("log");
-    // Step 6 hands the link's key on to step 8.
-    let key = match unlock::unlock(keys, &setup.link) {
-        Ok(key) => key,
-        Err(locked) => {
-            locked.log();
-            return ExitCode::FAILURE;
-        }
-    };
-    after_the_keys(setup, key)
+    // Step 6 hands the link's key on to step 8, and the TLS of clients, made before any port.
+    match unlocked(setup, keys) {
+        Ok(unlocked) => after_the_keys(setup, unlocked),
+        Err(code) => code,
+    }
+}
+
+/// What step 6 hands on.
+struct Unlocked {
+    link: Key,
+    #[cfg(feature = "test-install")]
+    tls: Arc<rustls::ServerConfig>,
+}
+
+/// Step 6, and for a test install the checks of the key and the port for clients. A refusal is written by then.
+#[cfg(feature = "test-install")]
+fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
+    let keys = unlock::unlock_both(keys, &setup.link, &setup.clients.certificate);
+    let keys = keys.map_err(|locked| {
+        locked.log();
+        ExitCode::FAILURE
+    })?;
+    if setup.clients.below_1024() {
+        return Err(Refusal::ClientPort.end());
+    }
+    let tls = setup.clients.tls(&keys.client);
+    let tls = tls.ok_or_else(|| Refusal::ClientKey.end())?;
+    Ok(Unlocked {
+        link: keys.link,
+        tls,
+    })
+}
+
+#[cfg(not(feature = "test-install"))]
+fn unlocked(setup: &Setup, keys: File) -> Result<Unlocked, ExitCode> {
+    let link = unlock::unlock(keys, &setup.link).map_err(|locked| {
+        locked.log();
+        ExitCode::FAILURE
+    })?;
+    Ok(Unlocked { link })
 }
 
 /// From step 7 on.
-fn after_the_keys(setup: &Setup, key: Key) -> ExitCode {
+fn after_the_keys(setup: &Setup, unlocked: Unlocked) -> ExitCode {
     step("unlock");
     let limit = open_files();
     if limit < OPEN_FILES {
@@ -132,17 +175,18 @@ fn after_the_keys(setup: &Setup, key: Key) -> ExitCode {
         return Refusal::ReserveNotPlain.end();
     }
     step("marks");
-    let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
+    let mut builder = Builder::new_current_thread();
+    let Ok(runtime) = builder.enable_all().max_blocking_threads(BLOCKING).build() else {
         return Refusal::Runtime.end();
     };
-    serve(&runtime, limit, setup, key);
+    serve(&runtime, limit, setup, unlocked);
     // Dropped in the usual way it would wait for a blocking call that may never return.
     runtime.shutdown_background();
     ExitCode::FAILURE
 }
 
 /// Steps 7d to 9, and the life of the process. It returns when the process has to end.
-fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
+fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
     runtime.block_on(async {
         let health = Arc::new(Health::new());
         let Some(listener) = health::bind(&setup.health) else {
@@ -174,18 +218,73 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
             store,
             sweep,
             insert,
+            #[cfg(feature = "test-install")]
+            restored,
+            #[cfg(feature = "test-install")]
+            routes_unconfirmed,
             ..
         } = opened;
-        // Step 8: only here, after every account is migrated and a restore is closed, does the link listen. The order
-        // of `Opening::open` stays: migrate, close, then listen here.
-        let socket = match Socket::bind(&setup.link, key, Lines::new(setup.clock)) {
-            Ok(socket) => socket,
+        // Step 8: only here, after every account is migrated and a restore is closed, is anybody listened to. The order
+        // of `Opening::open` stays: migrate, close, then listen here. The link first; the clients are the last socket.
+        let (link, key) = (setup.link.clone(), unlocked.link);
+        let lines = setup.clock;
+        let bind = move || Socket::bind(&link, copy_of(&key), Lines::new(lines));
+        let socket = match bind() {
+            Ok(socket) => Some(socket),
             Err(Unbound::Refused) => return Refusal::LinkRefused.log(),
-            Err(Unbound::NoSocket) => return Refusal::LinkSocket.log(),
+            Err(Unbound::NoSocket) => {
+                warn!("the link cannot listen: it is tried again");
+                None
+            }
         };
-        health.set(State::Serving);
+        // What a release does not have: it refuses at step 6.
+        #[cfg(not(feature = "test-install"))]
+        let accounts = true;
+        #[cfg(feature = "test-install")]
+        let (accounts, registry) = {
+            let registry = Registry::default();
+            let clients = &setup.clients;
+            let held = clients::held(clients, restored, routes_unconfirmed);
+            if held.is_none() {
+                let Some(bound) = clients::bind(clients.listen) else {
+                    return Refusal::ClientSocket.log();
+                };
+                let parts = clients::Parts {
+                    system: &system,
+                    store: &store,
+                    random: setup.random,
+                    wall: setup.wall,
+                    registry: &registry,
+                };
+                let Some(served) = clients::serve(clients, bound, unlocked.tls, &parts) else {
+                    return Refusal::Clients.log();
+                };
+                tasks.spawn(served);
+            }
+            (held.is_none(), registry)
+        };
+        match socket {
+            Some(_) => serving(&health, accounts),
+            None => health.set(State::Degraded),
+        }
         step("serving");
+        let linked = Arc::clone(&health);
         tasks.spawn(async move {
+            let socket = match socket {
+                Some(socket) => socket,
+                None => loop {
+                    sleep(LINK_AGAIN).await;
+                    match bind() {
+                        Ok(socket) => {
+                            info!("the link listens");
+                            serving(&linked, accounts);
+                            break socket;
+                        }
+                        // The certificates were good a moment ago, so only the socket is left to try.
+                        Err(Unbound::Refused | Unbound::NoSocket) => {}
+                    }
+                },
+            };
             step("link");
             edge_link::serve(socket, insert).await;
         });
@@ -221,10 +320,33 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
             setup.look,
             health,
         ));
+        // The one registry of counters, kept as long as the process. Nothing shows it yet (T20d3, OP-4).
+        #[cfg(feature = "test-install")]
+        let _registry = registry;
         // None of them ends by itself.
         tasks.join_next().await;
         error!("a task of the process ended");
     });
+}
+
+/// The link's key once more, for each try to bind.
+#[cfg(feature = "test-install")]
+fn copy_of(key: &Key) -> Key {
+    Arc::clone(key)
+}
+
+#[cfg(not(feature = "test-install"))]
+fn copy_of(_: &Key) -> Key {
+    Key
+}
+
+/// Step 9. With clients held back, by public mode or a mark of a restore, the vault is degraded.
+fn serving(health: &Health, accounts: bool) {
+    if accounts {
+        health.set(State::Serving);
+    } else {
+        health.set(State::Degraded);
+    }
 }
 
 /// Seconds since 1970. A clock before that gives 0, at which nothing is old.
@@ -251,11 +373,11 @@ struct Opened {
     databases: PoolDatabases,
     store: Arc<AccountStore>,
     sweep: SweepAccount,
-    /// The mark `restored` is there. Nothing reads it yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a later card of T30 reads it"))]
+    /// The mark `restored` is there: no client is answered (T20d3, OP-2).
+    #[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
     restored: bool,
-    /// The mark `routes-unconfirmed` is there. Nothing reads it yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a later card of T30 reads it"))]
+    /// The mark `routes-unconfirmed` is there: the same.
+    #[cfg_attr(not(any(test, feature = "test-install")), expect(dead_code, reason = "a release serves nothing (O-31)"))]
     routes_unconfirmed: bool,
 }
 
@@ -295,7 +417,15 @@ enum Refusal {
     /// With the code of `SQLite`, if there is one.
     Upgrade(Option<i32>),
     LinkRefused,
-    LinkSocket,
+    /// The key or the certificate for clients cannot be used.
+    #[cfg(feature = "test-install")]
+    ClientKey,
+    #[cfg(feature = "test-install")]
+    ClientPort,
+    #[cfg(feature = "test-install")]
+    ClientSocket,
+    #[cfg(feature = "test-install")]
+    Clients,
 }
 
 inkfold_obs::claim_carries_no_mail_data! {
@@ -305,9 +435,9 @@ inkfold_obs::claim_carries_no_mail_data! {
 
 /// One `error!` for each arm, whose message the log takes as a literal only.
 macro_rules! lines {
-    ($refusal:expr, $($variant:pat => $line:literal $(, $key:ident = $value:expr)?;)*) => {
+    ($refusal:expr, $($(#[$only:meta])? $variant:pat => $line:literal $(, $key:ident = $value:expr)?;)*) => {
         match $refusal {
-            $($variant => error!(concat!("refusing to start: ", $line) $(, $key = $value)?),)*
+            $($(#[$only])? $variant => error!(concat!("refusing to start: ", $line) $(, $key = $value)?),)*
         }
     };
 }
@@ -347,7 +477,14 @@ impl Refusal {
             Self::Upgrade(Some(code)) => "the databases cannot be brought to this version", code = code;
             Self::Upgrade(None) => "the databases cannot be brought to this version";
             Self::LinkRefused => "the certificates of the link cannot be used";
-            Self::LinkSocket => "the link cannot listen";
+            #[cfg(feature = "test-install")]
+            Self::ClientKey => "the key or the certificate for clients cannot be used";
+            #[cfg(feature = "test-install")]
+            Self::ClientPort => "the port for clients is below 1024";
+            #[cfg(feature = "test-install")]
+            Self::ClientSocket => "clients cannot be listened for";
+            #[cfg(feature = "test-install")]
+            Self::Clients => "the parts that serve clients cannot be made";
         );
     }
 

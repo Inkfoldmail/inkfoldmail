@@ -185,6 +185,14 @@ pub fn step(name: &str) {
         && let Some(dir) = env::var_os(CHILD).map(PathBuf::from)
     {
         let (data, health) = (dir.join("data"), dir.join("run"));
+        #[cfg(feature = "test-install")]
+        let (auth, client_port) = {
+            let clients = clients(&dir);
+            let auth = clients.auth_socket.parent().unwrap().to_path_buf();
+            (auth, clients.port())
+        };
+        #[cfg(not(feature = "test-install"))]
+        let (auth, client_port) = (dir.join("auth-core"), None);
         for folder in [
             &data,
             &data.join("accounts"),
@@ -201,6 +209,8 @@ pub fn step(name: &str) {
             data: &data,
             health: &health,
             link_port: link().vault.port(),
+            auth: &auth,
+            client_port,
         });
         // Nothing of `/proc` is in the view.
         assert!(
@@ -213,6 +223,53 @@ pub fn step(name: &str) {
 #[cfg(target_os = "linux")]
 fn threads() -> usize {
     fs::read_dir("/proc/self/task").unwrap().count()
+}
+
+/// The port of the listener for clients, set for the process that a test starts; any free one without it.
+const CLIENT_PORT: &str = "T20D_CLIENT_PORT";
+/// Set to have the configuration say public mode.
+#[cfg(feature = "test-install")]
+const PUBLIC_MODE: &str = "T20D_PUBLIC_MODE";
+/// Set to have a certificate for clients that is not that of the key.
+#[cfg(feature = "test-install")]
+const OTHER_CERTIFICATE: &str = "T20D_OTHER_CERTIFICATE";
+/// The socket of the fake `vault-auth`, if not the one in the folder `auth-core` of the home.
+#[cfg(feature = "test-install")]
+const AUTH_SOCKET: &str = "T20D_AUTH_SOCKET";
+
+#[cfg(feature = "test-install")]
+fn clients(dir: &Path) -> crate::clients::Clients {
+    use crate::http::tls::tests::{CLIENT_KEY, VALID, certificate};
+    let port = env::var(CLIENT_PORT).map_or(0, |port| port.parse().unwrap());
+    // A certificate of the link's key is not that of the key for clients.
+    let of = if env::var_os(OTHER_CERTIFICATE).is_some() {
+        certificate(&pkcs8(SEED), VALID)
+    } else {
+        certificate(CLIENT_KEY, VALID)
+    };
+    crate::clients::Clients {
+        certificate: of,
+        ..clients_of(dir, port)
+    }
+}
+
+/// The values of [`clients`] but for the certificate.
+#[cfg(feature = "test-install")]
+fn clients_of(dir: &Path, port: u16) -> crate::clients::Clients {
+    crate::clients::Clients {
+        listen: ([127, 0, 0, 1], port).into(),
+        api_name: "vault.example.org".to_owned(),
+        web: false,
+        access: if env::var_os(PUBLIC_MODE).is_some() {
+            inkfold_config::Access::Public
+        } else {
+            inkfold_config::Access::Tailnet
+        },
+        certificate: Vec::new(),
+        auth_socket: env::var_os(AUTH_SOCKET)
+            .map_or_else(|| dir.join("auth-core/socket"), PathBuf::from),
+        auth_uid: rustix::process::getuid().as_raw(),
+    }
 }
 
 /// The port of the link, set for the process that a test starts; any free one without it.
@@ -374,6 +431,8 @@ fn the_start_that_a_test_runs() {
         health,
         operator_group,
         link: link(),
+        #[cfg(feature = "test-install")]
+        clients: clients(&dir),
         clock: if env::var_os(FAST).is_some() {
             hours_in_seconds
         } else {
@@ -409,6 +468,8 @@ impl Home {
         fs::create_dir(home.0.join("data/snapshots")).unwrap();
         fs::create_dir(home.0.join("run")).unwrap();
         home.mode("run", 0o710);
+        // The deployment makes it, and the sandbox has a rule on it.
+        fs::create_dir(home.0.join("auth-core")).unwrap();
         // The store and the pool need the path without links.
         let data = fs::canonicalize(home.0.join("data")).unwrap();
         drop(SystemDb::create(&data.join("system.db"), 1_800_000_000).unwrap());
@@ -628,6 +689,9 @@ mod with_keys {
 
     use inkfold_store::{AccountStore, CreateAccount, Created};
 
+    use crate::http::tls::tests::CLIENT_KEY;
+
+    mod clients;
     pub mod link;
 
     #[test]
@@ -750,7 +814,7 @@ mod with_keys {
     const STARTING: &str = "{\"state\":\"starting\"}";
 
     fn keys() -> Vec<u8> {
-        input(&[&pkcs8(SEED)])
+        input(&[&pkcs8(SEED), CLIENT_KEY])
     }
 
     /// A start whose standard input is closed, so that step 6 goes on.
@@ -856,11 +920,11 @@ mod with_keys {
         let cases: [(&str, Vec<u8>); 9] = [
             (
                 "too many keys on standard input, or one that is too long",
-                input(&[&long]),
+                input(&[&long, CLIENT_KEY]),
             ),
             (
                 "the keys on standard input are cut off",
-                input(&[&key])[..20].to_vec(),
+                input(&[&key, CLIENT_KEY])[..20].to_vec(),
             ),
             (
                 "not as many keys on standard input as the configuration needs",
@@ -868,15 +932,15 @@ mod with_keys {
             ),
             (
                 "not as many keys on standard input as the configuration needs",
-                input(&[&key, &key]),
+                input(&[&key, CLIENT_KEY, CLIENT_KEY]),
             ),
             (
                 "a key on standard input is not of the kind for its place",
-                input(&[b"no key"]),
+                input(&[b"no key", CLIENT_KEY]),
             ),
             (
                 "a key on standard input is not of the kind for its place",
-                input(&[&ecdsa]),
+                input(&[&ecdsa, CLIENT_KEY]),
             ),
             // 16 items are within the budget, the 17th is not.
             (
@@ -889,7 +953,7 @@ mod with_keys {
             ),
             (
                 "the key of the link is not that of the configured certificate",
-                input(&[&other]),
+                input(&[&other, CLIENT_KEY]),
             ),
         ];
         for (line, items) in cases {

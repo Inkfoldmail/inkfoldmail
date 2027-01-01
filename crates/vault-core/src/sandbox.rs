@@ -1,6 +1,6 @@
 //! The sandbox of `vault-core` (cards T28e1 and T28e2; SCR-075, SCR-099, SCR-102, SCR-104): Landlock keeps it to the
-//! data directory, the directory of its health socket and the port of the link, and seccomp limits what it asks of the
-//! kernel. A copy of that of `edge-gate`, as SCR-075, decision 3, has it; `plan/status/T28e1.md` says what differs.
+//! data directory, the directory of its health socket, the socket of `vault-auth` and the ports of the link and of
+//! clients (card T28e3), and seccomp limits what it asks of the kernel. A copy of that of `edge-gate`, as SCR-075, decision 3, has it; `plan/status/T28e1.md` says what differs.
 #![cfg_attr(
     not(target_os = "linux"),
     expect(dead_code, reason = "off Linux it only refuses")
@@ -21,8 +21,12 @@ pub struct View<'a> {
     pub data: &'a Path,
     /// The directory of the health socket.
     pub health: &'a Path,
-    /// The port of `link.vault`, which alone may be bound. Nothing is connected to.
+    /// The port of `link.vault`, which may be bound.
     pub link_port: u16,
+    /// The directory of the socket of `vault-auth`, which alone is connected to.
+    pub auth: &'a Path,
+    /// The port of `client.listen`, which may be bound too. `None` if no client is served: public mode, or no key.
+    pub client_port: Option<u16>,
 }
 
 /// The version of Landlock that the kernel has.
@@ -31,15 +35,19 @@ pub struct Abi(pub i32);
 
 impl Abi {
     /// Logs the version and what is open to this process below a later one. Every other right that a version lacks is
-    /// covered by the filter: it has no call that truncates by a path, signals or connects.
+    /// covered by the filter: it has no call that truncates by a path or signals.
     pub fn log(self) {
         let abi = self.0;
         match abi {
-            ..=3 => warn!("landlock does not enforce: tcp ports", abi = abi),
-            4..=8 => info!(
-                "landlock lacks rights of a later version, and the filter of system calls covers them",
+            ..=3 => warn!(
+                "landlock does not enforce: tcp ports, abstract sockets, unix sockets by path",
                 abi = abi
             ),
+            4..=5 => warn!(
+                "landlock does not enforce: abstract sockets, unix sockets by path",
+                abi = abi
+            ),
+            6..=8 => warn!("landlock does not enforce: unix sockets by path", abi = abi),
             9.. => info!("landlock enforces the whole view", abi = abi),
         }
     }
@@ -141,6 +149,8 @@ fn without_linux_nothing_starts() {
         data: here,
         health: here,
         link_port: 1,
+        auth: here,
+        client_port: None,
     };
     assert_eq!(confine(&view), Err(Refused::NoLandlock));
 }

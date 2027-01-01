@@ -45,7 +45,6 @@ pub enum Locked {
     #[cfg(feature = "test-install")]
     OtherLinkKey,
     #[cfg(feature = "test-install")]
-    #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls unlock_both"))]
     OtherClientKey,
 }
 
@@ -112,52 +111,35 @@ pub fn unlock(_input: File, _link: &Link) -> Result<Key, Locked> {
     Err(Locked::NoWay)
 }
 
-/// Reads the one item from `input` to its end: the link's key, PKCS#8.
-///
-/// `input` is a copy of the descriptor of standard input, and never `std::io::stdin()`, which reads into a buffer of
-/// its own that nobody wipes.
-#[cfg(feature = "test-install")]
-pub fn unlock(input: File, link: &Link) -> Result<Key, Locked> {
-    let bytes = read(input, BUDGET)?;
-    let items = items(&bytes, BUDGET)?;
-    let [key] = &*items else {
-        return Err(Locked::WrongCount);
-    };
-    // Borrowed from the wiped buffer: no copy is made here. It takes Ed25519 only (SCR-084, decision 2).
-    let key = any_eddsa_type(&PrivatePkcs8KeyDer::from(*key)).map_err(|_| Locked::KeyRefused)?;
-    let certificate = vec![link.vault_certificate.clone().into()];
-    // An answer that says "unknown" is a refusal too.
-    let key = CertifiedKey::new(certificate, key);
-    key.keys_match().map_err(|_| Locked::OtherLinkKey)?;
-    Ok(std::sync::Arc::new(key))
-}
-
 /// The certificate of the listener for clients, for step 2 of the start in a test install: without the table `client`
 /// or the field there is no start (SCR-112, decision 2).
 ///
 /// # Errors
 /// [`Error::Value`], as for any field that is missing.
 #[cfg(feature = "test-install")]
-#[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls it in step 2"))]
 pub fn client_certificate(config: &Verified) -> Result<Vec<u8>, Error> {
     config.client()?.certificate.clone().ok_or(Error::Value)
 }
 
-/// Step 6 with the listener for clients (SCR-112, decision 1): exactly two items, the link's key and then the key for
-/// clients, ECDSA P-256. Both are of their kind before either is matched to its certificate (decision 3). Gives the
-/// key for clients in PKCS #8, wiped when it is dropped, for [`config`](crate::http::tls::config).
+/// The two keys of a start.
+#[cfg(feature = "test-install")]
+pub struct Keys {
+    /// Checked against the configured certificate, for the link.
+    pub link: Key,
+    /// For [`config`](crate::http::tls::config), in PKCS #8, wiped when it is dropped.
+    pub client: Zeroizing<Vec<u8>>,
+}
+
+/// Step 6 (SCR-112, decision 1): exactly two items from `input` to its end, the link's key and then the key for
+/// clients, ECDSA P-256. Both are of their kind before either is matched to its certificate (decision 3).
 ///
-/// Not wired: it takes the place of [`unlock`] when the start has the certificate (card T20d3).
+/// `input` is a copy of the descriptor of standard input, and never `std::io::stdin()`, which reads into a buffer of
+/// its own that nobody wipes.
 ///
 /// # Errors
 /// As [`Locked`] says.
 #[cfg(feature = "test-install")]
-#[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls it in step 6"))]
-pub fn unlock_both(
-    input: File,
-    link: &Link,
-    certificate: &[u8],
-) -> Result<Zeroizing<Vec<u8>>, Locked> {
+pub fn unlock_both(input: File, link: &Link, certificate: &[u8]) -> Result<Keys, Locked> {
     let bytes = read(input, BUDGET)?;
     let items = items(&bytes, BUDGET)?;
     let [link_key, client_item] = &*items else {
@@ -169,13 +151,16 @@ pub fn unlock_both(
     let copy = || PrivateKeyDer::from(PrivatePkcs8KeyDer::from(client_item.to_vec()));
     let client = p256(copy()).ok_or(Locked::KeyRefused)?;
     let certified = vec![link.vault_certificate.clone().into()];
-    CertifiedKey::new(certified, link_key)
-        .keys_match()
-        .map_err(|_| Locked::OtherLinkKey)?;
+    // An answer that says "unknown" is a refusal too.
+    let link_key = CertifiedKey::new(certified, link_key);
+    link_key.keys_match().map_err(|_| Locked::OtherLinkKey)?;
     CertifiedKey::new(vec![certificate.to_vec().into()], client)
         .keys_match()
         .map_err(|_| Locked::OtherClientKey)?;
-    Ok(Zeroizing::new(client_item.to_vec()))
+    Ok(Keys {
+        link: std::sync::Arc::new(link_key),
+        client: Zeroizing::new(client_item.to_vec()),
+    })
 }
 
 /// What the reader of the keys may take (INV-5).

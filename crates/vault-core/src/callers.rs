@@ -32,7 +32,7 @@ use crate::upload_store::device_key;
 
 mod open;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The settings of the proofs (card T22b2).
 const ENTRIES: usize = 1_024;

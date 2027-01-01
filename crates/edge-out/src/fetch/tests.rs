@@ -217,6 +217,8 @@ fn acceptor(leaf: Leaf) -> TlsAcceptor {
 enum Then {
     Close,
     Hold,
+    /// Drops the stream: under TLS there is no closing alert.
+    Cut,
 }
 
 /// Reads the head of the request, writes `answer` in pieces of `piece` bytes, and reads to the end of the
@@ -235,8 +237,10 @@ async fn serve<S: Stream>(mut stream: S, answer: &[u8], piece: usize, then: Then
             break;
         }
     }
-    if then == Then::Close {
-        stream.shutdown().await.ok();
+    match then {
+        Then::Close => drop(stream.shutdown().await),
+        Then::Cut => return seen,
+        Then::Hold => {}
     }
     stream.read_to_end(&mut seen).await.ok();
     seen
@@ -268,16 +272,109 @@ async fn body_of(answer: &[u8], then: Then) -> Option<Vec<u8>> {
     exchanged(answer, usize::MAX, then).await.0
 }
 
+#[tokio::test(start_paused = true)]
+async fn only_chunked_as_a_transfer_coding() {
+    let reply = |fields: &str| {
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n{fields}");
+        answer(&head, b"2\r\nok\r\n0\r\n\r\n")
+    };
+    for fields in ["Transfer-Encoding: chunked", "transfer-encoding: CHUNKED"] {
+        let got = body_of(&reply(fields), Then::Hold).await;
+        assert_eq!(got.as_deref(), Some(&b"ok"[..]), "{fields}");
+    }
+    for fields in [
+        "Transfer-Encoding: gzip",
+        "Transfer-Encoding: identity",
+        "Transfer-Encoding: gzip, chunked",
+        "Transfer-Encoding: chunked, chunked",
+        "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked",
+        "Transfer-Encoding: gzip\r\nTransfer-Encoding: chunked",
+        "Transfer-Encoding: chunked\r\nTransfer-Encoding: gzip",
+    ] {
+        assert_eq!(body_of(&reply(fields), Then::Close).await, None, "{fields}");
+    }
+}
+
+/// Every byte counts, framing and all: 4 × (8,192 + 65,536).
+#[tokio::test(start_paused = true)]
+async fn the_raw_bytes_at_the_bound() {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nX: ";
+    for (total, taken) in [(294_912, true), (294_913, false)] {
+        // One byte of data in each chunk is six raw bytes. A field of the head takes what is left over.
+        let rest = total - head.len() - b"\r\n\r\n0\r\n\r\n".len();
+        let filler = "a".repeat(rest % 6);
+        let chunks = "1\r\na\r\n".repeat(rest / 6);
+        let reply = format!("{head}{filler}\r\n\r\n{chunks}0\r\n\r\n").into_bytes();
+        assert_eq!(reply.len(), total);
+        let got = body_of(&reply, Then::Hold).await;
+        assert_eq!(got.is_some(), taken, "{total}");
+    }
+    // Interim answers before a good one, each a head of its own.
+    for (interim, taken) in [(100, true), (12_000, false)] {
+        let mut reply = b"HTTP/1.1 100 Continue\r\n\r\n".repeat(interim);
+        reply.extend(good());
+        let got = body_of(&reply, Then::Hold).await;
+        assert_eq!(got.is_some(), taken, "{interim}");
+    }
+}
+
+/// A valid policy of nearly 65,536 bytes reaches `read_policy` whole and is read.
+#[tokio::test]
+async fn a_policy_of_nearly_64_kib() {
+    let mut body = b"version: STSv1\r\nmode: enforce\r\nmax_age: 604800\r\n".to_vec();
+    let line = b"mx: mx.example.org\r\n";
+    while body.len() + line.len() <= 65_536 {
+        body.extend_from_slice(line);
+    }
+    assert!(body.len() > 65_536 - line.len());
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}",
+        body.len()
+    );
+    let (policy, _) = fetched(&zone(), GOOD, answer(&head, &body)).await;
+    assert_eq!(policy.map(|policy| policy.mode()), Some(Mode::Enforce));
+}
+
+/// A body with no length ends with the connection. Without the closing alert it may have been cut.
+#[tokio::test]
+async fn a_body_ended_by_the_close_needs_the_closing_alert() {
+    let whole: &[u8] = b"version: STSv1\r\nmode: enforce\r\nmax_age: 604800\r\n\
+mx: mx.example.org\r\nmx: mx.example.net\r\n";
+    // Cut after its first `mx` line, and still a valid policy.
+    let cut = &whole[..whole.len() - b"mx: mx.example.net\r\n".len()];
+    for (body, then, taken) in [
+        (whole, Then::Close, true),
+        (cut, Then::Close, true),
+        (whole, Then::Cut, false),
+        (cut, Then::Cut, false),
+    ] {
+        let reply = answer("HTTP/1.1 200 OK\r\nContent-Type: text/plain", body);
+        let open = |_| ready(Some(tls_server_then(GOOD, reply.clone(), then).0));
+        let policy = fetch_by(&zone(), DOMAIN_ASKED, &[], &client(), open).await;
+        assert_eq!(
+            policy.is_some(),
+            taken,
+            "{} {}",
+            body.len(),
+            then == Then::Cut
+        );
+    }
+}
+
 /// The name that a TLS server was asked for and what it read, if the handshake went through.
 type Saw = Option<(String, Vec<u8>)>;
 
 /// A TLS server on a pipe.
 fn tls_server(leaf: Leaf, reply: Vec<u8>) -> (DuplexStream, JoinHandle<Saw>) {
+    tls_server_then(leaf, reply, Then::Hold)
+}
+
+fn tls_server_then(leaf: Leaf, reply: Vec<u8>, then: Then) -> (DuplexStream, JoinHandle<Saw>) {
     let (ours, theirs) = duplex(64 * 1024);
     let server = tokio::spawn(async move {
         let tls = acceptor(leaf).accept(theirs).await.ok()?;
         let name = tls.get_ref().1.server_name()?.to_owned();
-        Some((name, serve(tls, &reply, usize::MAX, Then::Hold).await))
+        Some((name, serve(tls, &reply, usize::MAX, then).await))
     });
     (ours, server)
 }
@@ -424,6 +521,17 @@ async fn the_head_at_8_kib() {
             let got = exchanged(&reply, piece, Then::Hold).await.0;
             assert_eq!(got.is_some(), taken, "{length} in pieces of {piece}");
         }
+    }
+}
+
+/// Trailers are dropped, and have the bound of the head.
+#[tokio::test(start_paused = true)]
+async fn the_trailers_within_the_head_bound() {
+    for (length, taken) in [(8_000, true), (9_000, false)] {
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked";
+        let trailer = format!("2\r\nok\r\n0\r\nX: {}\r\n\r\n", "a".repeat(length));
+        let got = body_of(&answer(head, trailer.as_bytes()), Then::Hold).await;
+        assert_eq!(got.is_some(), taken, "{length}");
     }
 }
 
@@ -593,14 +701,36 @@ async fn a_server_that_stops_ends_the_fetch_at_60_s() {
 }
 
 #[tokio::test]
-async fn a_domain_that_is_not_ascii_or_too_long_is_not_asked_for() {
-    let longest = format!("{}.example", "a.".repeat(124).trim_end_matches('.'));
-    assert_eq!(longest.len(), 255);
+async fn a_domain_that_is_no_host_name_is_not_asked_for() {
+    // `mta-sts.` and 245 bytes are the 253 that a server name may have.
+    let longest = format!("{}.example", "a.".repeat(119).trim_end_matches('.'));
+    assert_eq!(longest.len(), 245);
     let longer = format!("a{longest}");
+    let label = format!("{}.example", "a".repeat(64));
+    let client = client();
     for (domain, asked) in [
-        ("b\u{fc}cher.example", false),
-        (longer.as_str(), false),
         (longest.as_str(), true),
+        (longer.as_str(), false),
+        (label.as_str(), false),
+        ("b\u{fc}cher.example", false),
+        ("", false),
+        (".", false),
+        (".example.org", false),
+        ("example..org", false),
+        ("example.org..", false),
+        ("example.org...", false),
+        ("example.org/x", false),
+        ("example.org:443", false),
+        ("exa mple.org", false),
+        ("exa\tmple.org", false),
+        ("example.org\r\nx", false),
+        ("example.org\nx", false),
+        ("example.org\0", false),
+        ("*.example.org", false),
+        ("-example.org", false),
+        ("[1.2.3.4]", false),
+        ("1.2.3.4", false),
+        ("::1", false),
     ] {
         let zone = Zone::new(records(domain, &[4], &[RECORD]));
         let opened = Cell::new(false);
@@ -608,11 +738,10 @@ async fn a_domain_that_is_not_ascii_or_too_long_is_not_asked_for() {
             opened.set(true);
             ready(None::<DuplexStream>)
         };
-        let client = client();
         let policy = fetch_by(&zone, domain, &[], &client, open).await;
         assert!(policy.is_none());
-        assert_eq!(!zone.dns.asked().is_empty(), asked, "{}", domain.len());
-        assert_eq!(opened.get(), asked, "{}", domain.len());
+        assert_eq!(!zone.dns.asked().is_empty(), asked, "{domain:?}");
+        assert_eq!(opened.get(), asked, "{domain:?}");
 
         zone.dns.forget_asked();
         let cache = Mutex::new(Cache::new());
@@ -620,7 +749,7 @@ async fn a_domain_that_is_not_ascii_or_too_long_is_not_asked_for() {
         let (state, counted) = settle_by(&zone, domain, &[], &client, &cache, now, open).await;
         assert!(matches!(state, State::NotFetched));
         assert!(counted.not_fetched);
-        assert_eq!(!zone.dns.asked().is_empty(), asked, "{}", domain.len());
+        assert_eq!(!zone.dns.asked().is_empty(), asked, "{domain:?}");
         // A failed fetch leaves a mark: the name that was refused left none.
         let marks = format!("marks: {}", u8::from(asked));
         assert!(format!("{:?}", cache.lock().unwrap()).contains(&marks));
@@ -642,6 +771,29 @@ async fn a_final_dot_is_not_asked_for() {
     assert_eq!(
         server.await.unwrap(),
         Some((HOST.to_owned(), REQUEST.to_vec()))
+    );
+}
+
+#[tokio::test]
+async fn settle_asks_for_the_name_without_its_final_dot() {
+    let zone = zone();
+    let cache = Mutex::new(Cache::new());
+    let open = |_| ready(Some(tls_server(GOOD, good()).0));
+    let now = || Duration::ZERO;
+    let (state, _) = settle_by(&zone, "example.org.", &[], &client(), &cache, now, open).await;
+    assert!(matches!(state, State::Enforce(_)));
+    let asked: Vec<Question> = zone.dns.asked().into_iter().map(|(one, _)| one).collect();
+    assert_eq!(
+        asked,
+        [
+            Question::Txt("_mta-sts.example.org".to_owned()),
+            Question::A(HOST.to_owned()),
+            Question::Aaaa(HOST.to_owned()),
+        ]
+    );
+    assert_eq!(
+        format!("{:?}", cache.lock().unwrap()),
+        "Cache { policies: 1, marks: 0 }"
     );
 }
 
@@ -778,13 +930,20 @@ async fn the_time_is_read_again_after_the_fetch() {
     assert!(opened);
 }
 
-/// The product's own opener. No socket is made: loopback is not public, and the edge's own address is dropped
-/// before a connect.
+/// The product's own entry points. Every address named here is loopback, so a fault in a guard can reach no other
+/// host: `::1` is not public and is the edge's own, and no socket is made.
 #[tokio::test]
 async fn the_products_entry_points_make_no_socket_for_a_refused_address() {
     assert!(open_tcp(Ipv4Addr::LOCALHOST.into(), &[]).await.is_none());
-    let (client, zone) = (client(), zone());
-    let own = [IpAddr::V6(address(4))];
+    let client = client();
+    let zone = Zone::new(vec![
+        (HOST.to_owned(), Record::Aaaa(Ipv6Addr::LOCALHOST)),
+        (
+            format!("_mta-sts.{DOMAIN_ASKED}"),
+            Record::Txt(RECORD.as_bytes().to_vec()),
+        ),
+    ]);
+    let own = [IpAddr::V6(Ipv6Addr::LOCALHOST)];
     assert!(fetch(&zone, DOMAIN_ASKED, &own, &client).await.is_none());
     let cache = Mutex::new(Cache::new());
     let now = || Duration::ZERO;

@@ -34,17 +34,17 @@ pub const TIME: Duration = Duration::from_secs(60);
 /// SCR-109, section 6: "TXT records of `_mta-sts`, joined | 4 KiB in all".
 pub const TXT: usize = 4_096;
 
-/// The longest domain (RFC 5321, 4.5.3.1.2).
-const DOMAIN: usize = 255;
 const PATH: &str = "/.well-known/mta-sts.txt";
 /// The most that one read takes from the stream.
 const PIECE: usize = 4_096;
+/// The most that one exchange reads, framing and all, so that the bound is ours by count (T23b4a, OP-13 b).
+const RAW: usize = 4 * (HEAD + BODY);
 
 /// A connection to port 443. Only this module takes it apart, so it cannot reach the mail conversation.
 pub struct PolicyStream<S = TcpStream>(S);
 
 impl<S> PolicyStream<S> {
-    pub const fn new(stream: S) -> Self {
+    pub(crate) const fn new(stream: S) -> Self {
         Self(stream)
     }
 }
@@ -83,11 +83,13 @@ async fn open_tcp(address: IpAddr, own: &[IpAddr]) -> Option<TcpStream> {
         .map(|stream| stream.0)
 }
 
-/// The domain as it is asked for, without a final dot. `None`: not ASCII (the A-label is the caller's), or too
-/// long.
+/// The domain as it is asked for, without its final dot. `None`: a label is empty, or `shake` would not take the
+/// name of the policy host: not ASCII (the A-label is the caller's), an address, too long or no host name.
 fn asked_for(domain: &str) -> Option<&str> {
-    (domain.is_ascii() && domain.len() <= DOMAIN)
-        .then(|| domain.strip_suffix('.').unwrap_or(domain))
+    let domain = domain.strip_suffix('.').unwrap_or(domain);
+    let named = !domain.split('.').any(str::is_empty)
+        && tls::server_name(&format!("mta-sts.{domain}")).is_some();
+    named.then_some(domain)
 }
 
 /// [`settle`] with the opener of the connection as an argument, as in [`fetch_by`].
@@ -186,8 +188,10 @@ async fn exchange<S: Stream>(host: &str, stream: S) -> Option<Vec<u8>> {
         .ok()?;
     let (mut sender, connection) = Builder::new()
         .max_header_size(HEAD)
+        // Tied to `HEAD`: the method panics below its documented minimum of 8,192.
+        .max_buf_size(HEAD)
         .title_case_headers(true)
-        .handshake(Io(stream))
+        .handshake(Io { stream, left: RAW })
         .await
         .ok()?;
     let mut connection = pin!(connection);
@@ -211,6 +215,12 @@ async fn policy_body(response: Response<Incoming>) -> Option<Vec<u8>> {
     if response.version() != Version::HTTP_11
         || response.status() != StatusCode::OK
         || headers.contains_key(header::CONTENT_ENCODING)
+        // One field of exactly `chunked`, or none.
+        || headers
+            .get_all(header::TRANSFER_ENCODING)
+            .iter()
+            .enumerate()
+            .any(|(i, coding)| i > 0 || !coding.as_bytes().eq_ignore_ascii_case(b"chunked"))
     {
         return None;
     }
@@ -264,7 +274,11 @@ impl Body for Empty {
 }
 
 /// A `tokio` stream as `hyper` reads and writes one. It has no timer: the one bound is [`TIME`].
-struct Io<S>(S);
+struct Io<S> {
+    stream: S,
+    /// How much more may be read.
+    left: usize,
+}
 
 impl<S: AsyncRead + Unpin> rt::Read for Io<S> {
     fn poll_read(
@@ -275,7 +289,11 @@ impl<S: AsyncRead + Unpin> rt::Read for Io<S> {
         // One copy more than needed: to read into `to` itself takes `unsafe`.
         let mut piece = [0; PIECE];
         let mut piece = ReadBuf::new(&mut piece[..PIECE.min(to.remaining())]);
-        ready!(Pin::new(&mut self.0).poll_read(cx, &mut piece))?;
+        ready!(Pin::new(&mut self.stream).poll_read(cx, &mut piece))?;
+        let Some(left) = self.left.checked_sub(piece.filled().len()) else {
+            return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
+        };
+        self.left = left;
         to.put_slice(piece.filled());
         Poll::Ready(Ok(()))
     }
@@ -287,15 +305,15 @@ impl<S: AsyncWrite + Unpin> rt::Write for Io<S> {
         cx: &mut Context<'_>,
         from: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.0).poll_write(cx, from)
+        Pin::new(&mut self.stream).poll_write(cx, from)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_flush(cx)
+        Pin::new(&mut self.stream).poll_flush(cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_shutdown(cx)
+        Pin::new(&mut self.stream).poll_shutdown(cx)
     }
 }
 

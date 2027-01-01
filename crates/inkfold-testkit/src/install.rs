@@ -33,6 +33,8 @@ pub const MARKS: &str = "/var/lib/inkfoldmail";
 pub const RUN: &str = "/run/inkfoldmail";
 pub const SPOOL: &str = "/var/spool/inkfoldmail";
 pub const DATA: &str = "/data";
+/// The chain of port 25 (SCR-111), root's, which `edge-smtpd` reads at its start.
+pub const CERTIFICATE: &str = "/var/lib/inkfoldmail/certificate/smtp.pem";
 /// The login records (SCR-104): a folder of `vault-auth`, beside [`DATA`] and not in it.
 pub const LOGINS: &str = "/auth";
 
@@ -103,7 +105,7 @@ pub const CLIENT_KEY: &[u8; 138] =
     \x55\xf1\x5c\x86\x27\xca\x38\x0e\x21\x5f\xee\x15\x87\x22\x53\x3c\xc2\xb0\x2d\xeb\x40\xa0\
     \xa9\xe9\x93\x1f\x33\xc8";
 
-/// The private keys of an install that its configuration has the public halves of. **They are disposable:** made anew in
+/// The private keys of an install that its configuration, or its certificate file, has the public halves of. **They are disposable:** made anew in
 /// each run, in no file, and gone with the test. So they are outside the rule that a secret is wiped (the CTO,
 /// 2026-12-30). A key that is kept for longer than one test has no place here.
 pub struct DisposableKeys {
@@ -113,6 +115,8 @@ pub struct DisposableKeys {
     pub directory: SigningKey,
     pub edge_link: SigningKey,
     pub vault_link: SigningKey,
+    /// The key of port 25, which `edge-keyd` gets. Its certificate is in [`CERTIFICATE`].
+    pub port_25: SigningKey,
 }
 
 impl DisposableKeys {
@@ -127,6 +131,7 @@ impl DisposableKeys {
             directory: key()?,
             edge_link: key()?,
             vault_link: key()?,
+            port_25: key()?,
         })
     }
 
@@ -135,12 +140,7 @@ impl DisposableKeys {
     #[must_use]
     pub fn configuration(&self, version: u64, install_id: [u8; 16]) -> Vec<u8> {
         let public = |key: &SigningKey| hex(key.verifying_key().as_bytes());
-        let shown = |key: &SigningKey| {
-            // `SubjectPublicKeyInfo` of an Ed25519 key (RFC 8410, 4).
-            let head = [0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0];
-            let spki = [&head[..], key.verifying_key().as_bytes()].concat();
-            hex(&certificate(&spki, ["200101000000Z", "20990101000000Z"]))
-        };
+        let shown = |key: &SigningKey| hex(&ed25519_certificate(key));
         // The head of the `SubjectPublicKeyInfo` of a P-256 key (RFC 5480), before the public point of 65 bytes.
         let head = [
             0x30, 0x59, 0x30, 0x13, 6, 7, 0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1, 6, 8, 0x2a, 0x86,
@@ -184,6 +184,37 @@ pages_listen = "127.0.0.1:8080"
         );
         signed(&self.owner, &toml)
     }
+}
+
+fn ed25519_certificate(key: &SigningKey) -> Vec<u8> {
+    // `SubjectPublicKeyInfo` of an Ed25519 key (RFC 8410, 4).
+    let head = [0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0];
+    let spki = [&head[..], key.verifying_key().as_bytes()].concat();
+    certificate(&spki, ["200101000000Z", "20990101000000Z"])
+}
+
+/// One certificate as PEM (RFC 7468), with the base64 of RFC 4648, 4.
+fn pem(der: &[u8]) -> String {
+    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::from("-----BEGIN CERTIFICATE-----\n");
+    // 48 bytes make a line of 64 digits.
+    for line in der.chunks(48) {
+        for part in line.chunks(3) {
+            let mut three = [0; 3];
+            three[..part.len()].copy_from_slice(part);
+            let bits = u32::from_be_bytes([0, three[0], three[1], three[2]]);
+            for place in 0..4 {
+                let digit = DIGITS[(bits >> (18 - 6 * place) & 63) as usize];
+                text.push(if place <= part.len() {
+                    char::from(digit)
+                } else {
+                    '='
+                });
+            }
+        }
+        text.push('\n');
+    }
+    text + "-----END CERTIFICATE-----\n"
 }
 
 /// The file of SCR-033, decisions 2 and 4: the signature, then the text.
@@ -288,6 +319,13 @@ impl Install {
         for (path, owner, group, mode) in FOLDERS {
             folder(Path::new(path), owner, group, mode)?;
         }
+        let certificates = Path::new(CERTIFICATE).with_file_name("");
+        folder(&certificates, 0, 0, 0o755)?;
+        fs::write(
+            CERTIFICATE,
+            pem(&ed25519_certificate(&install.keys.port_25)),
+        )?;
+        belongs(Path::new(CERTIFICATE), 0, 0, 0o644)?;
         write("owner-key", install.keys.owner.verifying_key().to_bytes())?;
         write("install-id", id)?;
         install.place(&install.keys.configuration(2, id))?;

@@ -59,6 +59,7 @@ The ruling OP-33 gives the operator's group the number 47205.
 | Test | Before | Now | Where what was lost is held |
 |---|---|---|---|
 | `inv_11_no_handler_opens_an_account` (`inkfold-jmap`, `tests/mail/main.rs`) | 5 files are read | 8 files are read; the words searched for are the same | Nothing lost: it guards three files more |
+| The helper `Vault::deliver` of `tests/mail/vault.rs`, which the merged tests of T19a1 use (set up) | A delivery is made in place, with a budget of 100 bytes | It is made by the new `deliver_fields` with the same bytes, and the budget is 16,777,216 bytes, so that the new tests can store larger parts | Nothing lost: no test asserted the budget, and no assert changed |
 
 ## The join with train 21
 

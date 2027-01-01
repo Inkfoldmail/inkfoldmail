@@ -660,7 +660,9 @@ mod tests {
         assert_ne!(second_inode, first_inode);
 
         assert!(send.send(first).is_ok());
-        let older = format!(r#""a directory is refused" refusal="Older" version="{version}""#);
+        let older = format!(
+            r#"level="ERROR" program="edge-spool" message="a directory is refused" refusal="Older" version="{version}""#
+        );
         let said = || fs::read_to_string(&log).unwrap();
         until("the Older refusal", || {
             running();

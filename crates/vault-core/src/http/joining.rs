@@ -64,6 +64,8 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
         .joining_peers
         .take(peer_group(peer))
         .ok_or(Refusal::NotServing)?;
+    // Release the peer entry first, including on unwind, so the global limit also bounds the peer table.
+    let admission = (peer_place, install);
 
     let proof = only(&head.headers, DPOP).cloned();
     let method = head.method.clone();
@@ -79,7 +81,7 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
             address: peer,
         };
         let result = checking.checks.before_body(call, signed).await;
-        drop((install, peer_place));
+        drop(admission);
         result
     });
     let first = server.in_time(first).await?.map_err(|_| Refusal::Fault)?;

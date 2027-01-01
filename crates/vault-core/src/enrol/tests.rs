@@ -823,7 +823,7 @@ fn an_invite_that_is_gone_after_the_proof_writes_nothing() {
     let annas = "WHERE account_uuid=x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1'";
     for gone in [
         format!("DELETE FROM invite {annas}"),
-        format!("UPDATE invite SET expires=0 {annas}"),
+        format!("UPDATE invite SET expires={NOW} {annas}"),
     ] {
         run(async {
             let world = World::new();
@@ -903,22 +903,25 @@ fn activate_waits_for_the_lock_of_the_account() {
 
 #[test]
 fn the_lock_is_held_to_the_last_write() {
-    run(async {
-        let mut world = World::new();
-        let (go, there) = world.park_at(Step::Keys);
-        let world = Arc::new(world);
-        let first = spawn_send(&world, ANNAS_INVITE, anna_body());
-        until(|| there.load(SeqCst)).await;
-        let start = {
-            let world = Arc::clone(&world);
-            tokio::spawn(async move { world.start(ANNAS_INVITE).await })
-        };
-        settle().await;
-        assert!(!start.is_finished());
-        go.send(()).unwrap();
-        assert_eq!(first.await.unwrap(), Ok(()));
-        assert_eq!(start.await.unwrap(), Err(Refused::InviteUsed));
-    });
+    // `Keys` ends the second write and `Device` the third.
+    for step in [Step::Keys, Step::Device] {
+        run(async {
+            let mut world = World::new();
+            let (go, there) = world.park_at(step);
+            let world = Arc::new(world);
+            let first = spawn_send(&world, ANNAS_INVITE, anna_body());
+            until(|| there.load(SeqCst)).await;
+            let start = {
+                let world = Arc::clone(&world);
+                tokio::spawn(async move { world.start(ANNAS_INVITE).await })
+            };
+            settle().await;
+            assert!(!start.is_finished());
+            go.send(()).unwrap();
+            assert_eq!(first.await.unwrap(), Ok(()));
+            assert_eq!(start.await.unwrap(), Err(Refused::InviteUsed));
+        });
+    }
 }
 
 #[test]

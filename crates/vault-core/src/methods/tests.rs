@@ -777,7 +777,10 @@ fn inv_11_device_set_changes_only_rows_in_the_callers_account() {
     );
     let mut foreign_rows = f.inner.handle(BEN).devices().unwrap();
     assert_eq!(foreign_rows.len(), 1);
-    assert!(foreign_rows.pop().unwrap().name_enc.as_deref() == Some(b"other"));
+    assert_eq!(
+        foreign_rows.pop().unwrap().name_enc.as_deref(),
+        Some(&b"other"[..])
+    );
 
     let clear = format!(r#","update":{{"{own}":{{"encName":null}}}}"#);
     assert_eq!(

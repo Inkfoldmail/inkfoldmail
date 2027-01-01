@@ -7,9 +7,16 @@ publish.workspace = true
 [dependencies]
 # The checksums of the store (SCR-097). `pure` keeps the C and assembly versions out of the build.
 blake3 = { version = "1.8.9", default-features = false, features = ["std", "pure"] }
+# The lookups of outgoing mail (card T23b3). Never `system-config`: no file of the host is read (SCR-109, A9).
+hickory-resolver = { version = "=0.26.4", default-features = false, features = ["tokio"] }
+tokio = { version = "1.55.1", default-features = false, features = ["time"] }
+# So that this crate builds and links on its own.
+once_cell = { version = "=1.21.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+inkfold-testkit = { path = "../inkfold-testkit" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "time"] }
 
 [lints]
 workspace = true

@@ -35,6 +35,9 @@ const AT: &str = "T20D_AT";
 const PANIC: &str = "T20D_PANIC";
 /// Set to have a line each time the databases are opened.
 const COUNT: &str = "T20D_COUNT";
+/// Set by the one case whose fault takes a folder of the view away: its child is not confined. Every other child is.
+#[cfg(any(target_os = "linux", feature = "test-install"))]
+const UNCONFINED: &str = "T20D_UNCONFINED";
 /// The group that the socket's directory must have, if not the one that it has.
 const GROUP: &str = "T20D_GROUP";
 /// The two accounts of a start.
@@ -156,19 +159,55 @@ pub fn step(name: &str) {
     }
     #[cfg(feature = "test-install")]
     if is(SWAP) {
-        let mark = PathBuf::from(env::var_os(CHILD).unwrap()).join("data/closing");
-        fs::remove_file(&mark).unwrap();
-        fs::create_dir_all(mark.join("held")).unwrap();
+        let held = PathBuf::from(env::var_os(CHILD).unwrap()).join("data/closing/held");
+        eprintln!("at swap");
+        while !held.is_dir() {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
     if is(AT) {
+        // Only here: from step 4 on the child is confined, and cannot read the folder that lists its threads.
         #[cfg(target_os = "linux")]
-        eprintln!("at-step-threads {}", threads());
+        if name == "sandbox" {
+            eprintln!("at-step-threads {}", threads());
+        }
         eprintln!("at {name}");
         loop {
             thread::park();
         }
     }
     assert!(!is(PANIC), "planted at {name}");
+    // Step 4, where `main` confines the program: the child of a test is confined as it is, so that every test of the
+    // start runs in the sandbox (card T28e1).
+    #[cfg(target_os = "linux")]
+    if name == "sandbox"
+        && env::var_os(UNCONFINED).is_none()
+        && let Some(dir) = env::var_os(CHILD).map(PathBuf::from)
+    {
+        let (data, health) = (dir.join("data"), dir.join("run"));
+        for folder in [
+            &data,
+            &data.join("accounts"),
+            &data.join("snapshots"),
+            &health,
+        ] {
+            assert!(
+                folder.is_dir(),
+                "the sandbox of this child needs the folder {}, which is not there",
+                folder.display()
+            );
+        }
+        crate::sandbox_tests::confine(&crate::sandbox::View {
+            data: &data,
+            health: &health,
+            link_port: link().vault.port(),
+        });
+        // Nothing of `/proc` is in the view.
+        assert!(
+            fs::read_dir("/proc/self").is_err(),
+            "the child of this test is not confined"
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -229,7 +268,8 @@ fn spoiled(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
 const BUSY: &str = "T20D_BUSY";
 
 #[cfg(feature = "test-install")]
-/// Set to a step, to have the mark `closing` be a folder with a file in it from there on.
+/// Set to a step, at which the program waits until the test has made the mark `closing` a folder with a folder in it.
+/// The test makes it: from step 4 on the view lets no folder be made there.
 const SWAP: &str = "T20D_SWAP";
 
 #[cfg(feature = "test-install")]
@@ -376,6 +416,8 @@ impl Home {
         let name = format!("t20d-{}-{}", std::process::id(), NEXT.fetch_add(1, SeqCst));
         let home = Self(env::temp_dir().join(name));
         fs::create_dir_all(home.0.join("data/accounts")).unwrap();
+        // The deployment makes it, and the sandbox has a rule on it.
+        fs::create_dir(home.0.join("data/snapshots")).unwrap();
         fs::create_dir(home.0.join("run")).unwrap();
         home.mode("run", 0o710);
         // The store and the pool need the path without links.
@@ -409,7 +451,13 @@ impl Home {
         let (_, module) = module_path!().split_once("::").unwrap();
         let test = format!("{module}::the_start_that_a_test_runs");
         let log = self.path("log");
-        let mut child = Command::new("sh")
+        let mut shell = Command::new("sh");
+        // Either one in the environment of the whole run would leave every child free. A test that wants one names it.
+        #[cfg(target_os = "linux")]
+        shell
+            .env_remove(UNCONFINED)
+            .env_remove(crate::sandbox_tests::TRACE);
+        let mut child = shell
             .args(["-c", &format!("ulimit -n {limit} && exec \"$0\" \"$@\"")])
             .arg(env::current_exe().unwrap())
             .args([&test, "--exact", "--nocapture"])
@@ -421,7 +469,11 @@ impl Home {
             .spawn()
             .unwrap();
         let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(keys).unwrap();
+        // A build without the feature refuses without reading, so it can be gone before the keys are written.
+        if let Err(error) = stdin.write_all(keys) {
+            let gone = error.kind() == io::ErrorKind::BrokenPipe;
+            assert!(gone && cfg!(not(feature = "test-install")), "{error}");
+        }
         Started {
             child,
             stdin: Some(stdin),
@@ -752,7 +804,9 @@ mod with_keys {
         let log = started.log();
         let first = log.lines().next().unwrap();
         assert!(first.contains("disposable keys, never real mail"), "{log}");
-        assert!(log.contains("vault-core runs without a sandbox"), "{log}");
+        // The line that `log_in_force` writes: the child of the tests did run in the sandbox.
+        #[cfg(target_os = "linux")]
+        assert!(log.contains("message=\"landlock "), "{log}");
     }
 
     /// One fault at a time: the exit code, the line, and `data` as it was.
@@ -762,10 +816,20 @@ mod with_keys {
         items: &[u8],
         fault: impl FnOnce(&Home) -> Vec<Box<dyn Any>>,
     ) {
+        refused_with(&[], line, limit, items, fault);
+    }
+
+    fn refused_with(
+        variables: &[(&str, &str)],
+        line: &str,
+        limit: u32,
+        items: &[u8],
+        fault: impl FnOnce(&Home) -> Vec<Box<dyn Any>>,
+    ) {
         let home = Home::new();
         let held = fault(&home);
         let before = home.data();
-        let mut started = home.start(limit, items, &[]);
+        let mut started = home.start(limit, items, variables);
         // Longer than 40 s is not needed: a busy database is tried 5 times with 5 s each.
         started.stdin = None;
         assert_eq!(started.end(), Some(1), "{line}: {}", started.log());
@@ -883,11 +947,18 @@ mod with_keys {
             &keys,
             |home| locked(home, "run"),
         );
-        refused("the data directory cannot be locked", 8192, &keys, |home| {
-            fs::rename(home.path("data"), home.path("aside")).unwrap();
-            fs::write(home.path("data"), "").unwrap();
-            Vec::new()
-        });
+        // The folders of the view go with `data`, so this child alone is not confined.
+        refused_with(
+            &[(UNCONFINED, "1")],
+            "the data directory cannot be locked",
+            8192,
+            &keys,
+            |home| {
+                fs::rename(home.path("data"), home.path("aside")).unwrap();
+                fs::write(home.path("data"), "").unwrap();
+                Vec::new()
+            },
+        );
         for mode in [0o700, 0o750, 0o711, 0o2710] {
             refused(
                 "the socket's directory is not as it must be",
@@ -1270,6 +1341,10 @@ mod with_keys {
             plant_device(&home);
             fs::write(home.path("data/closing"), "").unwrap();
             let mut started = start(&home, &[(SWAP, at)]);
+            until(at, || started.log().contains("at swap\n"));
+            let mark = home.path("data/closing");
+            fs::remove_file(&mark).unwrap();
+            fs::create_dir_all(mark.join("held")).unwrap();
             // The log has no line for serving, so health is asked while the process lives.
             until("the end", || {
                 let health = home.health("GET /healthz").unwrap_or_default();
@@ -1464,8 +1539,10 @@ mod with_keys {
         let numbers = format!("done=\"2\" deleted=\"{deleted}\" strange=\"0\" busy=\"0\"");
         until("the line", || started.log().contains(&numbers));
         let log = started.log();
+        // The line of the sandbox, on Linux, has the version of the kernel. The tests of the sandbox hold it.
         let lines: Vec<_> = log
             .lines()
+            .filter(|line| !line.contains("message=\"landlock "))
             .map(|line| line.split_once(' ').unwrap().1)
             .collect();
         let expected = [
@@ -1473,8 +1550,6 @@ mod with_keys {
                 "level=\"WARN\" program=\"vault-core\" message=\"{}\"",
                 inkfold_config::TEST_MARKER.unwrap()
             ),
-            "level=\"WARN\" program=\"vault-core\" message=\"vault-core runs without a sandbox\""
-                .to_owned(),
             format!(
                 "level=\"INFO\" program=\"vault-core\" message=\"a sweep of all accounts has ended\" {numbers}"
             ),

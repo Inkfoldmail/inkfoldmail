@@ -10,14 +10,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use inkfold_authsvc::gate::Purpose;
+use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_jmap::{Capability, Handler, Method, Ready, Role, Served, store_failed};
 use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
     Lease, LeaseError, MessageStore, StoreError, database_path,
 };
 use inkfold_tenancy::{AccountDbPool, Error};
-use inkfold_wire::{AccountId, Answer, Arguments, DeviceId, MethodErrorType};
+use inkfold_wire::{
+    AccountId, Answer, Arguments, DeviceId, LoginStart, MethodErrorType, RefreshRequest,
+};
 
 use super::bodies::{announced, of};
 use super::fakes::{NONCE, World};
@@ -25,7 +27,7 @@ use super::limits::logged;
 use super::*;
 use crate::http::answer::{Nonce, Refusal};
 use crate::http::api::{Api, Logins, Member, NoLogin};
-use crate::http::serve::{Caller, Checks, Ended, FirstStep, Looked, Told};
+use crate::http::serve::{Caller, Checks, Ended, Finish, FirstStep, Looked, Strangers, Told};
 use zeroize::Zeroizing;
 
 use crate::methods::{NotKnown, Standing, StoreMethods};
@@ -262,6 +264,21 @@ impl Member for Who {
 
 /// Every check passes.
 struct Gate;
+
+// No test of this file sends a call without a token.
+impl Strangers for Gate {
+    fn login_start(&self, _: LoginStart, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready(not_here())
+    }
+
+    fn login_finish(&self, _: Finish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready(not_here())
+    }
+
+    fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready(not_here())
+    }
+}
 
 impl Checks for Gate {
     type Token = String;

@@ -10,6 +10,7 @@
 use std::fs::File;
 use std::io;
 use std::os::fd::AsFd;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
@@ -64,6 +65,9 @@ mod places;
 mod ports;
 mod reserve;
 mod sandbox;
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod sandbox_tests;
 mod start;
 mod unlock;
 mod upkeep;
@@ -75,6 +79,8 @@ mod upload;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls it"))]
 mod upload_store;
 
+/// The directory of the health socket, which the deployment has made (SCR-102, decision 4).
+const HEALTH: &str = "/run/inkfoldmail/vault-health";
 /// The times of the process. All are judgments (T20, OP-30).
 const IDLE_EVERY: Duration = Duration::from_secs(60);
 const LOOK: Duration = Duration::from_secs(10);
@@ -99,6 +105,15 @@ fn main() -> ExitCode {
         Ok(found) => found,
         Err(error) => return refuse(NAME, Error::line(error)),
     };
+    // Step 4, before the log and before any thread. Step 3 does nothing in this process.
+    let view = sandbox::View {
+        data: Path::new("/data"),
+        health: Path::new(HEALTH),
+        link_port: link.vault.port(),
+    };
+    if let Err(refused) = sandbox::confine(&view) {
+        return refuse(NAME, refused.line());
+    }
     // Never `Stdin` itself, which reads into a buffer that nobody wipes.
     let Ok(keys) = io::stdin().as_fd().try_clone_to_owned() else {
         return refuse(
@@ -108,7 +123,7 @@ fn main() -> ExitCode {
     };
     let setup = Setup {
         data: "/data".into(),
-        health: "/run/inkfoldmail/vault-health".into(),
+        health: HEALTH.into(),
         operator_group: OPERATOR_GROUP,
         link,
         install_id,
@@ -147,6 +162,9 @@ fn protect() -> Result<(), &'static str> {
     if dumpable.is_err() || dumpable_behavior().ok() != Some(DumpableBehavior::NotDumpable) {
         return Err("step 1: this process cannot be made not dumpable");
     }
+    // What the kernel tells every process at its start (the page size among it) is read here, before the sandbox of
+    // step 4, and kept for the life of the process.
+    let _ = rustix::param::page_size();
     Ok(())
 }
 

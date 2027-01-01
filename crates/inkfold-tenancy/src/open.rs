@@ -59,8 +59,19 @@ fn connect(path: &Path, access: OpenFlags) -> Result<Connection, Error> {
     connect_file(path, access)
 }
 
+/// Every connection of this crate to a file comes from here, before its other settings. Temporary tables and sorts
+/// stay in memory: the sandbox of `vault-core` has no folder for their files (D-1, card T28e1).
+pub(crate) fn connect_unsettled(
+    path: impl AsRef<Path>,
+    flags: OpenFlags,
+) -> rusqlite::Result<Connection> {
+    let conn = Connection::open_with_flags(path, flags)?;
+    conn.execute_batch("PRAGMA temp_store=MEMORY")?;
+    Ok(conn)
+}
+
 fn connect_file(path: &Path, access: OpenFlags) -> Result<Connection, Error> {
-    let conn = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    let conn = connect_unsettled(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     configure(&conn)?;
     Ok(conn)
 }

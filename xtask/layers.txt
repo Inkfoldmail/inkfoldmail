@@ -122,10 +122,11 @@ names inkfold-tenancy AccountDbPool vault-core
 # SCR-003, part a: the key of the Directory and its rows are for the writer in vault-core alone (card T32c8).
 # edge-spool (card T15k) and edge-smtpd (card T12c3a) each have a type `Routes` of their own; neither may depend on this crate, so they cannot mean this one.
 names inkfold-tenancy Routes vault-core edge-spool edge-smtpd
-# Card T32c8: what `Routes::read` gives, with the key in it. No other crate names these yet. The word `Routing` in
-# inkfold-wire is a variant of its own; that crate may not depend on this one. A list cannot be empty, so the line for
-# `Routed` names the crate that defines it.
-names inkfold-tenancy Routing inkfold-wire
+# Card T32c8: what `Routes::read` gives, with the key in it. The word `Routing` in inkfold-wire is a variant of its
+# own; that crate may not depend on this one. inkfold-jmap names that variant (card T19a2); its product code
+# does not depend on this crate (only its tests do), so it cannot mean this one. A list cannot be empty, so the
+# line for `Routed` names the crate that defines it.
+names inkfold-tenancy Routing inkfold-wire inkfold-jmap
 names inkfold-tenancy Routed inkfold-tenancy
 # Card T17d2 (granted by the CTO, 2026-12-31): vault-core reads `Routes::read`, so it matches its result.
 names inkfold-tenancy Routed vault-core
@@ -139,6 +140,20 @@ names inkfold-tenancy SystemDb vault-core
 # Card T30c; SCR-078, decision 3: the closing of system.db and of auth.db after a restore.
 names inkfold-tenancy SystemAfterRestore vault-core
 names inkfold-authsvc AuthAfterRestore vault-auth
+# Card T44e3: `init vault` makes auth.db. Of this crate `inkfoldmail` may name `AuthDb`, and no type below.
+# A type whose name other crates use for their own is not held by a line here.
+names inkfold-authsvc AuthDb vault-auth inkfoldmail
+names inkfold-authsvc Gate vault-core xtask
+names inkfold-authsvc JoiningGate vault-core
+names inkfold-authsvc Logins vault-auth vault-core
+names inkfold-authsvc Tokens vault-core
+names inkfold-authsvc AccountProofs vault-auth
+names inkfold-authsvc ServerSetup vault-auth
+names inkfold-authsvc LoginState vault-auth
+names inkfold-authsvc SessionKey vault-auth
+names inkfold-authsvc AccessToken vault-auth
+names inkfold-authsvc RefreshToken vault-auth
+names inkfold-authsvc SpentToken vault-auth
 # Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
 names inkfold-tenancy AdminScope vault-core inkfold-admin-api
 # Card T32c5; SCR-070, decision 10: invites, and what a member's own call may write in system.db.
@@ -185,6 +200,8 @@ allow inkfold-devca rcgen p256
 allow inkfold-mta hickory-resolver rustls
 # Card T23d: the checksums of the store of edge-out (SCR-097, change 10), and its tests.
 allow inkfold-mta blake3
+# Card T23b3: the bound of one DNS question (tokio); once_cell so that the crate builds and links on its own.
+allow inkfold-mta tokio once_cell
 dev-allow inkfold-mta proptest
 allow inkfold-pushsvc hyper p256
 # Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
@@ -203,6 +220,8 @@ allow inkfoldmail inkfold-authcheck tokio
 allow inkfoldmail inkfold-tenancy
 # Card T44d1c: doctor asks the free space of a disk with `statvfs`.
 allow inkfoldmail rustix
+# Card T44e3: `init vault` makes auth.db.
+allow inkfoldmail inkfold-authsvc
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.
@@ -211,6 +230,8 @@ dev-allow inkfold-testkit proptest
 allow inkfold-testkit ed25519-dalek sha2
 # Card T31a1, for its tests: `installed` is asked whether the files are right, and the other two make their databases.
 dev-allow inkfold-testkit inkfold-config inkfold-tenancy inkfold-authsvc
+# Card T31a2, for its tests: they hand a record to `edge-spool` and read the row that `vault-core` stored.
+dev-allow inkfold-testkit inkfold-evp inkfold-store
 
 # Layering rule 1: admin code never sees account-database types.
 never inkfold-admin-api inkfold-store
@@ -245,6 +266,8 @@ allow vault-auth inkfold-authsvc inkfold-evp inkfold-tenancy inkfold-obs tokio
 allow vault-auth inkfold-wire zeroize
 # Card T22d3b: the real start, and no core file and no dump (SCR-058, steps 1 and 2).
 allow vault-auth inkfold-config rustix
+# Card T28d (SCR-075, decision 1): the sandbox.
+allow vault-auth landlock seccompiler libc
 # Card T22d3, for its tests. opaque-ke and sha2 are the client's side of a login (ruled as above).
 dev-allow vault-auth opaque-ke sha2
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.
@@ -275,6 +298,8 @@ dev-allow vault-core ed25519-dalek
 allow vault-core inkfold-ingest
 # Card T17d2: the Directory is written and signed here.
 allow vault-core inkfold-signed
+# Cards T28e1 and T28e2 (SCR-075, decision 2): the sandbox.
+allow vault-core landlock seccompiler libc
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

@@ -98,7 +98,7 @@ impl Host {
         let mut program = self.start(input);
         assert_eq!(program.end().code(), Some(1));
         let log = fs::read_to_string(self.log()).unwrap();
-        println!("{log}");
+        show(&log);
         let mut left = Vec::new();
         program.stdin.read_to_end(&mut left).unwrap();
         (log, left)
@@ -166,6 +166,17 @@ impl Drop for Program {
     }
 }
 
+/// The log, into the output of the test, without the line of the sandbox's version: this output can be public.
+fn show(log: &str) {
+    print!("{}", shown(log));
+}
+
+/// The lines that `show` prints, also for the message of a failed assertion.
+fn shown(log: &str) -> String {
+    let lines = log.lines().filter(|line| !line.contains("landlock"));
+    lines.flat_map(|line| [line, "\n"]).collect()
+}
+
 fn database() -> PathBuf {
     Path::new(AUTH).join("auth.db")
 }
@@ -224,12 +235,35 @@ fn a_configuration_that_is_refused_leaves_the_database_unopened() {
         let secret = host.secret();
         let (log, left) = host.ends(&secret);
         let line = refused.line();
-        assert_eq!(log, format!("vault-auth: refusing to start: {line}\n"));
+        assert!(
+            log == format!("vault-auth: refusing to start: {line}\n"),
+            "{}",
+            shown(&log)
+        );
         assert!(left == secret, "standard input was read");
         assert_eq!(in_auth(), ["auth.db"]);
         assert!(fs::read(database()).unwrap() == before);
         assert!(!Path::new(SOCKET).exists(), "a socket was bound");
     }
+}
+
+/// The sandbox refuses after the configuration and before anything else: one line, with the words once.
+#[test]
+#[ignore = "needs root and Linux"]
+fn a_missing_directory_of_the_socket_is_no_start() {
+    let host = Host::new();
+    fs::remove_dir(Path::new(SOCKET).parent().unwrap()).unwrap();
+    let before = fs::read(database()).unwrap();
+    let secret = host.secret();
+    let (log, left) = host.ends(&secret);
+    assert!(
+        log == "vault-auth: refusing to start: a path of the sandbox is missing\n",
+        "{}",
+        shown(&log)
+    );
+    assert!(left == secret, "standard input was read");
+    assert_eq!(in_auth(), ["auth.db"]);
+    assert!(fs::read(database()).unwrap() == before);
 }
 
 #[cfg(not(feature = "test-install"))]
@@ -240,7 +274,11 @@ fn a_release_does_not_read_a_good_secret_and_does_not_open_the_database() {
     let secret = host.secret();
     let (log, left) = host.ends(&secret);
     let line = "level=\"ERROR\" program=\"vault-auth\" message=\"refusing to start: no way to unlock the login secret\"";
-    assert!(log.contains(line) && !log.contains("test-install"), "{log}");
+    assert!(
+        log.contains(line) && !log.contains("test-install"),
+        "{}",
+        shown(&log)
+    );
     assert!(left == secret, "standard input was read");
     assert_eq!(in_auth(), ["auth.db"]);
 }
@@ -348,6 +386,18 @@ mod test_install {
         assert_eq!(fs::metadata(format!("/proc/{id}/status")).unwrap().uid(), 0);
     }
 
+    /// Card T28d, on the running program: each of its threads is under a filter of its own calls, which `main` installs
+    /// with the view of the files.
+    fn is_confined(program: &Program) {
+        let tasks = fs::read_dir(format!("/proc/{}/task", program.child.id())).unwrap();
+        for task in tasks {
+            let status = fs::read_to_string(task.unwrap().path().join("status")).unwrap();
+            for wall in ["NoNewPrivs:\t1", "Seccomp:\t2"] {
+                assert!(status.lines().any(|line| line == wall), "{status}");
+            }
+        }
+    }
+
     #[test]
     #[ignore = "needs root and Linux"]
     fn a_wrong_key_is_in_no_output() {
@@ -355,7 +405,7 @@ mod test_install {
         let planted = b"planted-t22d3b!!".repeat(7);
         let input = [&[0, 0, 0, 112][..], &planted].concat();
         let (log, _) = host.ends(&input);
-        assert!(log.contains("is no login secret"), "{log}");
+        assert!(log.contains("is no login secret"), "{}", shown(&log));
         assert!(!log.contains("planted-t22d3b"), "the input is in the log");
     }
 
@@ -367,7 +417,11 @@ mod test_install {
         folder.try_lock().unwrap();
         let before = fs::read(database()).unwrap();
         let (log, _) = host.ends(&host.secret());
-        assert!(log.contains("is held, or cannot be locked"), "{log}");
+        assert!(
+            log.contains("is held, or cannot be locked"),
+            "{}",
+            shown(&log)
+        );
         assert_eq!(in_auth(), ["auth.db"]);
         assert!(fs::read(database()).unwrap() == before);
     }
@@ -380,13 +434,19 @@ mod test_install {
         for _ in 0..2 {
             let program = host.serving(&secret);
             is_closed_to_a_dump(&program);
+            is_confined(&program);
             let folder = File::open(AUTH).unwrap();
             assert!(folder.try_lock().is_err(), "the folder is not locked");
             call(VAULT_CORE, "login");
             call(STRANGER_UID, "stranger");
             drop(program);
             let log = fs::read_to_string(host.log()).unwrap();
-            println!("{log}");
+            show(&log);
+            // SCR-075, decision 7: `main` says what the sandbox enforces.
+            assert!(
+                log.contains("message=\"landlock "),
+                "no line of the sandbox"
+            );
             let marker = format!(
                 "level=\"WARN\" program=\"vault-auth\" message=\"{}\"",
                 TEST_MARKER.unwrap()
@@ -410,7 +470,11 @@ mod test_install {
         let host = Host::new();
         fs::remove_file(database()).unwrap();
         let (log, _) = host.ends(&host.secret());
-        assert!(log.contains("the login database does not open"), "{log}");
+        assert!(
+            log.contains("the login database does not open"),
+            "{}",
+            shown(&log)
+        );
         assert_eq!(in_auth(), [""; 0]);
     }
 
@@ -455,8 +519,12 @@ mod test_install {
         let host = Host::new();
         let _held = holding();
         let (log, _) = host.ends(&host.secret());
-        assert!(log.contains("the login database does not open"), "{log}");
-        assert!(!Path::new(SOCKET).exists(), "{log}");
+        assert!(
+            log.contains("the login database does not open"),
+            "{}",
+            shown(&log)
+        );
+        assert!(!Path::new(SOCKET).exists(), "{}", shown(&log));
     }
 
     /// A refusal before the log and one through it, with nobody who reads standard error.

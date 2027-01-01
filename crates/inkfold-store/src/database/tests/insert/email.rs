@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::mailbox::{at_step, named};
 use super::sweep::everything;
 use super::*;
+use crate::PushHandle;
 use EmailRefused::{BadMailboxes, NotFound, WillDestroy};
 
 const HINT: [u8; 32] = [0x11; 32];
@@ -1249,6 +1250,27 @@ fn log_file(data: &Data) -> Vec<u8> {
     let mut path = data.file().into_os_string();
     path.push("-wal");
     fs::read(path).unwrap_or_default()
+}
+
+/// A push handle is no part of a message: a destroy takes none away (card T26c1).
+#[test]
+fn a_destroy_leaves_the_push_handles() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 2);
+        let devices = [[1; 16], [2; 16]];
+        for device in devices {
+            let handle = PushHandle::new(&[device[0]; 32]);
+            let set = store.set_push_handle(ALICE, device, &handle, 77, &devices);
+            assert_eq!(set, Ok(()));
+        }
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        for device in devices {
+            let held = store.push_handle(ALICE, device).ok().unwrap();
+            // A handle has no `Debug` (INV-7).
+            assert!(held == Some(PushHandle::new(&[device[0]; 32])));
+        }
+    });
 }
 
 #[test]

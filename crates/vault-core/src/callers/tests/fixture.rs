@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::future::ready;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -22,7 +23,10 @@ use inkfold_tenancy::system::{
     self as tenancy, Founding, InviteScope, Joining, Lifetime, NewInvite, QuotaLimit, SystemDb,
 };
 use inkfold_tenancy::{AccountDbPool, open_database};
-use inkfold_wire::{AccountId, Answer as Written, Arguments, Bytes, MethodErrorType, write};
+use inkfold_wire::{
+    AccountId, Answer as Written, Arguments, Bytes, LoginStart, MethodErrorType, RefreshRequest,
+    write,
+};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -30,11 +34,13 @@ use zeroize::Zeroizing;
 
 use super::super::*;
 use crate::http::answer::Nonce;
+use crate::http::answer::{Answer, Refusal};
 use crate::http::api::{Api, Logins as LoginNames, Methods, NoLogin};
-use crate::http::serve::{Limits, Settings as ServerSettings, listen};
+use crate::http::serve::{Finish, Limits, Settings as ServerSettings, Strangers, listen};
 use crate::logins::fake::{Fake, Reply as Says, answers, frame};
 use crate::logins::{Pool, Settings};
 use crate::upload_store::UploadStore;
+use inkfold_authsvc::gate::Signed;
 
 pub const BASE: &str = "https://vault.example.org";
 const FOUNDED: i64 = 1_798_000_000;
@@ -316,6 +322,21 @@ impl Shared {
     }
 }
 
+// No test of this file sends a call without a token.
+impl Strangers for Shared {
+    fn login_start(&self, _: LoginStart, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn login_finish(&self, _: Finish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
+
 impl Checks for Shared {
     type Token = gate::Token;
     type Step = gate::FirstStep;
@@ -556,12 +577,21 @@ fn join(db: &SystemDb, account: [u8; 16], device: [u8; 16]) {
 /// The owner and Anna, a member, each with one device.
 fn system_db(path: &std::path::Path) -> SystemDb {
     let founding = Founding::create(path, FOUNDED).unwrap();
-    let owner = invite(OWNER, "o", tenancy::Role::Owner);
-    founding.invite_owner(&owner, FOUNDED).unwrap().unwrap();
+    let owner = invite(OWNER, "o@example.org", tenancy::Role::Owner);
+    // A fixed test key of 32 zero bytes: this module has no need to name its type.
+    founding
+        .found(
+            &<_>::default(),
+            &["example.org".to_owned()],
+            &owner,
+            FOUNDED,
+        )
+        .unwrap()
+        .unwrap();
     drop(founding);
     let db = SystemDb::open(path).unwrap();
     join(&db, OWNER, OWNERS_PHONE);
-    let anna = invite(ANNA, "a", tenancy::Role::Member);
+    let anna = invite(ANNA, "a@example.org", tenancy::Role::Member);
     InviteScope::new(
         &db,
         tenancy::AccountId(OWNER),

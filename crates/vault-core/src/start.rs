@@ -86,13 +86,13 @@ pub fn step(name: &str) {
 
 /// Steps 4 to 9. It comes back only when the process has to end, and the reason is written by then.
 pub fn run(setup: &Setup, keys: File) -> ExitCode {
-    // Step 4, the sandbox, is card T28e's.
+    // Step 4, the sandbox, is made by `main`, before this.
     step("sandbox");
     if log_to_stderr(NAME).is_err() {
         return refuse(NAME, "the log did not start");
     }
     unlock::log_marker();
-    warn!("vault-core runs without a sandbox");
+    crate::sandbox::log_in_force();
     step("log");
     // Step 6 hands both keys on to step 8.
     let keys = match unlock::unlock(keys, &setup.link, &setup.directory_key) {

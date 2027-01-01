@@ -6,7 +6,7 @@ use hyper::{Method, Uri};
 
 use super::answer::Refusal;
 
-/// The endpoints for a request with a token. Login and refresh are not here: they have another order (T22d4).
+/// The endpoints for a request with a token. Login and refresh are in [`Open`]: they have another order.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Route {
     Session,
@@ -69,6 +69,34 @@ pub fn route(method: &Method, target: &Uri) -> Result<Route, Refusal> {
         return Err(Refusal::NotRequest);
     }
     Ok(route)
+}
+
+/// The calls without a token (SCR-060, decision 5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Open {
+    LoginStart,
+    LoginFinish,
+    Refresh,
+}
+
+/// Rows 3 and 4 for them: `None` if the target is none of the three.
+pub fn open(method: &Method, target: &Uri) -> Option<Result<Open, Refusal>> {
+    if target.scheme().is_some() || target.authority().is_some() {
+        return None;
+    }
+    let call = match target.path() {
+        "/auth/login/start" => Open::LoginStart,
+        "/auth/login/finish" => Open::LoginFinish,
+        "/auth/refresh" => Open::Refresh,
+        _ => return None,
+    };
+    Some(if method != Method::POST {
+        Err(Refusal::WrongMethod("POST"))
+    } else if target.query().is_some() {
+        Err(Refusal::NotRequest)
+    } else {
+        Ok(call)
+    })
 }
 
 /// Compares the path as received, before any decoding: decoded, `/` and `%2F` look alike.

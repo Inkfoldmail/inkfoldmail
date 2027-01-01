@@ -12,6 +12,8 @@ use inkfold_wire::{LoginStart, RefreshRequest};
 use tokio::task::spawn_blocking;
 use zeroize::Zeroizing;
 
+use tokio::time::sleep;
+
 use crate::fakes::{FakeStore, MINE};
 use crate::http::answer::{Answer, Nonce, Refusal};
 use crate::http::path::EnrolCall;
@@ -107,6 +109,8 @@ pub struct World {
     pub calls: Mutex<Vec<Call>>,
     /// Whether the first step of a call of an enrolment passes. Otherwise it is a fault.
     pub enrolment_passes: bool,
+    /// How long part A of an enrolment takes, which then answers `204`. `None`: the second step is a fault.
+    pub enrolment_run: Option<Duration>,
 }
 
 impl Default for World {
@@ -133,6 +137,7 @@ impl Default for World {
             },
             calls: Mutex::default(),
             enrolment_passes: false,
+            enrolment_run: None,
         }
     }
 }
@@ -183,35 +188,36 @@ impl Strangers for Arc<World> {
     }
 }
 
-// For the test of the share in `ceiling.rs`. The order is `http/joining.rs`.
+// For the tests of the share in `ceiling.rs` and of the deadlines in `limits.rs`. The order is `http/joining.rs`.
 impl Joins for Arc<World> {
     type Joining = ();
 
-    fn before_body(
-        &self,
-        _: EnrolCall,
-        _: Head<'_>,
-    ) -> impl Future<Output = Result<Begun<()>, Told>> + Send {
-        let passed = Begun {
+    async fn before_body(&self, _: EnrolCall, _: Head<'_>) -> Result<Begun<()>, Told> {
+        self.may_hang(Hangs::FirstStep).await;
+        if !self.enrolment_passes {
+            return Err((Answer::Refused(Refusal::Fault), None));
+        }
+        Ok(Begun {
             step: (),
             account: AccountId(*b"an invited one.."),
             nonce: Nonce::new(NONCE),
-        };
-        let refused = (Answer::Refused(Refusal::Fault), None);
-        ready(if self.enrolment_passes {
-            Ok(passed)
-        } else {
-            Err(refused)
         })
     }
 
-    fn after_body(
+    async fn after_body(
         &self,
         (): (),
         _: Zeroizing<Vec<u8>>,
         _: [u8; 32],
-    ) -> impl Future<Output = (Result<Run, Answer>, Option<Nonce>)> + Send {
-        ready((Err(Answer::Refused(Refusal::Fault)), None))
+    ) -> (Result<Run, Answer>, Option<Nonce>) {
+        self.may_hang(Hangs::SecondStep).await;
+        let run = self.enrolment_run.map(|takes| -> Run {
+            Box::pin(async move {
+                sleep(takes).await;
+                Answer::Nothing
+            })
+        });
+        (run.ok_or(Answer::Refused(Refusal::Fault)), None)
     }
 
     fn descriptor(&self) -> Option<Bytes> {

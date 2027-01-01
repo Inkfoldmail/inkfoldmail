@@ -795,28 +795,33 @@ fn inv_4_one_answer_for_every_stranger() {
         vault.clock.store(NOW + 61, SeqCst);
         let body = start_body();
         let time = NOW + 61;
+        let nonce = vault.nonce(ANNAS_INVITE, START).await;
+        let good = || vault.field(ANNAS_INVITE, START, &body, &nonce);
+        let two = format!("{}{}", good(), good());
+        let one = |proof: String| format!("DPoP: {proof}\r\n");
         let strangers = [
             (
                 "unknown",
-                proof_of(STRANGER, STRANGER, START, &body, "", time),
+                one(proof_of(STRANGER, STRANGER, START, &body, "", time)),
             ),
             // Anna's key is named, and another invite's key has signed.
             (
                 "signature",
-                proof_of(ANNAS_INVITE, BENS_INVITE, START, &body, "", time),
+                one(proof_of(ANNAS_INVITE, BENS_INVITE, START, &body, "", time)),
             ),
             (
                 "expired",
-                proof_of(CARLS_INVITE, CARLS_INVITE, START, &body, "", time),
+                one(proof_of(CARLS_INVITE, CARLS_INVITE, START, &body, "", time)),
             ),
             (
                 "withdrawn",
-                proof_of(DORAS_INVITE, DORAS_INVITE, START, &body, "", time),
+                one(proof_of(DORAS_INVITE, DORAS_INVITE, START, &body, "", time)),
             ),
+            ("no field", String::new()),
+            ("two good proofs", two),
         ];
         let mut answers = Vec::new();
-        for (name, proof) in strangers {
-            let field = format!("DPoP: {proof}\r\n");
+        for (name, field) in strangers {
             let reply = vault.send(&declared(START, &field, &body)).await;
             assert_eq!(reply.said(), "401 invalid_dpop_proof", "{name}");
             answers.push(reply);
@@ -842,9 +847,88 @@ fn inv_4_one_answer_for_every_stranger() {
         let mut reply = vault.send(&declared(LOGIN, &field, &login)).await;
         // A login has read its body before it refuses, so it does not close. Every other byte is the same.
         assert_eq!(reply.field("connection"), None);
+        let logins = reply.clone();
         reply.fields.push(("connection".into(), "close".into()));
         reply.fields.sort();
         assert_eq!(reply, first);
+
+        // A request that declares no body is not closed: its `401` is the login's, byte for byte, with nothing added.
+        let proof = one(proof_of(STRANGER, STRANGER, START, b"", "", time));
+        let enrolment = vault.send(&declared(START, &proof, b"")).await;
+        assert_eq!(enrolment.said(), "401 invalid_dpop_proof");
+        assert_eq!(enrolment, logins);
+    });
+}
+
+/// The address in the proof is the configured one, whatever `Host` the request names.
+#[test]
+fn the_host_field_is_not_the_base() {
+    run(async {
+        let vault = Vault::new().await;
+        let request = vault.signed(ANNAS_INVITE, START, &start_body()).await;
+        let request = String::from_utf8(request).unwrap();
+        let other = request.replace("Host: vault.example.org", "Host: other.example.net");
+        assert_ne!(other, request);
+        assert_eq!(vault.send(other.as_bytes()).await.said(), "200 - nonce");
+    });
+}
+
+/// Row 3: a body that is not said to be JSON is refused.
+#[test]
+fn a_body_of_another_type_is_not_a_request() {
+    run(async {
+        let vault = Vault::new().await;
+        for kind in ["Content-Type: text/plain\r\n", ""] {
+            let body = start_body();
+            let nonce = vault.nonce(ANNAS_INVITE, START).await;
+            let proof = vault.field(ANNAS_INVITE, START, &body, &nonce);
+            let fields = format!("{kind}Content-Length: {}\r\n{proof}", body.len());
+            let mut request = head("POST", START, &fields);
+            request.extend_from_slice(&body);
+            let reply = vault.send(&request).await;
+            assert_eq!(reply.said(), "400 notRequest", "{kind:?}");
+        }
+    });
+}
+
+/// Row 6: a body that stops is closed without an answer.
+#[test]
+fn a_body_that_stops_gets_no_answer() {
+    run(async {
+        let limits = Limits {
+            piece: Duration::from_millis(300),
+            ..Limits::START
+        };
+        let vault = Vault::limited(fresh_data(), limits).await;
+        let body = start_body();
+        let request = vault.signed(ANNAS_INVITE, START, &body).await;
+        let mut client = vault.connect().await;
+        client
+            .send(&request[..request.len() - body.len() / 2])
+            .await;
+        assert_eq!(client.reply().await, None);
+    });
+}
+
+/// A time that the store of invites cannot be asked at is a failure of ours and no wrong try.
+#[test]
+fn a_time_past_the_store_is_our_fault() {
+    run(async {
+        let vault = Vault::new().await;
+        let body = start_body();
+        let wrong = |time| {
+            let proof = proof_of(STRANGER, STRANGER, START, &body, "", time);
+            declared(START, &format!("DPoP: {proof}\r\n"), &body)
+        };
+        vault.clock.store(u64::MAX, SeqCst);
+        for _ in 0..31 {
+            assert_eq!(vault.send(&wrong(NOW)).await.said(), "500 serverFail");
+        }
+        vault.clock.store(NOW, SeqCst);
+        assert_eq!(
+            vault.send(&wrong(NOW)).await.said(),
+            "401 invalid_dpop_proof"
+        );
     });
 }
 
@@ -1384,4 +1468,8 @@ fn the_process_whose_log_is_read() {
     thirty_wrong_tries_of_one_address();
     a_store_that_fails_is_no_wrong_try();
     the_two_files();
+    the_host_field_is_not_the_base();
+    a_body_of_another_type_is_not_a_request();
+    a_body_that_stops_gets_no_answer();
+    a_time_past_the_store_is_our_fault();
 }

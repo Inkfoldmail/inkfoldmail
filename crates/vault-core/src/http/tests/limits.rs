@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError, RwLock};
 
 use tokio::time::{Instant, sleep};
 
-use super::fakes::{Step, World};
+use super::fakes::{Hangs, NONCE, Step, World};
 use super::*;
 use crate::http::serve::Listener;
 
@@ -524,4 +524,80 @@ fn dpop_nonce_is_there_once_exactly_when_the_first_step_gave_one() {
             }
         }
     });
+}
+
+/// An enrolment with a body of two bytes, on a runtime whose clock stands still until nothing else can go on: the
+/// answer, if one comes, and how long it took.
+fn enrolment_on_a_still_clock(world: World) -> (Option<String>, Duration) {
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder.enable_all().start_paused(true).build().unwrap();
+    runtime.block_on(async {
+        let world = World {
+            enrolment_passes: true,
+            ..world
+        };
+        let vault = Vault::start(world).await;
+        let mut client = vault.connect().await;
+        let began = Instant::now();
+        client
+            .send(
+                "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
+                 Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+            )
+            .await;
+        let mut answer = Vec::new();
+        let mut byte = [0];
+        let whole = timeout(Duration::from_hours(1), async {
+            while !answer.ends_with(b"\r\n\r\n") && client.0.read(&mut byte).await.unwrap() == 1 {
+                answer.push(byte[0]);
+            }
+        });
+        whole.await.expect("no deadline ended the request");
+        let took = began.elapsed();
+        let answer = String::from_utf8(answer).unwrap().to_ascii_lowercase();
+        ((!answer.is_empty()).then_some(answer), took)
+    })
+}
+
+/// Part A runs under `Limits::work` and not under `Limits::check`.
+#[test]
+fn part_a_of_an_enrolment_may_take_longer_than_a_check() {
+    let takes = Limits::START.check * 2;
+    assert!(takes < Limits::START.work);
+    let (answer, took) = enrolment_on_a_still_clock(World {
+        enrolment_run: Some(takes),
+        ..World::default()
+    });
+    let answer = answer.expect("part A was cut off");
+    assert!(answer.starts_with("http/1.1 204 "), "{answer}");
+    assert!(took >= takes, "{took:?}");
+}
+
+/// Each step of the proof has the deadline of a check. After the first step the answer keeps that step's nonce.
+#[test]
+fn each_step_of_an_enrolment_has_the_deadline_of_a_check() {
+    for (hangs, nonce) in [(Hangs::FirstStep, false), (Hangs::SecondStep, true)] {
+        let (answer, took) = enrolment_on_a_still_clock(World {
+            hangs: Some(hangs),
+            ..World::default()
+        });
+        let answer = answer.expect("no answer");
+        assert!(answer.starts_with("http/1.1 500 "), "{hangs:?}: {answer}");
+        let given = answer.contains(&format!("\r\ndpop-nonce: {NONCE}\r\n"));
+        assert_eq!(given, nonce, "{hangs:?}: {answer}");
+        assert!(took >= Limits::START.check, "{hangs:?}: {took:?}");
+        assert!(took < Limits::START.work, "{hangs:?}: {took:?}");
+    }
+}
+
+/// The second step gives no nonce: the answer has the first step's.
+#[test]
+fn an_enrolment_keeps_the_nonce_of_its_first_step() {
+    let (answer, _) = enrolment_on_a_still_clock(World::default());
+    let answer = answer.expect("no answer");
+    assert!(answer.starts_with("http/1.1 500 "), "{answer}");
+    assert!(
+        answer.contains(&format!("\r\ndpop-nonce: {NONCE}\r\n")),
+        "{answer}"
+    );
 }

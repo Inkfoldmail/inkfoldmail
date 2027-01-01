@@ -1049,3 +1049,25 @@ fn inv_7_no_address_and_no_byte_of_a_key_is_in_a_line() {
         assert!(!all.windows(planted.len()).any(|part| part == planted));
     }
 }
+
+/// Each listener gives the address of its peer, which is what the count of wrong tries reads.
+#[test]
+fn each_listener_gives_the_address_of_its_peer() {
+    on_loopback(async {
+        let certificate = certificate(CLIENT_KEY, VALID);
+        let config = config(private(CLIENT_KEY), certificate.into()).unwrap();
+        let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = bound.local_addr().unwrap();
+        let mut tls = Tls::new(bound, config);
+        let client = TcpStream::connect(address).await.unwrap();
+        let peer = tls.accept().await.unwrap().1;
+        assert_eq!(peer, client.local_addr().unwrap());
+
+        let mut plain = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let client = TcpStream::connect(plain.local_addr().unwrap())
+            .await
+            .unwrap();
+        let peer = Listener::accept(&mut plain).await.unwrap().1;
+        assert_eq!(peer, client.local_addr().unwrap());
+    });
+}

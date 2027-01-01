@@ -166,7 +166,7 @@ card's own branch and arrives here when that card merges.
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | merged (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
-| [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | `532-t18a4` | 391 | in review (pull request 391); must be merged before T20d3 |
+| [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | `532-t18a4` | 391 | merged (391, in train 21) ([status](../plan/status/T18a4.md)); it is merged before T20d3, as SCR-143 asks |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
 | [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | in review (pull request 383); the change to SCR-060 that its merge waited for is accepted (SCR-143), on the condition that T18a4 is merged before T20d3 |
 | [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 |
@@ -201,7 +201,7 @@ card's own branch and arrives here when that card merges.
 | [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | `412-t22d4a` | 300 | merged (300) ([status](../plan/status/T22d4a.md)). Never run against a real `vault-auth` |
 | [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | `451-t22d4b` | 318 | merged (318, in train 6) ([status](../plan/status/T22d4b.md)) |
 | [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | `483-t22d4c` | 367 | merged (367, in train 19) ([status](../plan/status/T22d4c.md)). Never run against a real `vault-auth`; owed by D4-9: the restore card (T30) says how a device added after the restored copy is repaired, and the card that brings web tokens says what they are compared with |
-| [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | `510-t22d4d` | 386 | in review (pull request 386), on top of T22d4c (367); [status](../plan/status/T22d4d.md) |
+| [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | `510-t22d4d` | 386 | merged (386, in train 21) ([status](../plan/status/T22d4d.md)). Never run against a real `vault-auth` |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | `255-t22d5` | 198 | merged (198) |
 | [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | 218 | merged (218) |
 | [T22d7](../plan/tasks/T22.md) | a budget of password tries for each account (SCR-103) | `350-t22d7` | 245 | merged (245) |
@@ -210,7 +210,7 @@ card's own branch and arrives here when that card merges.
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b1](../plan/tasks/T23.md) | the MTA-STS reader: TXT record, policy file, MX match | `430-t23b1` | 308 | merged (308) |
 | [T23b2](../plan/tasks/T23.md) | the TLSA reader and DANE checks | none | none | card written, not released; waits for SCR-109, G3 and T23b3; pull request 257 is merged |
-| [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | `531-t23b3` | 390 | in review (pull request 390) |
+| [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | `531-t23b3` | 390 | merged (390, in train 21) ([status](../plan/status/T23b3.md)) |
 | [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | card written, not released; waits for SCR-109 and T23b3; T23b1 is merged (308, in train 5) |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |

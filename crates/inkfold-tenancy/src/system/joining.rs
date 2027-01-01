@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 
 use super::admin::{DOMAINS, add_domain, text};
 use super::audit::{self, Action};
+use super::budget::Budget;
 use super::routes::dir_key;
 use super::{
     AccountId, AccountState, AdminError, AdminScope, DeviceId, QuotaLimit, Role, SystemDb,
@@ -838,8 +839,8 @@ pub enum OwnerRemoved {
     Used,
 }
 
-/// `system.db` for `inkfoldmail init`, on the host and with the vault stopped (SCR-070, decision 9). It can do nothing
-/// once an account is active but write the same install again.
+/// `system.db` for `inkfoldmail init`, on the host and with the vault stopped (SCR-070, decision 9). Once an account
+/// is active, it can read the install and repeat the same install write.
 pub struct Founding(pub(super) SystemDb);
 
 impl Founding {
@@ -859,6 +860,50 @@ impl Founding {
     /// As [`SystemDb::open`].
     pub fn open(path: &Path) -> Result<Self, SystemError> {
         SystemDb::open(path).map(Self)
+    }
+
+    /// Reads the committed install, or `None` if it has not been written.
+    ///
+    /// # Errors
+    ///
+    /// [`SystemError::DamagedRow`] for a malformed install or more than one row. SQLite read failures are propagated.
+    pub fn read_install(&self) -> Result<Option<Install>, SystemError> {
+        let reader = lock(&self.0.reader);
+        let mut statement = reader.prepare(
+            "SELECT id, name, identity_pub, access_mode, created FROM main.install LIMIT 2",
+        )?;
+        let mut rows = statement.query([])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+
+        let damaged = SystemError::DamagedRow;
+        let (ValueRef::Blob(id), ValueRef::Text(name), ValueRef::Blob(identity_pub)) =
+            (row.get_ref(0)?, row.get_ref(1)?, row.get_ref(2)?)
+        else {
+            return Err(damaged);
+        };
+        Budget::new(64).charge(name.len()).ok_or(damaged)?;
+        let name = str::from_utf8(name).map_err(|_| damaged)?;
+        if name.is_empty() || name.contains(char::is_control) {
+            return Err(damaged);
+        }
+        let access_mode = match row.get_ref(3)? {
+            ValueRef::Text(b"tailnet") => AccessMode::Tailnet,
+            ValueRef::Text(b"public") => AccessMode::Public,
+            _ => return Err(damaged),
+        };
+        let install = Install {
+            id: id.try_into().map_err(|_| damaged)?,
+            name: name.to_owned(),
+            identity_pub: identity_pub.try_into().map_err(|_| damaged)?,
+            access_mode,
+            created: row.get_ref(4)?.as_i64().map_err(|_| damaged)?,
+        };
+        if rows.next()?.is_some() {
+            return Err(damaged);
+        }
+        Ok(Some(install))
     }
 
     /// Writes the install once. The same again is done, and another is refused.

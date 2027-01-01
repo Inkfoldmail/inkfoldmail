@@ -1812,6 +1812,44 @@ mod with_keys {
         let idle = memory(&started);
         println!("serving after {serving:?}; first sweep and reserve after {swept:?}");
         println!("resident: {open} KiB after the sweep, {idle} KiB with the databases closed");
+
+        #[cfg(target_os = "linux")]
+        {
+            let stat = format!("/proc/{}/stat", started.child.id());
+            let sample = || {
+                let stat = fs::read_to_string(&stat).unwrap();
+                (Instant::now(), process_cpu_ticks(&stat))
+            };
+            let ticks_per_second = u32::try_from(rustix::param::clock_ticks_per_second()).unwrap();
+
+            serves(&home, &mut started);
+            let before_rss = memory(&started);
+            let (window_start, first) = sample();
+            // The fast clock makes the next daily sweep due after about 24 real seconds.
+            thread::sleep(Duration::from_secs(15));
+            let (window_end, last) = sample();
+            let after_rss = memory(&started);
+            serves(&home, &mut started);
+
+            let elapsed = window_end.duration_since(window_start);
+            let ticks = u32::try_from(last.checked_sub(first).unwrap()).unwrap();
+            let percent =
+                100.0 * f64::from(ticks) / f64::from(ticks_per_second) / elapsed.as_secs_f64();
+            println!(
+                "idle over {elapsed:?}: {percent:.3}% of one logical CPU ({ticks} ticks at \
+                 {ticks_per_second} Hz); resident {before_rss} -> {after_rss} KiB"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn process_cpu_ticks(stat: &str) -> u64 {
+        // The process name can contain spaces and closing parentheses. Field 3 starts after its last ')'.
+        let (_, fields) = stat.rsplit_once(')').unwrap();
+        let mut fields = fields.split_whitespace();
+        let user = fields.nth(11).unwrap().parse::<u64>().unwrap();
+        let system = fields.next().unwrap().parse::<u64>().unwrap();
+        user + system
     }
 
     #[test]

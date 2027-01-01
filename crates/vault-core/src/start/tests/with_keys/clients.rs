@@ -7,6 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use inkfold_store::{AuthContext, FirstKeys, MessageStore, NewDevice, Role};
+use inkfold_wire::Bytes;
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
@@ -57,7 +58,7 @@ fn members() -> Home {
                 id: who.device,
                 pubkey: public(who.seed),
             },
-            signed_device_list: &[1],
+            signed_device_list: &who.account[..1],
             wrapped_arks: &[1; 213],
             wrapped_openpgp: &[1; 97],
             wrapped_mek: &[1; 126],
@@ -315,9 +316,31 @@ fn a_session_and_an_api_call_over_tls() {
         );
         let (reply, _) = vault.api(who, &mailboxes);
         assert!(reply.body.contains(r#""inbox""#), "{}", reply.body);
-        let keys = format!(r#"["Key/get",{{"accountId":"{}"}},"k"]"#, who.id());
-        let (reply, _) = vault.api(who, &keys);
+        let account = who.id();
+        let set = format!(
+            r#"["Key/set",{{"accountId":"{account}","ifUnchanged":{{}},"update":{{}}}},"k"]"#
+        );
+        let (reply, _) = vault.api(who, &set);
         assert!(reply.body.contains("unknownMethod"), "{}", reply.body);
+
+        let get = format!(
+            r#"["Key/get",{{"accountId":"{account}","ids":null,"properties":["signedDeviceList","submissionKey"]}},"k"]"#
+        );
+        let (reply, _) = vault.api(who, &get);
+        assert_eq!(reply.said(), "200 - nonce");
+        let (responses, _) = reply
+            .body
+            .strip_prefix(r#"{"methodResponses":["#)
+            .unwrap()
+            .rsplit_once(r#"],"sessionState":"#)
+            .unwrap();
+        let signed = Bytes(who.account[..1].to_vec()).to_text();
+        assert_eq!(
+            responses,
+            format!(
+                r#"["Key/get",{{"accountId":"{account}","list":[{{"id":"singleton","submissionKey":null,"signedDeviceList":"{signed}"}}],"notFound":[]}},"k"]"#
+            )
+        );
     }
     vault.log_is_clean();
 }
@@ -362,9 +385,14 @@ fn inv_11_the_matrix_on_the_running_server() {
     let (session, _) = vault.ask(ANNAS, SESSION);
     assert!(!session.body.contains(&owner), "{}", session.body);
     // The API: another account and no account are one answer.
-    for method in ["Mailbox/get", "EncryptedEmail/query", "Quota/get"] {
+    for (method, arguments) in [
+        ("Mailbox/get", ""),
+        ("EncryptedEmail/query", ""),
+        ("Quota/get", ""),
+        ("Key/get", r#","ids":null"#),
+    ] {
         let of = |id: &str| {
-            let call = format!(r#"["{method}",{{"accountId":"{id}"}},"c"]"#);
+            let call = format!(r#"["{method}",{{"accountId":"{id}"{arguments}}},"c"]"#);
             let (reply, bytes) = vault.api(ANNAS, &call);
             (reply.status, bytes)
         };

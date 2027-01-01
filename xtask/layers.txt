@@ -129,6 +129,20 @@ names inkfold-tenancy SystemDb vault-core
 # Card T30c; SCR-078, decision 3: the closing of system.db and of auth.db after a restore.
 names inkfold-tenancy SystemAfterRestore vault-core
 names inkfold-authsvc AuthAfterRestore vault-auth
+# Card T44e3: `init vault` makes auth.db. Of this crate `inkfoldmail` may name `AuthDb`, and no type below.
+# A type whose name other crates use for their own is not held by a line here.
+names inkfold-authsvc AuthDb vault-auth inkfoldmail
+names inkfold-authsvc Gate vault-core xtask
+names inkfold-authsvc JoiningGate vault-core
+names inkfold-authsvc Logins vault-auth vault-core
+names inkfold-authsvc Tokens vault-core
+names inkfold-authsvc AccountProofs vault-auth
+names inkfold-authsvc ServerSetup vault-auth
+names inkfold-authsvc LoginState vault-auth
+names inkfold-authsvc SessionKey vault-auth
+names inkfold-authsvc AccessToken vault-auth
+names inkfold-authsvc RefreshToken vault-auth
+names inkfold-authsvc SpentToken vault-auth
 # Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
 names inkfold-tenancy AdminScope vault-core inkfold-admin-api
 # Card T32c5; SCR-070, decision 10: invites, and what a member's own call may write in system.db.
@@ -175,6 +189,8 @@ allow inkfold-devca rcgen p256
 allow inkfold-mta hickory-resolver rustls
 # Card T23d: the checksums of the store of edge-out (SCR-097, change 10), and its tests.
 allow inkfold-mta blake3
+# Card T23b3: the bound of one DNS question (tokio); once_cell so that the crate builds and links on its own.
+allow inkfold-mta tokio once_cell
 dev-allow inkfold-mta proptest
 allow inkfold-pushsvc hyper p256
 # Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
@@ -193,6 +209,8 @@ allow inkfoldmail inkfold-authcheck tokio
 allow inkfoldmail inkfold-tenancy
 # Card T44d1c: doctor asks the free space of a disk with `statvfs`.
 allow inkfoldmail rustix
+# Card T44e3: `init vault` makes auth.db.
+allow inkfoldmail inkfold-authsvc
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.
@@ -235,6 +253,8 @@ allow vault-auth inkfold-authsvc inkfold-evp inkfold-tenancy inkfold-obs tokio
 allow vault-auth inkfold-wire zeroize
 # Card T22d3b: the real start, and no core file and no dump (SCR-058, steps 1 and 2).
 allow vault-auth inkfold-config rustix
+# Card T28d (SCR-075, decision 1): the sandbox.
+allow vault-auth landlock seccompiler libc
 # Card T22d3, for its tests. opaque-ke and sha2 are the client's side of a login (ruled as above).
 dev-allow vault-auth opaque-ke sha2
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.

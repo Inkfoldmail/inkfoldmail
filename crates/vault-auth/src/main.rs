@@ -15,12 +15,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use inkfold_authsvc::tokens::Rules;
 use inkfold_config::{Error, Program, installed};
 use inkfold_obs::{Registry, error, info, log_to_stderr, log_written_within, refuse};
+use sandbox::{Abi, View};
 use tokio::time::sleep;
 
 mod answers;
 mod guesses;
 mod listen;
 mod sandbox;
+// Here and not in `sandbox`, which `one_thread.rs` has too.
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod sandbox_tests;
 mod seldom;
 mod service;
 mod socket;
@@ -39,6 +44,9 @@ const VAULT_CORE: u32 = 47_201;
 /// The folder of `vault-auth` (SCR-104).
 const FOLDER: &str = "/auth";
 
+/// The directory of its socket. The deployment makes it (SCR-059, S1).
+const SOCKETS: &str = "/run/inkfoldmail/auth-core";
+
 /// How often the counters go to the log, if one of them has changed.
 const COUNTED_EVERY: Duration = Duration::from_secs(60);
 
@@ -54,25 +62,40 @@ const COUNTED: [&str; 5] = [
 /// The steps of SCR-074, part 1, in their order. Up to the log there is one thread, and a refusal is one line. Whatever
 /// comes back here has gone wrong, so the end is always a failure.
 fn main() -> ExitCode {
-    if let Err(line) = start() {
-        return refuse(NAME, line);
-    }
+    let abi = match start() {
+        Ok(abi) => abi,
+        // The lines of the sandbox have the words of `refuse` already.
+        Err(line) => {
+            let line = line.strip_prefix("refusing to start: ").unwrap_or(line);
+            return refuse(NAME, line);
+        }
+    };
     if log_to_stderr(NAME).is_err() {
         return refuse(NAME, "the log did not start");
     }
     unlock::log_marker();
+    abi.log();
     serve();
     // Nobody is left who could be told that the time was over.
     let _in_time = log_written_within(LAST_LINES);
     ExitCode::FAILURE
 }
 
-/// Steps 1 and 2: the locks and the configuration. The sandbox of step 4 comes here, after them (card T28d). An error is
-/// the line to end with.
-fn start() -> Result<(), &'static str> {
+/// Steps 1, 2 and 4: the locks, the configuration, the sandbox. An error is the line to end with.
+fn start() -> Result<Abi, &'static str> {
     lock()?;
     // No setting of this process is in the file yet: it has to be good, and of this install.
-    installed(Program::VaultAuth, |_| Ok(())).map_err(Error::line)
+    installed(Program::VaultAuth, |_| Ok(())).map_err(Error::line)?;
+    // Before any thread starts: what is confined is the only thread there is.
+    sandbox::confine(&view()).map_err(sandbox::Refused::line)
+}
+
+/// What the process may reach: its folder and the directory of its socket (SCR-104).
+fn view() -> View<'static> {
+    View {
+        folder: Path::new(FOLDER),
+        socket: Path::new(SOCKETS),
+    }
 }
 
 /// No core file and no dump (SCR-058, steps 1 and 2): this process holds the login secret.
@@ -136,7 +159,7 @@ fn lock_folder(folder: &Path) -> io::Result<File> {
 
 fn settings() -> service::Settings {
     service::Settings {
-        directory: "/run/inkfoldmail/auth-core".into(),
+        directory: SOCKETS.into(),
         owner: VAULT_AUTH,
         group: VAULT_CORE,
         database: Path::new(FOLDER).join("auth.db"),
@@ -236,6 +259,14 @@ mod tests {
             "vault-auth: refusing to start: only Linux can keep this process from leaving a core file or a dump\n"
         };
         assert_eq!(String::from_utf8_lossy(&output.stderr), said);
+    }
+
+    /// Taken apart without `..`, so that a third place of the view has to come here.
+    #[test]
+    fn the_view_is_the_folder_and_the_directory_of_the_socket() {
+        let View { folder, socket } = view();
+        assert_eq!(folder.to_str(), Some("/auth"));
+        assert_eq!(socket.to_str(), Some("/run/inkfoldmail/auth-core"));
     }
 
     #[test]

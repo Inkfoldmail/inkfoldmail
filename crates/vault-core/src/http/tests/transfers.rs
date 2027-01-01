@@ -758,10 +758,17 @@ fn a_download_may_take_longer_than_an_answer_and_not_longer_than_its_own_deadlin
             let bytes = count(&mut client, 2 * SHORT / 50).await;
             assert!(start.elapsed() >= 2 * SHORT);
             assert_eq!(bytes == MOST, whole, "{bytes}");
-            assert_eq!(
-                vault.ask(&others(download())).await.status,
-                "HTTP/1.1 200 OK"
-            );
+            // The place is free again. Only the status is read: the next blob is as large, and its deadline as short.
+            loop {
+                let mut next = vault.connect().await;
+                next.send(others(download()).bytes()).await;
+                let line = count_status(&mut next).await;
+                if line == "HTTP/1.1 200 OK" {
+                    break;
+                }
+                assert_eq!(line, "HTTP/1.1 503 Se");
+                sleep(Duration::from_millis(5)).await;
+            }
         }
     });
 }

@@ -13,6 +13,7 @@ use hyper::header::{
 use hyper::{Response, StatusCode};
 use tokio::sync::mpsc::Receiver;
 use tokio::time::{Sleep, sleep};
+use zeroize::Zeroize;
 
 use super::ceiling::AnswerShare;
 
@@ -52,6 +53,8 @@ pub enum Refusal {
     OverQuota,
     /// A password change that must wait so many seconds.
     Wait(u64),
+    /// A login that did not work, also a finish without a start.
+    LoginFailed,
     Fault,
 }
 
@@ -127,6 +130,10 @@ impl Refusal {
                 StatusCode::TOO_MANY_REQUESTS,
                 r#"{"type":"urn:ietf:params:jmap:error:rateLimit","status":429}"#,
             ),
+            Self::LoginFailed => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:loginFailed","status":403}"#,
+            ),
             Self::Fault => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"type":"urn:ietf:params:jmap:error:serverFail","status":500}"#,
@@ -152,6 +159,8 @@ pub enum Answer {
     Refused(Refusal),
     /// `200` with these bytes, which are JSON.
     Done(Vec<u8>),
+    /// As `Done`, for bytes that are wiped when they are sent.
+    Secret(Secret),
     /// `200` with a blob.
     Blob(Pieces),
     /// `204`.
@@ -164,11 +173,42 @@ impl fmt::Debug for Answer {
         match self {
             Self::Refused(refusal) => refusal.fmt(f),
             Self::Done(bytes) => write!(f, "Done({} bytes)", bytes.len()),
+            Self::Secret(secret) => write!(f, "Secret({} bytes)", secret.0.len()),
             Self::Blob(blob) => write!(f, "Blob({} bytes)", blob.left),
             Self::Nothing => f.write_str("Nothing"),
         }
     }
 }
+
+/// The bytes of an answer with tokens. Wiped on drop: `hyper` drops them when it has taken them into its own buffer,
+/// which we cannot wipe.
+pub struct Secret(Vec<u8>);
+
+impl Secret {
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+}
+
+impl AsRef<[u8]> for Secret {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.as_mut_slice().zeroize();
+        #[cfg(test)]
+        WIPED.with_borrow_mut(|wiped| wiped.push(self.0.clone()));
+        // The spare room too.
+        self.0.zeroize();
+    }
+}
+
+// What each `Secret` of this thread had in it after its wipe.
+#[cfg(test)]
+thread_local!(pub static WIPED: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) });
 
 /// A nonce for a proof: visible ASCII, so that writing it into its field cannot fail.
 #[derive(Clone, PartialEq, Eq)]
@@ -208,6 +248,12 @@ pub(super) fn respond(
                 _holds: share,
             });
             let mut response = finish(StatusCode::OK, Content::Whole(Some(body)), nonce);
+            response.headers_mut().insert(CONTENT_TYPE, JSON);
+            return response;
+        }
+        Answer::Secret(secret) => {
+            let body = Content::Whole(Some(Bytes::from_owner(secret)));
+            let mut response = finish(StatusCode::OK, body, nonce);
             response.headers_mut().insert(CONTENT_TYPE, JSON);
             return response;
         }
@@ -329,5 +375,32 @@ impl Body for Content {
             Self::Blob(blob) => Ok(blob.left),
         };
         bytes.map_or_else(|_| SizeHint::default(), SizeHint::with_exact)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::poll_fn;
+
+    use super::*;
+
+    /// The bytes of an answer with tokens are wiped when the last of them is dropped, and not before.
+    #[test]
+    fn inv_7_the_bytes_of_an_answer_with_tokens_are_wiped_when_sent() {
+        let answer = Answer::Secret(Secret::new(b"tokens".to_vec()));
+        assert_eq!(format!("{answer:?}"), "Secret(6 bytes)");
+        let mut response = respond(answer, None, None, false);
+        let body = Pin::new(response.body_mut());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut body = body;
+        let frame = runtime.block_on(poll_fn(|cx| body.as_mut().poll_frame(cx)));
+        let sent = frame.unwrap().unwrap().into_data().unwrap();
+        drop(response);
+        assert_eq!(&sent[..], b"tokens");
+        assert!(WIPED.with_borrow(Vec::is_empty));
+        drop(sent);
+        assert_eq!(WIPED.take(), [vec![0; 6]]);
     }
 }

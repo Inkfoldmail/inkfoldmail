@@ -230,6 +230,8 @@ impl AuthDb {
     pub fn open(path: &Path, rules: Rules, now: u64) -> Result<Self, Error> {
         let now = time(now)?;
         let conn = inkfold_tenancy::open_database(path)?;
+        // The sandbox of `vault-auth` has no place for a temporary file (card T28d, D-1).
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         // SQLite falls back to reading if it may not write, and reports nothing.
         if conn.is_readonly("main")? {
             return Err(Error::ReadOnly);

@@ -866,6 +866,11 @@ fn nothing_in_the_product_evaluates_the_password_function_without_the_count() {
             // The question, and what asks the budget for it. Neither evaluates by itself.
             ("vault-auth/src/answers.rs", "login_start", 3),
             ("vault-auth/src/guesses.rs", "login_start", 2),
+            // Card T22d4d: the trait method and its call, its implementation, and the call of the gate, which asks
+            // `vault-auth`. None evaluates.
+            ("vault-core/src/callers/open.rs", "login_start", 2),
+            ("vault-core/src/http/open.rs", "login_start", 1),
+            ("vault-core/src/http/serve.rs", "login_start", 1),
             // The client of vault-auth: it sends the question and evaluates nothing.
             ("vault-core/src/logins.rs", "login_start", 1),
         ]

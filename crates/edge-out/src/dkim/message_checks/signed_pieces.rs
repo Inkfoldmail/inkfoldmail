@@ -8,6 +8,8 @@ use crate::dkim::{NotSigned, signature_fields};
 
 /// SCR-057, decision 2.
 const MAX_SIGNATURE_FIELDS: usize = 1_880;
+const ED25519_SIGNATURE_BASE64_LEN: usize = 88;
+const RSA_SIGNATURE_BASE64_LEN: usize = 344;
 
 pub(crate) struct SignedMessage<'a> {
     prefix: &'a [u8],
@@ -26,7 +28,11 @@ impl InspectedMessage {
         }
         let fields = signature_fields(prefix).ok_or(NotSigned::BadAnswer)?;
         let expected = encode_body_hash(&self.signing.body_hash);
-        if !fields.iter().all(|field| has_body_hash(field, &expected)) {
+        if !fields
+            .into_iter()
+            .zip([ED25519_SIGNATURE_BASE64_LEN, RSA_SIGNATURE_BASE64_LEN])
+            .all(|(field, signature_len)| matches_signature_field(field, &expected, signature_len))
+        {
             return Err(NotSigned::BadAnswer);
         }
         let summary = self
@@ -66,8 +72,8 @@ impl<S: PieceSource> PieceSource for SignedPieces<'_, S> {
     }
 }
 
-/// Accepts exactly one body-hash tag in the folded form emitted by SCR-057.
-fn has_body_hash(field: &[u8], expected: &[u8; 44]) -> bool {
+/// Checks the folded form emitted by SCR-057 without verifying the signature.
+fn matches_signature_field(field: &[u8], expected: &[u8; 44], signature_len: usize) -> bool {
     let mut tags = field.split(|byte| *byte == b';').skip(2);
     if tags.next() != Some(b"\r\n c=relaxed/relaxed") {
         return false;
@@ -93,12 +99,21 @@ fn has_body_hash(field: &[u8], expected: &[u8; 44]) -> bool {
         .next()
         .and_then(|tag| tag.strip_prefix(b"\r\n b="))
         .and_then(|tag| tag.strip_suffix(b"\r\n"));
-    signature.is_some_and(|value| {
-        !value.is_empty()
-            && value
-                .iter()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"+/=".contains(byte))
-    }) && tags.next().is_none()
+    signature.is_some_and(|value| has_canonical_signature(value, signature_len))
+        && tags.next().is_none()
+}
+
+fn has_canonical_signature(value: &[u8], encoded_len: usize) -> bool {
+    let Some((last, rest)) = value.strip_suffix(b"==").and_then(<[u8]>::split_last) else {
+        return false;
+    };
+    // Both the 64-byte Ed25519 and 256-byte RSA signatures end in a one-byte group.
+    // Its final base64 character has four zero padding bits.
+    value.len() == encoded_len
+        && matches!(last, b'A' | b'Q' | b'g' | b'w')
+        && rest
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+/".contains(byte))
 }
 
 /// The padded base64 spelling of the 32-byte body hash used in SCR-057, decision 4.

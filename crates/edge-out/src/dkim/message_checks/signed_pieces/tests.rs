@@ -166,6 +166,91 @@ fn both_worked_example_hashes_are_required() {
     assert!(matches!(refused, Err(NotSigned::Refused(actual)) if actual == code));
 }
 
+#[test]
+fn second_field_rejects_duplicate_and_malformed_hashes() {
+    let reply = answer();
+    let [first, second] = signature_fields(reply.as_bytes())
+        .unwrap()
+        .map(|field| std::str::from_utf8(field).unwrap());
+    let start = second.find("\r\n bh=").unwrap() + 2;
+    let (_, end) = second[start..].split_once(";\r\n").unwrap();
+    let hash = &second[start..second.len() - end.len()];
+    assert!(bind(inspect(MESSAGE), reply.as_bytes()).is_ok());
+    for invalid in [
+        format!("{hash}{hash}"),
+        hash.replacen(" bh=", " bh =", 1),
+        String::new(),
+    ] {
+        let malformed = format!("{first}{}{invalid}{end}", &second[..start]);
+        assert!(matches!(
+            bind(inspect(MESSAGE), malformed.as_bytes()),
+            Err(NotSigned::BadAnswer)
+        ));
+    }
+}
+
+#[test]
+fn each_signature_needs_its_canonical_base64_form() {
+    let reply = answer();
+    let fields = signature_fields(reply.as_bytes())
+        .unwrap()
+        .map(|field| std::str::from_utf8(field).unwrap());
+    let [ed, rsa] = fields.map(|field| field.split_once("\r\n b=").unwrap().1);
+    for (index, other_size) in [rsa, ed].into_iter().enumerate() {
+        let (tags, canonical) = fields[index].split_once("\r\n b=").unwrap();
+        let data = canonical.strip_suffix("==\r\n").unwrap();
+        for replacement in [
+            String::from(other_size),
+            String::from("AA==\r\n"),
+            format!("{data}=\r\n"),
+            format!("{data}AA\r\n"),
+            format!("={}==\r\n", &data[1..]),
+            format!("{}B==\r\n", &data[..data.len() - 1]),
+        ] {
+            let mut changed = fields.map(String::from);
+            changed[index] = format!("{tags}\r\n b={replacement}");
+            let malformed = changed.concat();
+            assert!(matches!(
+                bind(inspect(MESSAGE), malformed.as_bytes()),
+                Err(NotSigned::BadAnswer)
+            ));
+        }
+    }
+}
+
+#[test]
+fn answer_size_is_checked_independently_of_field_form() {
+    let label = "x".repeat(63);
+    let domain = format!("{label}.{label}.{label}.{}", "x".repeat(61));
+    let reply = answer()
+        .replace("d=football.example.com", &format!("d={domain}"))
+        .replace("s=brisbane", &format!("s={label}"))
+        .replace("s=test", &format!("s={label}"))
+        .replace("t=1528637909", "t=999999567999")
+        .replace("x=1529069909", "x=999999999999");
+    assert_eq!(reply.len(), MAX_SIGNATURE_FIELDS);
+    assert!(bind(inspect(MESSAGE), reply.as_bytes()).is_ok());
+
+    let above = reply.replacen(&format!("d={domain}"), &format!("d={domain}x"), 1);
+    assert_eq!(above.len(), MAX_SIGNATURE_FIELDS + 1);
+    let [ed, rsa] = signature_fields(above.as_bytes()).unwrap();
+    let expected = encode_body_hash(&inspect(MESSAGE).request().body_hash);
+    assert!(matches_signature_field(
+        ed,
+        &expected,
+        ED25519_SIGNATURE_BASE64_LEN
+    ));
+    assert!(matches_signature_field(
+        rsa,
+        &expected,
+        RSA_SIGNATURE_BASE64_LEN
+    ));
+    assert!(matches!(
+        bind(inspect(MESSAGE), above.as_bytes()),
+        Err(NotSigned::BadAnswer)
+    ));
+}
+
 #[tokio::test(start_paused = true)]
 async fn fresh_sources_send_the_original_bytes_and_exact_size() {
     let reply = answer();

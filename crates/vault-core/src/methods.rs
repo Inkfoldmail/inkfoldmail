@@ -116,7 +116,7 @@ impl<S: Standing> OfOne<S> {
         if method == Method::PushSubscriptionGet {
             let call = arguments.into_type().map_err(invalid)?;
             return Ok(Box::new(move |handle| {
-                push_get(call, handle, device.0, &NoQueue)
+                push_get(&call, handle, device.0, &NoQueue)
             }));
         }
         let call = arguments.into_type().map_err(invalid)?;

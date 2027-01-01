@@ -1,6 +1,7 @@
 //! `PushSubscription/get` and `/set` through `OfOne::handle`, on a real account database and a real `system.db`
 //! (card T26c2b).
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,7 +17,7 @@ use inkfold_tenancy::system::{
     self, Founding, InviteScope, Joining, Lifetime, NewInvite, QuotaLimit, SystemDb,
 };
 use inkfold_tenancy::{AccountDbPool, open_database};
-use inkfold_wire::{AccountId, Budget, DeviceId, FixedBytes, write};
+use inkfold_wire::{AccountId, Budget, DeviceId, FixedBytes};
 
 use super::limits::logged;
 use crate::http::api::{Member, Methods};
@@ -218,11 +219,15 @@ fn ask(methods: &StoreMethods<Look, Laptop>, method: &str, more: &str) -> String
 }
 
 fn hex<const N: usize>(bytes: [u8; N]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    let mut text = String::new();
+    for byte in bytes {
+        write!(text, "{byte:02x}").unwrap();
+    }
+    text
 }
 
 fn encoded(handle: [u8; 32]) -> String {
-    let written = write(&FixedBytes(handle)).unwrap();
+    let written = inkfold_wire::write(&FixedBytes(handle)).unwrap();
     String::from_utf8(written[1..written.len() - 1].to_vec()).unwrap()
 }
 

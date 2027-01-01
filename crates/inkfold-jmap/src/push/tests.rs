@@ -208,8 +208,8 @@ fn id(device: [u8; 16]) -> String {
     String::from_utf8(written[1..written.len() - 1].to_vec()).unwrap()
 }
 
-fn ids(devices: &[[u8; 16]]) -> Option<Vec<DeviceId>> {
-    Some(devices.iter().copied().map(DeviceId).collect())
+fn ids(devices: &[[u8; 16]]) -> Vec<DeviceId> {
+    devices.iter().copied().map(DeviceId).collect()
 }
 
 fn ask(
@@ -223,7 +223,7 @@ fn ask(
         ids: asked,
         properties: inkfold_wire::Given::Absent,
     };
-    get(call, &vault.handle(account), PHONE, port).map(|answer| text(&answer))
+    get(&call, &vault.handle(account), PHONE, port).map(|answer| text(&answer))
 }
 
 fn arguments(
@@ -267,9 +267,13 @@ fn encoded(handle: [u8; 32]) -> String {
     String::from_utf8(written[1..written.len() - 1].to_vec()).unwrap()
 }
 
+fn u128_at(handle: [u8; 32], at: usize) -> u128 {
+    u128::from_be_bytes(std::array::from_fn(|i| handle[at + i]))
+}
+
 /// Whether `text` holds the 32 bytes raw, in hex or in base64url.
 fn holds(text: &str, handle: [u8; 32]) -> bool {
-    let hex: String = handle.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex = format!("{:032x}{:032x}", u128_at(handle, 0), u128_at(handle, 16));
     let raw = String::from_utf8_lossy(&handle).into_owned();
     [encoded(handle), hex, raw, format!("{handle:?}")]
         .iter()
@@ -316,12 +320,12 @@ fn get_names_the_own_device_and_no_handle() {
     let port = Port::new(&vault);
     assert_eq!(ask(&vault, &port, ME, None), Ok(empty(ME)));
     change(&vault, &port, Some(HANDLE), &[]).unwrap();
-    for asked in [None, ids(&[PHONE]), ids(&[PHONE, PHONE])] {
+    for asked in [None, Some(ids(&[PHONE])), Some(ids(&[PHONE, PHONE]))] {
         let written = ask(&vault, &port, ME, asked).unwrap();
         assert_eq!(written, subscribed(ME));
         assert!(!holds(&written, HANDLE));
     }
-    assert_eq!(ask(&vault, &port, ME, ids(&[])), Ok(empty(ME)));
+    assert_eq!(ask(&vault, &port, ME, Some(ids(&[]))), Ok(empty(ME)));
 }
 
 #[test]
@@ -337,7 +341,7 @@ fn get_writes_nothing() {
         }
         let before = vault.files(ME);
         ask(&vault, &port, ME, None).unwrap();
-        ask(&vault, &port, ME, ids(&[PHONE, LAPTOP])).unwrap();
+        ask(&vault, &port, ME, Some(ids(&[PHONE, LAPTOP]))).unwrap();
         assert_eq!(vault.files(ME), before, "{state}");
     }
     assert_eq!(vault.row(ME, PHONE), Some(HANDLE));
@@ -366,7 +370,7 @@ fn another_devices_id_is_not_found() {
     let port = Port::new(&vault);
     let observe = || {
         [
-            ask(&vault, &port, ME, ids(&[LAPTOP, LAPTOP])),
+            ask(&vault, &port, ME, Some(ids(&[LAPTOP, LAPTOP]))),
             change(&vault, &port, None, &[LAPTOP, LAPTOP]),
         ]
     };
@@ -510,14 +514,14 @@ fn the_largest_answers_are_under_the_bound() {
     assert_eq!(others.len(), 255);
     let mut asked = others.clone();
     asked.push(PHONE);
-    let got = ask(&vault, &port, ME, ids(&asked)).unwrap();
+    let got = ask(&vault, &port, ME, Some(ids(&asked))).unwrap();
     let call = arguments(ME, &"k".repeat(255), Some(HANDLE), &others);
     let changed = set(call, &vault.handle(ME), PHONE, &port, NOW, &[PHONE]).unwrap();
     let changed = text(&changed);
     println!("get: {} bytes, set: {} bytes", got.len(), changed.len());
     assert!(got.len() < BOUND && changed.len() < BOUND);
     // The parts are all there: 255 not found, one created, 255 refused.
-    assert_eq!(got.matches(r#"""#).count(), 2 * (3 + 1 + 1 + 255 + 1));
+    assert_eq!(got.matches('"').count(), 2 * (3 + 1 + 1 + 255 + 1));
     assert_eq!(changed.matches("notFound").count(), 255);
 }
 

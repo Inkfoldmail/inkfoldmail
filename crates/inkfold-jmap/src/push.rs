@@ -39,7 +39,7 @@ pub trait PushPort: Send + Sync {
 /// # Errors
 /// A failure of the store.
 pub fn get(
-    call: PushGet,
+    call: &PushGet,
     handle: &AccountHandle,
     device: [u8; 16],
     port: &dyn PushPort,

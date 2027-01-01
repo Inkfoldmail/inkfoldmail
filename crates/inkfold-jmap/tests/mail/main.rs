@@ -10,6 +10,8 @@ mod mailbox;
 #[cfg(test)]
 mod query;
 #[cfg(test)]
+mod submission;
+#[cfg(test)]
 mod thread;
 #[cfg(test)]
 mod vault;

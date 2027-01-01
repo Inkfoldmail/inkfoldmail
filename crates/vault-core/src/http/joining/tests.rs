@@ -407,7 +407,7 @@ impl Methods for Nobody {
     type Caller = inkfold_authsvc::gate::Caller;
     type OfOne = Nobody;
 
-    fn of(&self, _: inkfold_authsvc::gate::Caller) -> Nobody {
+    fn of(&self, _: &inkfold_authsvc::gate::Caller) -> Nobody {
         Nobody
     }
 }

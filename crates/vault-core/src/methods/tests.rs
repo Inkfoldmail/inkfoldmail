@@ -165,7 +165,7 @@ fn request_calls(methods: &TestMethods, member: AccountId, calls: &str) -> Strin
         body.as_bytes(),
         &mut budget,
         &[CORE, CRYPTO],
-        &mut methods.of(Checked(member)),
+        &mut methods.of(&Checked(member)),
     )
     .unwrap()
     .finish(&FixedBytes([0; 32]))

@@ -141,8 +141,8 @@ impl Methods for Arc<Behind> {
     type Caller = Accepted;
     type OfOne = OfOne;
 
-    fn of(&self, caller: Accepted) -> OfOne {
-        OfOne(Arc::clone(self), caller.0)
+    fn of(&self, caller: &Accepted) -> OfOne {
+        OfOne(Arc::clone(self), caller.0.clone())
     }
 }
 

@@ -1,6 +1,6 @@
 # SCR-207: Checked caller through T17e2a completion
 
-- Status: proposed, pending independent review, CTO acceptance and card release.
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review of `23035230`.
 - Date: 2027-01-01
 - Code basis: `75d51935` and T47b5 at `50fd5903`.
 - Contract: [SCR-004 K2](004-sealing-spool-and-evp.md#k2-when-the-vault-sends-a-bundle), [SCR-105 C1](105-amendments-from-the-store-and-member-cards.md), [SCR-203](203-key-set-test-install-join.md), [T17e2a](../plan/tasks/T17.md#t17e2a-carry-the-checked-caller-through-publication-completion).

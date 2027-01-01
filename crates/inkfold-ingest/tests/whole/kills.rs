@@ -50,7 +50,7 @@ fn vault() -> Dir {
 /// A number that nobody chose, below `below`.
 fn chance(below: u64) -> u64 {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    // Microseconds: the clock of macOS has no finer step, so nanoseconds are always a multiple of 1,000.
+    // Microseconds: a clock may have no finer step, and then nanoseconds are always a multiple of 1,000.
     u64::try_from(now.unwrap().as_micros()).unwrap() % below
 }
 

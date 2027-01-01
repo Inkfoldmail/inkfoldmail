@@ -303,12 +303,9 @@ fn the_link_reads_nothing_while_a_frame_is_held() {
         let pipe = vault.port.pipe.clone();
         vault.record().await;
         let mut caller = Caller::said(&pipe, &mut vault, 10).await;
-        // With the start of a frame behind it, whose time must not run while the link waits.
-        let pong = pong();
-        vault.say(&[done(1), pong[..3].to_vec()].concat()).await;
+        vault.say(&done(1)).await;
         sleep(TICK).await;
         // Said once the frame is held, so that only an open read arm would take them.
-        vault.say(&pong[3..]).await;
         vault.say(&ack(1)).await;
         vault.say(&done(2)).await;
         sleep(seconds(30)).await;
@@ -318,6 +315,25 @@ fn the_link_reads_nothing_while_a_frame_is_held() {
         hears(&mut caller.stream, &done(2)).await;
         sleep(TICK).await;
         assert_eq!(vault.port.delivered(), [1]);
+        ends_with(vault, End::Closed).await;
+    });
+}
+
+/// A frame that starts behind a held one has its time from the end of the pause.
+#[test]
+fn the_time_of_a_frame_behind_a_held_one_does_not_run_while_the_link_waits() {
+    paused(async {
+        let mut vault = up(TIMES, &[], ROOMY).await;
+        let pipe = vault.port.pipe.clone();
+        let mut caller = Caller::said(&pipe, &mut vault, 10).await;
+        let pong = pong();
+        vault.say(&[done(1), pong[..3].to_vec()].concat()).await;
+        // Longer than the 20 s of a frame.
+        sleep(seconds(30)).await;
+        hears(&mut caller.stream, &done(1)).await;
+        sleep(TICK).await;
+        vault.say(&pong[3..]).await;
+        sleep(TICK).await;
         ends_with(vault, End::Closed).await;
     });
 }

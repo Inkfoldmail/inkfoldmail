@@ -1,7 +1,7 @@
 # Pinned texts on delivery status notifications (spec B5.4, card T24d)
 
 RFC texts for the report writer. The files were fetched from the RFC Editor on 2027-01-01 and retain the original bytes.
-SCR-188 pins RFC 3464, RFC 6522 and the original README. SCR-197 pins for the five additional texts and this updated README.
+SCR-188 pins RFC 3464, RFC 6522 and the original README. SCR-197 pins the five additional texts and this updated README.
 
 | File | What it is | Bytes | SHA-256 | Source | Notice in the file |
 |---|---|---|---|---|---|

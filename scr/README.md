@@ -206,6 +206,7 @@ The requests that came with the combined card text of 2026-12-30:
 | [178](178-t44d1d-changed-tests.md) | none | The T44d1d fixtures and report assertions account for the additional `folders above` line. No assertions removed. No spec text | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [179](179-t26c2d-changed-tests.md) | none | Card T26c2d adds the new push store call to the 28-entry account-method matrix and extends the test that keeps one account's row out of another's view | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [188](188-t24d-pin-dsn-texts.md) | none | Pin the original RFC 3464 and RFC 6522 texts and their provenance README for T24d. Three new `contracts.lock` entries | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
+| [194](194-t24d-report-format.md) | B5.4 | T24d B3: delay and bounce format, with a plain-text exception for any terminal report containing an uncertain outcome | Proposed, 2027-01-01 |
 | [197](197-t24d-pin-more-dsn-texts.md) | none | Pin the original RFC 2045, 2046, 3461, 6532 and 6533 texts for T24d and refresh the provenance README pin | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

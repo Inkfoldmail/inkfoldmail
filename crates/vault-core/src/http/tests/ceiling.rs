@@ -1091,14 +1091,14 @@ fn an_enrolment_keeps_its_share_while_part_a_writes() {
             let bytes = LARGEST - if body + 1 == bodies { 100 } else { 0 };
             held.push(vault.enter(&format!("full{}", body / 4), bytes).await);
         }
-        let head = "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
+        let fields = "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
                     Content-Type: application/json\r\nContent-Length: 100\r\n";
         let mut first = vault.connect().await;
-        first.send(format!("{head}\r\n{}", " ".repeat(100))).await;
+        first.send(format!("{fields}\r\n{}", " ".repeat(100))).await;
         // The wait ends with the deadline and no answer. Part A goes on.
         assert!(matches!(first.0.read(&mut [0]).await, Ok(0) | Err(_)));
 
-        let second = format!("{head}Expect: 100-continue\r\n\r\n");
+        let second = format!("{fields}Expect: 100-continue\r\n\r\n");
         let reply = vault.ask_bytes(second.as_bytes()).await;
         assert!(reply.status.contains(" 503 "), "{}", reply.status);
     });

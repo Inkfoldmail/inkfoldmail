@@ -226,6 +226,7 @@ fn threads() -> usize {
 }
 
 /// The port of the listener for clients, set for the process that a test starts; any free one without it.
+#[cfg(feature = "test-install")]
 const CLIENT_PORT: &str = "T20D_CLIENT_PORT";
 /// Set to have the configuration say public mode.
 #[cfg(feature = "test-install")]

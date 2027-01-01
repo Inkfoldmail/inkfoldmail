@@ -234,7 +234,7 @@ impl Served {
         let log = self.started.log();
         for who in [ANNAS, OWNERS] {
             for id in [who.account, who.device] {
-                let hex: String = id[..4].iter().map(|byte| format!("{byte:02x}")).collect();
+                let hex = hex(&id[..4]);
                 assert!(!log.contains(&hex), "{log}");
             }
             assert!(!log.contains(who.token), "{log}");
@@ -370,7 +370,7 @@ fn inv_11_the_matrix_on_the_running_server() {
     // Her own path: another account's blob and no blob are one answer.
     let nothing = one(download(&anna, &unknown));
     assert!(nothing.0.starts_with("404"), "{nothing:?}");
-    assert!(one(download(&anna, &blob)) == nothing);
+    assert_eq!(one(download(&anna, &blob)), nothing);
     // Another account's path: its blob, no blob and no account are one answer.
     let closed = one(download(&owner, &blob));
     assert!(!closed.0.starts_with('2'), "{closed:?}");
@@ -382,6 +382,11 @@ fn inv_11_the_matrix_on_the_running_server() {
     assert_eq!(reply.said(), "200 - nonce");
     assert!(bytes == record.body());
     vault.log_is_clean();
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let byte = |byte: &u8| [byte >> 4, byte & 15].map(|half| char::from_digit(half.into(), 16).unwrap());
+    bytes.iter().flat_map(byte).collect()
 }
 
 /// The paths that `vault-auth` serves through the edge, as its gate lists them. A test of another crate may not
@@ -435,7 +440,7 @@ fn no_path_is_served_by_both_checks() {
 fn inv_4_a_revoked_device_is_refused() {
     let vault = served(&[]);
     assert_eq!(vault.ask(ANNAS, API).0.said(), "200 - nonce");
-    let phone: String = PHONE.iter().map(|byte| format!("{byte:02x}")).collect();
+    let phone = hex(&PHONE);
     vault.home.sql(&format!(
         "UPDATE device_index SET revoked=1 WHERE device_id=x'{phone}'"
     ));
@@ -460,7 +465,7 @@ fn vault_auth_absent_is_503_and_mail_arrives() {
     assert!(reply.status.starts_with("503"), "{}", reply.said());
     let record = Record::new(1, ANNA[0]);
     assert_eq!(Edge::up(vault.link).deliver(&record), Said::Ack(1));
-    assert!(vault.state.lock().unwrap().asked.is_empty());
+    assert_eq!(vault.state.lock().unwrap().asked, [""; 0]);
     // Back with the next request.
     fs::rename(&away, &vault.fake.socket).unwrap();
     assert_eq!(vault.ask(ANNAS, SESSION).0.said(), "200 - nonce");

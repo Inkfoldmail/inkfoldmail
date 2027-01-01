@@ -226,68 +226,38 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
         } = opened;
         // Step 8: only here, after every account is migrated and a restore is closed, is anybody listened to. The order
         // of `Opening::open` stays: migrate, close, then listen here. The link first; the clients are the last socket.
-        let (link, key) = (setup.link.clone(), unlocked.link);
-        let lines = setup.clock;
+        let (link, key, lines) = (setup.link.clone(), unlocked.link, setup.clock);
         let bind = move || Socket::bind(&link, copy_of(&key), Lines::new(lines));
-        let socket = match bind() {
-            Ok(socket) => Some(socket),
-            Err(Unbound::Refused) => return Refusal::LinkRefused.log(),
-            Err(Unbound::NoSocket) => {
-                warn!("the link cannot listen: it is tried again");
-                None
-            }
+        let socket = match first_bind(&bind) {
+            Ok(socket) => socket,
+            Err(refusal) => return refusal.log(),
         };
-        // What a release does not have: it refuses at step 6.
+        // The one registry of counters, kept as long as the process. Nothing shows it yet (T20d3, OP-4).
+        #[cfg(feature = "test-install")]
+        let registry = Registry::default();
         #[cfg(not(feature = "test-install"))]
         let accounts = true;
         #[cfg(feature = "test-install")]
-        let (accounts, registry) = {
-            let registry = Registry::default();
-            let clients = &setup.clients;
-            let held = clients::held(clients, restored, routes_unconfirmed);
-            if held.is_none() {
-                let Some(bound) = clients::bind(clients.listen) else {
-                    return Refusal::ClientSocket.log();
-                };
-                let parts = clients::Parts {
-                    system: &system,
-                    store: &store,
-                    random: setup.random,
-                    wall: setup.wall,
-                    registry: &registry,
-                };
-                let Some(served) = clients::serve(clients, bound, unlocked.tls, &parts) else {
-                    return Refusal::Clients.log();
-                };
-                tasks.spawn(served);
+        let accounts = {
+            let parts = clients::Parts {
+                system: &system,
+                store: &store,
+                random: setup.random,
+                wall: setup.wall,
+                registry: &registry,
+            };
+            let marks = [restored, routes_unconfirmed];
+            match join_clients(&setup.clients, unlocked.tls, marks, &parts, &mut tasks) {
+                Ok(accounts) => accounts,
+                Err(refusal) => return refusal.log(),
             }
-            (held.is_none(), registry)
         };
         match socket {
             Some(_) => serving(&health, accounts),
             None => health.set(State::Degraded),
         }
         step("serving");
-        let linked = Arc::clone(&health);
-        tasks.spawn(async move {
-            let socket = match socket {
-                Some(socket) => socket,
-                None => loop {
-                    sleep(LINK_AGAIN).await;
-                    match bind() {
-                        Ok(socket) => {
-                            info!("the link listens");
-                            serving(&linked, accounts);
-                            break socket;
-                        }
-                        // The certificates were good a moment ago, so only the socket is left to try.
-                        Err(Unbound::Refused | Unbound::NoSocket) => {}
-                    }
-                },
-            };
-            step("link");
-            edge_link::serve(socket, insert).await;
-        });
+        tasks.spawn(link_task(socket, bind, Arc::clone(&health), accounts, insert));
         // The end of the process closes the databases: nothing here waits for a call into them.
         std::mem::forget((Arc::clone(&system), databases.clone(), store));
         tasks.spawn(upkeep::idle(
@@ -320,13 +290,65 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, unlocked: Unlocked) {
             setup.look,
             health,
         ));
-        // The one registry of counters, kept as long as the process. Nothing shows it yet (T20d3, OP-4).
-        #[cfg(feature = "test-install")]
-        let _registry = registry;
         // None of them ends by itself.
         tasks.join_next().await;
         error!("a task of the process ended");
     });
+}
+
+/// Binds the listener for clients and serves it, unless it is held back. `marks` is `restored` and
+/// `routes-unconfirmed`. Whether clients are served.
+#[cfg(feature = "test-install")]
+fn join_clients(
+    clients: &Clients,
+    tls: Arc<rustls::ServerConfig>,
+    [restored, routes_unconfirmed]: [bool; 2],
+    parts: &clients::Parts<'_>,
+    tasks: &mut JoinSet<()>,
+) -> Result<bool, Refusal> {
+    if clients::held(clients, restored, routes_unconfirmed).is_some() {
+        return Ok(false);
+    }
+    let bound = clients::bind(clients.listen).ok_or(Refusal::ClientSocket)?;
+    let served = clients::serve(clients, bound, tls, parts).ok_or(Refusal::Clients)?;
+    tasks.spawn(served);
+    Ok(true)
+}
+
+/// The first try to bind the link. Without a socket the start goes on (OP-31); a certificate it refuses ends it.
+fn first_bind(bind: &impl Fn() -> Result<Socket, Unbound>) -> Result<Option<Socket>, Refusal> {
+    match bind() {
+        Ok(socket) => Ok(Some(socket)),
+        Err(Unbound::Refused) => Err(Refusal::LinkRefused),
+        Err(Unbound::NoSocket) => {
+            warn!("the link cannot listen: it is tried again");
+            Ok(None)
+        }
+    }
+}
+
+/// Serves the link. One that could not listen at the start is bound again every [`LINK_AGAIN`] (OP-31).
+async fn link_task(
+    socket: Option<Socket>,
+    bind: impl Fn() -> Result<Socket, Unbound>,
+    health: Arc<Health>,
+    accounts: bool,
+    insert: InsertDelivery,
+) {
+    let socket = match socket {
+        Some(socket) => socket,
+        None => loop {
+            sleep(LINK_AGAIN).await;
+            // The certificates were good a moment ago, so only the socket is left to try.
+            if let Ok(socket) = bind() {
+                info!("the link listens");
+                serving(&health, accounts);
+                break socket;
+            }
+        },
+    };
+    step("link");
+    edge_link::serve(socket, insert).await;
 }
 
 /// The link's key once more, for each try to bind.

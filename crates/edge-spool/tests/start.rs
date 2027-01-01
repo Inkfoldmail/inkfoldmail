@@ -589,7 +589,13 @@ mod tests {
         let (send, frames) = mpsc::channel();
         let delivered = vault(&host, frames);
 
-        let mut keyd = Running(other("keyd", KEYD).stdin(Stdio::piped()).spawn().unwrap());
+        let mut keyd = Running(
+            other("keyd", KEYD)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
         keyd.0
             .stdin
             .take()
@@ -663,7 +669,10 @@ mod tests {
         assert!(fs::read(&path).unwrap() == *second);
         assert_eq!(fs::metadata(&path).unwrap().ino(), second_inode);
 
-        assert!(other("caller", SMTPD).status().unwrap().success());
+        assert!(
+            other("caller", SMTPD).output().unwrap().status.success(),
+            "the SMTP-side handover failed"
+        );
         assert_eq!(delivered.recv_timeout(GUARD), Ok(DELIVERY));
         running();
 

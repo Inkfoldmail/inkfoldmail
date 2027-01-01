@@ -496,6 +496,10 @@ impl Vault {
 
     /// The vault on a folder that may already hold a descriptor.
     async fn on(data: PathBuf) -> Self {
+        Self::limited(data, Limits::START).await
+    }
+
+    async fn limited(data: PathBuf, limits: Limits) -> Self {
         let db = Arc::new(system(&data.join("system.db")));
         let auth_path = data.join("auth.db");
         AuthDb::create(&auth_path, NOW).unwrap();
@@ -551,7 +555,7 @@ impl Vault {
         let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = bound.local_addr().unwrap();
         let base = BaseAddress::new(BASE).unwrap();
-        let server = ServerSettings::new(base, Limits::START).unwrap();
+        let server = ServerSettings::new(base, limits).unwrap();
         let uploads = UploadStore::new(store, || None, Duration::from_hours(24));
         let peer = Arc::new(Mutex::new(HOME));
         let listener = Peers(bound, Arc::clone(&peer));
@@ -1086,6 +1090,34 @@ fn a_client_that_leaves_after_the_body() {
     });
 }
 
+/// OP-5: past the work deadline the connection is closed without an answer, and the writes go on. The account's place
+/// is held until they are done.
+#[test]
+fn a_late_enrolment_gets_no_answer_and_goes_on() {
+    run(async {
+        let limits = Limits {
+            work: Duration::from_millis(300),
+            ..Limits::START
+        };
+        let vault = Vault::limited(fresh_data(), limits).await;
+        let account = body_of(ANNA);
+        let request = vault.signed(ANNAS_INVITE, ACCOUNT, &account).await;
+        let go = vault.park("Enrol");
+        let mut client = vault.connect().await;
+        client.send(&request).await;
+        assert_eq!(client.reply().await, None);
+        let reply = vault.call(ANNAS_INVITE, ACCOUNT, &account).await;
+        assert_eq!(reply.said(), "503 serverUnavailable nonce");
+        assert_eq!(vault.annas_devices(), 0);
+        go.send(()).unwrap();
+        let until = Instant::now() + Duration::from_secs(30);
+        while vault.annas_devices() == 0 {
+            assert!(Instant::now() < until, "the enrolment stopped");
+            sleep(Duration::from_millis(5)).await;
+        }
+    });
+}
+
 /// SCR-070, "Example": the descriptor as it is stored.
 fn descriptor() -> Vec<u8> {
     let hex = concat!(
@@ -1156,6 +1188,12 @@ fn the_two_files() {
             prepared(|_| {}).await,
             prepared(|file| fs::write(file, vec![7; 1_025]).unwrap()).await,
             prepared(|file| fs::create_dir(file).unwrap()).await,
+            // A pipe, which nobody writes to: the start does not wait for it.
+            prepared(|file| {
+                let made = Command::new("mkfifo").arg(file).status();
+                assert!(made.unwrap().success());
+            })
+            .await,
             prepared(|file| {
                 let other = file.with_extension("other");
                 fs::write(&other, "x").unwrap();
@@ -1337,7 +1375,12 @@ fn the_process_whose_log_is_read() {
     an_enrolment_over_http();
     the_order_over_http();
     inv_4_one_answer_for_every_stranger();
+    no_byte_of_a_body_before_the_proof();
     inv_4_each_key_at_each_other_path();
+    the_limits_of_each_call();
+    one_account_body_at_a_time();
+    a_client_that_leaves_after_the_body();
+    a_late_enrolment_gets_no_answer_and_goes_on();
     thirty_wrong_tries_of_one_address();
     a_store_that_fails_is_no_wrong_try();
     the_two_files();

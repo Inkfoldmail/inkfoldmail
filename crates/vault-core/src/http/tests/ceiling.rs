@@ -1039,27 +1039,33 @@ fn a_head_without_a_body_takes_no_share() {
     });
 }
 
-/// Card T37e2, test 3: a call of an enrolment is asked for its proof before it takes a share, and with no share its
-/// body is not asked for.
+/// Card T37e2, test 3: a call of an enrolment is asked for its proof before it takes a share of twice its length, and
+/// with no share its body is not asked for.
 #[test]
 fn an_enrolment_takes_no_share_before_its_proof() {
     on_loopback(async {
-        let request = "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
-                       Content-Type: application/json\r\nContent-Length: 2\r\n\
-                       Expect: 100-continue\r\n\r\n";
-        for (passes, status) in [(false, "500"), (true, "503")] {
+        // Whether the proof passes, the declared length, and the status. 198 bytes are free.
+        for (passes, length, status) in [(false, 100, "500"), (true, 100, "503"), (true, 99, "100")]
+        {
             let world = World {
                 enrolment_passes: passes,
                 ..World::default()
             };
             let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
-            // Every byte of the ceiling is taken, by bodies that do not come: four for each account.
+            // Bodies that do not come take the rest of the ceiling, four for each account.
             let mut held = Vec::new();
-            for body in 0..ONE_REQUEST / (2 * LARGEST) {
-                held.push(vault.enter(&format!("full{}", body / 4), LARGEST).await);
+            let bodies = ONE_REQUEST / (2 * LARGEST);
+            for body in 0..bodies {
+                let bytes = LARGEST - if body + 1 == bodies { 99 } else { 0 };
+                held.push(vault.enter(&format!("full{}", body / 4), bytes).await);
             }
+            let request = format!(
+                "POST /enrol/password/start HTTP/1.1\r\nHost: vault.example.org\r\n\
+                 Content-Type: application/json\r\nContent-Length: {length}\r\n\
+                 Expect: 100-continue\r\n\r\n"
+            );
             let reply = vault.ask_bytes(request.as_bytes()).await;
-            assert_eq!(&reply.status[9..12], status, "{passes}");
+            assert_eq!(&reply.status[9..12], status, "{passes} {length}");
         }
     });
 }

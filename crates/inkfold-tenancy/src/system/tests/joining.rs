@@ -899,6 +899,87 @@ fn a_recovery_revokes_at_most_16_ids() {
     assert_eq!(count(&db, "device_index WHERE revoked=1"), 16);
 }
 
+#[test]
+fn new_recovery_confirms_only_its_own_revoked_candidate_positions() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    assert_eq!(revoke(&db, ANNAS_OTHER), Revoked::Now);
+    assert_eq!(revoke(&db, BENS), Revoked::Now);
+    let unconfirmed = DeviceId([0x55; 16]);
+    run(
+        &db,
+        "CREATE TRIGGER ignore_one_candidate BEFORE INSERT ON device_index
+         WHEN NEW.device_id = X'55555555555555555555555555555555'
+         BEGIN
+             SELECT RAISE(IGNORE);
+         END;",
+    );
+    let candidates = [BENS, ANNAS_OTHER, ANNAS, CARAS, UNKNOWN, ANNAS, unconfirmed];
+    assert_eq!(
+        annas.recovered_device_with_confirmations(NEW, &candidates),
+        Ok(Ok(0b11_0110))
+    );
+    assert!(revoked(&db, ANNAS) && revoked(&db, UNKNOWN));
+    assert!(!revoked(&db, CARAS));
+    assert!(db.device(unconfirmed).unwrap().is_none());
+    assert!(annas.recovery_completed(NEW).unwrap());
+    refused(&db, &Ok(Ok(0)), || {
+        annas.recovered_device_with_confirmations(NEW, &candidates)
+    });
+    let fresh = DeviceId([0x77; 16]);
+    refused(&db, &Ok(Err(JoinRefusal::DeviceExists)), || {
+        annas.recovered_device_with_confirmations(NEW, &[ANNAS_OTHER, fresh])
+    });
+    assert!(db.device(fresh).unwrap().is_none());
+}
+
+#[test]
+fn recovery_confirmation_uses_all_sixteen_positions() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    let mut candidates = vec![BENS; 17];
+    candidates[15] = UNKNOWN;
+    refused(&db, &Ok(Err(JoinRefusal::Shape)), || {
+        annas.recovered_device_with_confirmations(NEW, &candidates)
+    });
+    assert_eq!(
+        annas.recovered_device_with_confirmations(NEW, &candidates[..16]),
+        Ok(Ok(1 << 15))
+    );
+}
+
+#[test]
+fn failed_recovery_commit_yields_no_confirmation_and_rolls_back() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    run(
+        &db,
+        "CREATE TABLE recovery_commit_test(
+            account_uuid BLOB REFERENCES account(uuid) DEFERRABLE INITIALLY DEFERRED
+         );
+         CREATE TRIGGER fail_recovery_commit AFTER INSERT ON device_index
+         WHEN NEW.recovery_completed = 1
+         BEGIN
+             INSERT INTO recovery_commit_test VALUES(zeroblob(16));
+         END;",
+    );
+    refused(&db, &true, || {
+        annas
+            .recovered_device_with_confirmations(NEW, &[ANNAS, UNKNOWN])
+            .is_err()
+    });
+    assert!(!annas.recovery_completed(NEW).unwrap());
+    assert_eq!(count(&db, "recovery_commit_test"), 0);
+    run(&db, "DROP TRIGGER fail_recovery_commit");
+    assert_eq!(
+        annas.recovered_device_with_confirmations(NEW, &[ANNAS, UNKNOWN]),
+        Ok(Ok(0b11))
+    );
+}
+
 fn install() -> Install {
     Install {
         id: [1; 16],

@@ -595,6 +595,22 @@ impl Walk<'_> {
         self.end.get_or_insert(NoHost::NoneLeft);
     }
 
+    /// The MX preference of the host that the open step is about. `None` before the first step and after the end.
+    #[must_use]
+    pub fn preference(&self) -> Option<u16> {
+        let open = self.end.is_none() && (self.asked || self.addresses.is_some());
+        self.hosts
+            .get(self.at)
+            .filter(|_| open)
+            .map(|mx| mx.preference)
+    }
+
+    /// The MX preference of the best host of the walk, the first of its list.
+    #[must_use]
+    pub fn best(&self) -> Option<u16> {
+        self.hosts.first().map(|mx| mx.preference)
+    }
+
     /// How many hosts were passed over as aliases.
     #[must_use]
     pub const fn aliases(&self) -> usize {

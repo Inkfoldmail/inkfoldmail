@@ -5,6 +5,8 @@ use std::process::ExitCode;
 
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24c2 serves with it"))]
 mod accept;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b sends with it"))]
+mod attempt;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f sends with it"))]
 mod client;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]

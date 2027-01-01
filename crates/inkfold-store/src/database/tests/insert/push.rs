@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use super::*;
-use crate::{PushChanged, PushHandle};
+use crate::{AuthContext, MessageStore, PushChanged, PushHandle};
 
 /// A handle as a marker: 32 bytes that stand nowhere else.
 const SECRET: [u8; 32] = *b"xyzzy-push-handle-of-32-bytes-!!";
@@ -373,29 +373,45 @@ fn push_change_can_create_or_destroy_or_do_neither() {
     on_both(|data, source| {
         three_rows(data);
         let history_before = history(data);
-        let store = data.on(source);
+        let mut store = data.on(source);
+        let seen = hook(&mut store, |_, _| Ok(()));
+        let auth = AuthContext::made_by_vault_core(ALICE);
+        let account = Arc::new(store).account(ALICE, &auth).unwrap();
+        let device = [2; 16];
         let handle = PushHandle::new(&SECRET);
-        let standing = &[[1; 16], [2; 16]];
+        let standing = &[[1; 16], device];
         let answer = |done: PushChanged| Some(done.destroyed);
         let created =
-            store.change_push_handle(ALICE, [2; 16], Some((&handle, 77)), false, standing, answer);
+            account.change_push_handle(device, Some((&handle, 77)), false, standing, answer);
         assert_eq!(created, Ok(Some(false)));
         assert_eq!(rows(data), replaced());
         assert_eq!(history(data), history_before);
 
+        drop(take(&seen));
         assert_eq!(
-            store.change_push_handle(ALICE, [2; 16], None, false, &[], answer),
+            account.change_push_handle(device, None, false, &[], answer),
             Ok(Some(false))
+        );
+        assert_eq!(
+            take(&seen),
+            [
+                Step::Begin,
+                Step::Begun,
+                Step::Answer,
+                Step::Commit,
+                Step::Committed
+            ]
         );
         assert_eq!(rows(data), replaced());
         assert_eq!(history(data), history_before);
 
         put(data, 3, 0, &[3; 32]);
-        let before = rows(data);
+        let mut remaining = rows(data);
+        remaining.remove(1);
         for destroyed in [true, false] {
-            let result = store.change_push_handle(ALICE, [2; 16], None, true, standing, answer);
+            let result = account.change_push_handle(device, None, true, standing, answer);
             assert_eq!(result, Ok(Some(destroyed)));
-            assert_eq!(rows(data), [before[0].clone(), before[2].clone()]);
+            assert_eq!(rows(data), remaining);
             assert_eq!(history(data), history_before);
         }
     });

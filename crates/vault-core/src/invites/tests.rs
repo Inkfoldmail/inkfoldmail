@@ -222,6 +222,21 @@ fn inv_12_who_may_invite_whom() {
         dir.ask(BY_OWNER, NOW, &all),
         answered(&[made(0x41), made(0x42), made(0x43)], &[])
     );
+    // No answer shows what is stored: the role, `quotaBytes` and `outboundPerDay` are read from the file.
+    let connection = open_database(&dir.file()).unwrap();
+    let rows: String = connection
+        .query_row(
+            "SELECT group_concat(login||' '||role||' '||quota_bytes||' '||outbound_per_day, ';') FROM \
+             (SELECT * FROM account WHERE login LIKE 'x%' ORDER BY login)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        rows,
+        "x1@example.org owner 5 6;x2@example.org admin 5 6;x3@example.org member 5 6"
+    );
+    drop(connection);
     let all = create(&[
         entry(0x51, "y1@example.org", "owner"),
         entry(0x52, "y2@example.org", "admin"),
@@ -246,6 +261,8 @@ fn an_id_that_is_taken() {
         let path = database_path(&dir.0, AccountUuid([n; 16]));
         path.parent().unwrap().to_owned()
     };
+    let literal = "accounts/72727272-7272-7272-7272-727272727272";
+    assert_eq!(folder(0x72), dir.0.join(literal));
     fs::create_dir_all(folder(0x72)).unwrap();
     fs::write(folder(0x73), "").unwrap();
     symlink(dir.0.join("nowhere"), folder(0x74)).unwrap();
@@ -360,6 +377,46 @@ fn destroy_of_each_kind() {
             id(0x91),
             not.join(",")
         )
+    );
+}
+
+#[test]
+fn create_runs_in_the_order_of_its_keys() {
+    let dir = Dir::new();
+    let same = create(&[
+        entry(0x41, "same@example.org", "member"),
+        entry(0x42, "same@example.org", "member"),
+    ]);
+    assert_eq!(
+        dir.ask(BY_OWNER, NOW, &same),
+        answered(&[made(0x41)], &[no(0x42, BAD_LOGIN)])
+    );
+}
+
+#[test]
+fn destroy_runs_in_the_order_of_the_list() {
+    let dir = Dir::new();
+    let two = create(&[
+        entry(0x51, "one@example.org", "member"),
+        entry(0x52, "two@example.org", "member"),
+    ]);
+    assert_eq!(
+        dir.ask(BY_OWNER, NOW, &two),
+        answered(&[made(0x51), made(0x52)], &[])
+    );
+    let withdrawn = format!(r#""destroyed":["{}","{}"]"#, id(0x52), id(0x51));
+    let said = dir.ask(BY_OWNER, NOW, &destroy(&[0x52, 0x51]));
+    assert!(said.contains(&withdrawn), "{said}");
+}
+
+/// `inkfold-tenancy` refuses a capital letter, so the handler must not change the login.
+#[test]
+fn the_login_is_passed_on_unchanged() {
+    let dir = Dir::new();
+    let capital = create(&[entry(0x41, "Capital@example.org", "member")]);
+    assert_eq!(
+        dir.ask(BY_OWNER, NOW, &capital),
+        answered(&[], &[no(0x41, BAD_LOGIN)])
     );
 }
 

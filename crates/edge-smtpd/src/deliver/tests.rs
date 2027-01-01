@@ -1362,6 +1362,10 @@ async fn a_check_past_480_seconds_is_451() {
     assert_eq!(rig.deliver(&message).await, Outcome::Failed);
     assert!(log::output().contains("check time"), "{}", log::output());
     assert_eq!(lock(&rig.had).hand_overs, 0);
+    // What the dropped check leaves behind: no connection and not the slot.
+    rig.all_closed().await;
+    let slot = timeout(Duration::from_secs(5), rig.slot.take()).await;
+    assert!(slot.is_ok(), "the slot is held");
 }
 
 /// R7: the hour of the record is that of the end of the data. `NOW` is the first second of its hour.

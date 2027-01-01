@@ -439,6 +439,8 @@ pub struct Caller {
     time: u64,
     /// [`Token::ends`] of the token, as it was stored at the step that made this.
     ends: u64,
+    /// The device's public key, as the step that made this had it.
+    key: [u8; 32],
     proofs: Arc<AccountProofs>,
 }
 
@@ -467,6 +469,12 @@ impl Caller {
     #[must_use]
     pub fn ends(&self) -> u64 {
         self.ends
+    }
+
+    /// The key that `vault-auth` names for the device. After [`Gate::second_step`] the proof has held under it.
+    #[must_use]
+    pub fn key(&self) -> [u8; 32] {
+        self.key
     }
 }
 
@@ -880,6 +888,7 @@ fn caller(
         token,
         time,
         ends: found.end,
+        key: device.key,
         proofs,
     }
 }

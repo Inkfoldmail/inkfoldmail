@@ -163,7 +163,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
             let hash = timeout(caller.lives, hash).await;
             let hash = hash.map_err(|_| Stop::Closed)??;
             way.closes = false;
-            let accepted = self.second_step(caller, hash).await?;
+            let accepted = self.second_step(caller, hash, way).await?;
             let end = Piece::End {
                 _accepted: accepted,
             };

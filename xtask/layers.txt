@@ -191,6 +191,8 @@ allow inkfold-obs tracing
 allow inkfoldmail inkfold-authcheck tokio
 # Card T44d1: doctor looks at system.db through `system::look`, which only reads.
 allow inkfoldmail inkfold-tenancy
+# Card T44d1c: doctor asks the free space of a disk with `statvfs`.
+allow inkfoldmail rustix
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.
@@ -257,6 +259,8 @@ allow vault-core inkfold-config inkfold-tenancy rustix rustls tokio-rustls
 allow vault-core inkfold-authsvc inkfold-evp
 names inkfold-evp CoreToAuth vault-auth vault-core
 names inkfold-evp AuthToCore vault-auth vault-core
+# Card T22d4c, for its tests: a client that signs its proofs, as in the gate's tests.
+dev-allow vault-core ed25519-dalek
 # Card T20d2: the link from the edge. inkfold-evp is allowed above; here for its pins, its times and `AuditHead`.
 allow vault-core inkfold-ingest
 
@@ -325,3 +329,5 @@ allow edge-smtpd zeroize
 allow edge-smtpd sha2
 # Card T12c3a: the Directory is read and looked up here; its bytes hold `dir_key` and are wiped.
 allow edge-smtpd inkfold-signed zeroize
+# Card T33c (SCR-004, part b): the account's KeyBundle is checked before anything is sealed to it.
+allow edge-smtpd inkfold-keybundle

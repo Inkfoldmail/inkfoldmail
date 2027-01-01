@@ -12,6 +12,7 @@
 //! answer in the module `mail`.
 
 mod changes;
+mod devices;
 mod door;
 mod handlers;
 mod keys;
@@ -22,6 +23,7 @@ mod session;
 pub mod submission;
 
 pub use changes::{Changes, ChangesError, LogRow, LogView, changes_since};
+pub use devices::device_get;
 pub use door::{
     AdminCall, AllowedCall, Caller, DeviceStanding, Handlers, ReadRequest, RequestRefusal, Role,
     read_request, run_request, serve,

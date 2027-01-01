@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use inkfold_jmap::{
-    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, key_get, push_get, push_set,
-    store_failed,
+    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, device_get, key_get, push_get,
+    push_set, store_failed,
 };
 use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
 use inkfold_tenancy::system::{self, AdminError, MemberScope, SystemDb};
@@ -39,6 +39,7 @@ pub struct StoreMethods<S, C> {
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
     key_system: Option<Arc<SystemDb>>,
+    device_get_enabled: bool,
     callers: PhantomData<fn(C)>,
 }
 
@@ -54,6 +55,7 @@ impl<S, C> StoreMethods<S, C> {
             table,
             system: None,
             key_system: None,
+            device_get_enabled: false,
             callers: PhantomData,
         }
     }
@@ -74,6 +76,14 @@ impl<S, C> StoreMethods<S, C> {
         self.key_system = Some(system);
         self
     }
+
+    /// Also serves private-mode Device/get using the system database already
+    /// supplied by `with_key_get`.
+    #[must_use]
+    pub fn with_device_get(mut self) -> Self {
+        self.device_get_enabled = true;
+        self
+    }
 }
 
 impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S, C> {
@@ -88,6 +98,7 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             table: self.table,
             system: self.system.clone(),
             key_system: self.key_system.clone(),
+            device_get_enabled: self.device_get_enabled,
             account,
             device: caller.device(),
             // `account` comes from a checked token only.
@@ -105,6 +116,7 @@ pub struct OfOne<S> {
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
     key_system: Option<Arc<SystemDb>>,
+    device_get_enabled: bool,
     account: AccountId,
     device: DeviceId,
     auth: AuthContext,
@@ -154,15 +166,24 @@ fn standing_devices(
     account: AccountId,
     device: DeviceId,
 ) -> Result<Vec<[u8; 16]>, MethodErrorType> {
+    let devices = member_devices(db, account, device)?;
+    let standing = devices.into_iter().filter(|device| !device.revoked);
+    Ok(standing.map(|device| device.id.0).collect())
+}
+
+/// The current member device rows, including revoked devices, in id order.
+fn member_devices(
+    db: &SystemDb,
+    account: AccountId,
+    device: DeviceId,
+) -> Result<Vec<system::OwnDevice>, MethodErrorType> {
     let account = system::AccountId(account.0);
     let member = MemberScope::new(db, account, system::DeviceId(device.0));
-    let devices = member.devices().map_err(|error| match error {
+    member.devices().map_err(|error| match error {
         AdminError::Forbidden => MethodErrorType::Forbidden,
         // Never an empty list instead: it would take every row away.
         _ => MethodErrorType::ServerFail,
-    })?;
-    let standing = devices.into_iter().filter(|device| !device.revoked);
-    Ok(standing.map(|device| device.id.0).collect())
+    })
 }
 
 /// Stands in for the queue until card T26c2c: it binds nothing, forgets nothing and says that no device is gone.
@@ -197,7 +218,11 @@ impl<S: Standing> Handlers for OfOne<S> {
             .key_system
             .as_ref()
             .filter(|_| method == Method::KeyGet);
-        if row.is_none() && !push && key_system.is_none() {
+        let device_system = self
+            .key_system
+            .as_ref()
+            .filter(|_| self.device_get_enabled && method == Method::DeviceGet);
+        if row.is_none() && !push && key_system.is_none() && device_system.is_none() {
             return Err(MethodErrorType::UnknownMethod);
         }
         // Before each call, and before its arguments (SCR-060, decision 3): a call before it may have revoked.
@@ -216,6 +241,15 @@ impl<S: Standing> Handlers for OfOne<S> {
                 system
                     .newest_submission_key()
                     .map_err(|_| MethodErrorType::ServerFail)
+            })?
+        } else if let Some(system) = device_system {
+            let system = Arc::clone(system);
+            let (account, device) = (self.account, self.device);
+            device_get(arguments, move || {
+                Ok(member_devices(&system, account, device)?
+                    .into_iter()
+                    .map(|device| (device.id.0, device.revoked))
+                    .collect())
             })?
         } else {
             self.push(method, arguments)?

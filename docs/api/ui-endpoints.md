@@ -1049,7 +1049,12 @@ to sign a new one, with a higher version, after 30. Until the cryptography is re
 | `revoked` | bool | by `Device/revoke` | no | the server's word, unsigned. Show it beside the signed device list, not in place of it |
 | `cert` | bytes (DER) | no | yes | public mode only |
 
-**`Device/get`**: `ids` may be `null`. **`Device/set`**: `update` with `encName`; error `notFound`. It cannot add a device.
+**`Device/get`** is implemented on the private test-install TLS listener with disposable data ([T47b4a](../../plan/status/T47b4a.md)).
+Send `ids: null` for every device present in both account stores, including revoked devices. An explicit list may name up to 256 ids.
+A complete method answer above 8,388,608 bytes returns `requestTooLarge` ([SCR-187](../../scr/187-device-get-test-install.md)).
+Clients can request fewer properties or pass a subset of known ids.
+
+**`Device/set`**: `update` with `encName`; error `notFound`. It cannot add a device.
 
 ```json
 ["Device/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["encName","created","revoked"]},"c0"]

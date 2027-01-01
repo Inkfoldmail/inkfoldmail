@@ -233,6 +233,7 @@ The requests that came with the combined card text of 2026-12-30:
 | [207](207-t17e2-completion-test-seams.md) | none | T17e2a retains the original checked caller and records the completion/eviction fixture scope | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [210](210-t24e-verified-device-pair.md) | B5.4 through SCR-108 decision 8 | T24e4a validates a supplied KeyBundle and signed DeviceList under one trusted pin for fixture use | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [211](211-private-device-linking.md) | B5.6 and B5.7 through SCR-071 | Remaining device-link admission, authorization, lifetime and refusal decisions for the disposable private server flow | OP-11 concurrency admission accepted by the CTO under delegation; other decisions remain proposed |
+| [215](215-t24e-device-list-flight.md) | B5.3 and SCR-004 K2 | T24e3a: one DeviceList EVP frame and one adjacent, deadline-bounded flight with its KeyBundle | Accepted by the CTO under the CEO's delegation after independent Astra review, 2027-01-01, for disposable connected fixtures |
 | [237](237-t31a4-fixture-and-repository-checks.md) | none | T31a4 declares its existing login fixture as an ordinary Rust module and reads the bare Cargo feature list in the existing repository check | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

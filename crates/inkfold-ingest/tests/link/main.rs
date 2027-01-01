@@ -20,6 +20,8 @@ mod order;
 mod out;
 #[cfg(test)]
 mod own;
+#[cfg(test)]
+mod pair;
 
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -220,6 +222,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Edge<S> {
                     VaultToEdge::KeyBundle(bundle) => Said::Own(bundle.signed[0]),
                     VaultToEdge::Directory(directory) => Said::Directory(directory.signed[0]),
                     VaultToEdge::Welcome(_)
+                    | VaultToEdge::DeviceList(_)
                     | VaultToEdge::Submit(_)
                     | VaultToEdge::SubmitPiece(_)
                     | VaultToEdge::SubmitStop

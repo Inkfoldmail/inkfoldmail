@@ -75,6 +75,12 @@ pub trait Port: Sync {
     /// The `signed` of a `KeyBundle`, which nobody has checked. It must not block either.
     fn key_bundle(&self, signed: &[u8]);
 
+    /// Adjacent signed bytes from this connection. The product port keeps bare-bundle behavior
+    /// until T24e4 joins verification and storage. Neither path may block.
+    fn device_pair(&self, _list: &[u8], bundle: &[u8]) {
+        self.key_bundle(bundle);
+    }
+
     /// The `signed` of a `Directory`, which nobody has checked. It must not block either: what it takes to check and
     /// to store it happens elsewhere. **`dir_key` is in it.**
     fn directory(&self, signed: &[u8]);
@@ -419,11 +425,23 @@ impl Link {
         notice: &impl Fn(Notice),
     ) -> Result<bool, End> {
         // `code` has no meaning yet: every one is "try later" (SCR-043, sentence 7).
+        let list = sent.device_list.take();
         let (delivery_id, account, refused) = match frame {
             VaultToEdge::Ack(ack) => (ack.delivery_id, ack.account.0, None),
             VaultToEdge::Nack(nack) => (nack.delivery_id, nack.account.0, Some(nack.retry_after_s)),
+            VaultToEdge::DeviceList(list) => {
+                sent.device_list = Some(Zeroizing::new(list.signed.to_vec()));
+                return Ok(false);
+            }
             VaultToEdge::KeyBundle(bundle) => {
-                port.key_bundle(bundle.signed);
+                if let Some(list) = list {
+                    if !bundle.fits_device_pair() {
+                        return Err(End::Refused(FrameError::Length));
+                    }
+                    port.device_pair(&list, bundle.signed);
+                } else {
+                    port.key_bundle(bundle.signed);
+                }
                 return Ok(false);
             }
             VaultToEdge::Directory(directory) => {
@@ -488,6 +506,8 @@ struct Sent<'a, S> {
     /// Tells the port to stop the record that is being written.
     stop: &'a AtomicBool,
     not_in_flight: &'a mut u64,
+    /// Opaque scratch for the very next frame on this connection.
+    device_list: Option<Zeroizing<Vec<u8>>>,
 }
 
 impl<'a, S> Sent<'a, S> {
@@ -498,6 +518,7 @@ impl<'a, S> Sent<'a, S> {
             tell_at: None,
             stop,
             not_in_flight,
+            device_list: None,
         }
     }
 
@@ -734,3 +755,6 @@ pub async fn within<T>(
 
 #[cfg(test)]
 pub mod tests;
+
+#[cfg(test)]
+mod flight_tests;

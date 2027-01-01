@@ -769,6 +769,7 @@ fn a_frame_that_the_spool_does_not_pass_is_a_fault_of_the_pipe() {
         }),
         VaultToEdge::Nack(nack),
         VaultToEdge::Directory(Directory { signed: b"" }),
+        VaultToEdge::DeviceList(inkfold_evp::DeviceList { signed: &[0; 247] }),
         VaultToEdge::KeyBundle(KeyBundle { signed: b"" }),
     ] {
         assert!(is_pipe(&taker.handle(&frame, NOW)));

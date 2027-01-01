@@ -29,6 +29,9 @@ const PONG: u8 = 0x88;
 const SUBMIT_PIECE: u8 = 0x89;
 const SUBMIT_STOP: u8 = 0x8a;
 const OUT_DONE: u8 = 0x8b;
+const DEVICE_LIST: u8 = 0x8c;
+const SMALLEST_DEVICE_LIST: usize = 247;
+const LARGEST_DEVICE_LIST: usize = 7_846;
 
 /// `len` and the type byte.
 pub(crate) const HEADER: usize = 4 + 1;
@@ -62,6 +65,7 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
         OUT_STORE => Some((18, 27)),
         OUT_STATUS => Some((35, 44)),
         SUBMIT => Some((67, 79)),
+        DEVICE_LIST => Some((1 + 2 + SMALLEST_DEVICE_LIST, 1 + 2 + LARGEST_DEVICE_LIST)),
         SUBMISSION_KEY | KEY_BUNDLE => Some((2, LARGEST_LEN)),
         _ => None,
     }
@@ -210,6 +214,30 @@ pub struct KeyBundle<'a> {
     pub signed: &'a [u8],
 }
 
+impl KeyBundle<'_> {
+    /// Whether this bundle fits the SCR-215 paired flight. Standalone framing keeps its existing limits.
+    #[must_use]
+    pub fn fits_device_pair(&self) -> bool {
+        (68..=16_384).contains(&self.signed.len())
+    }
+}
+
+/// An opaque signed device list for the next `KeyBundle` on this link (SCR-215).
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceList<'a> {
+    pub signed: &'a [u8],
+}
+
+impl DeviceList<'_> {
+    fn check_length(&self) -> Result<(), FrameError> {
+        if (SMALLEST_DEVICE_LIST..=LARGEST_DEVICE_LIST).contains(&self.signed.len()) {
+            Ok(())
+        } else {
+            Err(FrameError::Length)
+        }
+    }
+}
+
 /// The routes of the install, relayed unchanged. Nothing here looks into `signed`, and an empty one passes.
 /// **`dir_key` is in it** (SCR-088, decision 1): it goes into no log, and a buffer that holds it is wiped.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,6 +269,7 @@ pub enum VaultToEdge<'a> {
     Nack(Nack),
     Directory(Directory<'a>),
     KeyBundle(KeyBundle<'a>),
+    DeviceList(DeviceList<'a>),
     Pong,
     Submit(Submit),
     SubmitPiece(SubmitPiece<'a>),
@@ -328,6 +357,11 @@ impl<'a> VaultToEdge<'a> {
             NACK => Self::Nack(decode(body)?),
             DIRECTORY => Self::Directory(decode(body)?),
             KEY_BUNDLE => Self::KeyBundle(decode(body)?),
+            DEVICE_LIST => {
+                let list: DeviceList<'_> = decode(body)?;
+                list.check_length()?;
+                Self::DeviceList(list)
+            }
             PONG => Self::Pong,
             SUBMIT => Self::Submit(decode(body)?),
             SUBMIT_PIECE => Self::SubmitPiece(decode(body)?),
@@ -353,6 +387,10 @@ impl<'a> VaultToEdge<'a> {
             Self::Nack(frame) => encode(&TO_EDGE, NACK, frame, out),
             Self::Directory(frame) => encode(&TO_EDGE, DIRECTORY, frame, out),
             Self::KeyBundle(frame) => encode(&TO_EDGE, KEY_BUNDLE, frame, out),
+            Self::DeviceList(frame) => {
+                frame.check_length()?;
+                encode(&TO_EDGE, DEVICE_LIST, frame, out)
+            }
             Self::Pong => encode(&TO_EDGE, PONG, &(), out),
             Self::Submit(frame) => encode(&TO_EDGE, SUBMIT, frame, out),
             Self::SubmitPiece(frame) => encode(&TO_EDGE, SUBMIT_PIECE, frame, out),

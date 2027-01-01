@@ -1209,6 +1209,21 @@ fn statuses_are_served_while_a_round_over_250_accounts_runs() {
     }
 }
 
+/// Every step serves the inbox and looks at one account: neither waits for the other to run out.
+#[test]
+fn statuses_that_keep_coming_do_not_stall_the_round() {
+    let (vault, mut sender, _, mut edge) = up(&[1, 2, 3]);
+    edge.push();
+    for n in 0..3 {
+        edge.status((account(1), sid(n)), OutSaidCode::Delivered);
+        edge.push();
+        sender.step();
+    }
+    for n in 1..=3 {
+        assert_eq!(vault.hooks.count(&format!("due {n}")), 1, "{n}");
+    }
+}
+
 /// A round that is still running does not jump the queue of the send pass.
 #[test]
 fn the_accounts_take_turns_while_a_round_runs() {

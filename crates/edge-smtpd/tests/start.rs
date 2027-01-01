@@ -727,7 +727,7 @@ mod tests {
     #[test]
     #[ignore = "needs root, Linux and a release build"]
     fn a_release_with_a_good_directory_does_not_listen() {
-        use inkfold_signed::directory::{Contents, VALID_SECONDS, write};
+        use inkfold_signed::directory::{Contents, Row, VALID_SECONDS, row_key, write};
         use inkfold_signed::ed25519::SigningKey;
 
         assert_eq!(TEST_MARKER, None);
@@ -738,12 +738,18 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
+        let domains = ["example.org"];
+        let dir_key = [0x0d; 32];
+        let row = Row {
+            hmac_addr: row_key(&dir_key, &domains, b"anna", b"example.org").unwrap(),
+            account: [0xa1; 16],
+        };
         let contents = Contents {
             version: now,
             expires_at: now + VALID_SECONDS,
-            domains: &["example.org"],
-            rows: &[],
-            dir_key: &[0x0d; 32],
+            domains: &domains,
+            rows: &[row],
+            dir_key: &dir_key,
             install_id: &install_id(false),
         };
         let directory = write(&contents, &SigningKey::from_seed(&[7; 32])).unwrap();

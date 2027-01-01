@@ -28,11 +28,15 @@ impl Member for KeyCaller {
     }
 }
 
-struct StandingWrites(bool);
+struct StandingWrites {
+    expected_account: AccountId,
+    standing: bool,
+}
 
 impl Standing for StandingWrites {
-    fn stands(&self, _: DeviceId, _: AccountId) -> Result<bool, NotKnown> {
-        Ok(self.0)
+    fn stands(&self, _: DeviceId, account: AccountId) -> Result<bool, NotKnown> {
+        assert_eq!(account, self.expected_account);
+        Ok(self.standing)
     }
 }
 
@@ -42,7 +46,10 @@ fn methods(fixture: &Fixture, standing: bool) -> Arc<KeyMethods> {
     Arc::new(
         StoreMethods::new(
             Arc::clone(&fixture.store),
-            Arc::new(StandingWrites(standing)),
+            Arc::new(StandingWrites {
+                expected_account: ANNA,
+                standing,
+            }),
             HANDLERS,
         )
         .with_key_set_for_test(Arc::new(AccountLocks::default())),
@@ -302,8 +309,15 @@ fn checked_gate_callers_only_allow_openpgp_rotation_for_login_origin() {
                 let handle = store
                     .account(uuid, &AuthContext::made_by_vault_core(uuid))
                     .unwrap();
-                let methods = StoreMethods::new(store, Arc::new(StandingWrites(true)), HANDLERS)
-                    .with_key_set_for_test(Arc::new(AccountLocks::default()));
+                let methods = StoreMethods::new(
+                    store,
+                    Arc::new(StandingWrites {
+                        expected_account: account,
+                        standing: true,
+                    }),
+                    HANDLERS,
+                )
+                .with_key_set_for_test(Arc::new(AccountLocks::default()));
                 let reply = tokio::task::spawn_blocking(move || {
                     let expected = format!(r#"{{"wrappedOpenpgp":"{}"}}"#, hash(&[1; 97]));
                     let patch =

@@ -1,6 +1,6 @@
 //! What a certificate and a secret key must be.
 
-use inkfold_pgp::{Budget, Certificate, Error, SecretKey, Subkey, seal_message};
+use inkfold_pgp::{Budget, Certificate, Error, SecretKey, Subkey};
 use pgp::composed::{KeyType, SignedPublicKey, SignedSecretKey};
 use pgp::crypto::aead::AeadAlgorithm;
 use pgp::crypto::hash::HashAlgorithm;
@@ -13,16 +13,16 @@ use pgp::types::{
     KeyDetails, PacketHeaderVersion, Password, S2kParams, StringToKey, Tag, Timestamp,
 };
 
-use crate::support::{MARKER, TEXT, account, budget, generate, open, random, secret};
+use crate::support::{
+    MARKER, TEXT, account, budget, generate, open, random, seal_into, secret, smallest,
+};
 
 fn parse(key: &SignedPublicKey) -> Result<Certificate, Error> {
     Certificate::from_bytes(&key.to_bytes().unwrap(), &mut budget())
 }
 
 fn seal_to(certificate: &Certificate) -> Result<(Vec<u8>, Vec<u8>), Error> {
-    let mut seipd = Vec::new();
-    let pkesk = seal_message(certificate, false, TEXT, &mut seipd)?;
-    Ok((pkesk, seipd))
+    seal_into(certificate, false, TEXT, smallest(TEXT))
 }
 
 /// A signature by the account's primary key over its first subkey.
@@ -519,8 +519,7 @@ fn a_key_with_a_user_id_and_two_subkeys_of_each_kind_is_accepted() {
         .unwrap();
     assert_eq!(key.details.users.len(), 1);
     let certificate = parse(&key.to_public_key()).unwrap();
-    let mut seipd = Vec::new();
-    let pkesk = seal_message(&certificate, true, TEXT, &mut seipd).unwrap();
+    let (pkesk, seipd) = seal_into(&certificate, true, TEXT, smallest(TEXT)).unwrap();
     assert_eq!(open(&pkesk, &seipd, &secret(&key)).unwrap(), TEXT);
 }
 

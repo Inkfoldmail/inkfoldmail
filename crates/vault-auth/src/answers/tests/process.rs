@@ -315,3 +315,75 @@ fn no_id_no_token_and_no_path_is_in_the_log() {
     }
     assert!(!log.contains(path), "{log}");
 }
+
+const NOT_CLOSED: &str = r#""a restore is not closed""#;
+
+impl Place {
+    fn mark(&self) -> PathBuf {
+        self.0.join("closing")
+    }
+
+    /// The records that are not the 192 zero bytes of a closed one.
+    fn open_records(&self) -> i64 {
+        let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
+        let sql = "SELECT count(*) FROM credential WHERE record <> zeroblob(192)";
+        conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+}
+
+/// SCR-078, test 5. The second start is the state that a kill between the closing and the removal leaves.
+#[test]
+fn a_start_after_a_restore_closes_and_removes_the_mark() {
+    let place = Place::deployed();
+    let mut daemon = place.start();
+    place.core().log_in(PHONE, NOW);
+    daemon.kill();
+    assert!(place.count("access_token") > 0 && place.count("refresh_token") > 0);
+    assert!(place.open_records() > 0);
+    let devices = place.count("device_key");
+    assert!(devices > 0);
+
+    for _ in 0..2 {
+        fs::write(place.mark(), "").unwrap();
+        let mut daemon = place.start();
+        place.is_served();
+        assert!(!place.mark().exists());
+        daemon.kill();
+        assert_eq!(place.count("access_token"), 0);
+        assert_eq!(place.count("refresh_token"), 0);
+        assert_eq!(place.open_records(), 0);
+        assert_eq!(place.count("credential"), 2);
+        assert_eq!(place.count("device_key"), devices);
+    }
+}
+
+#[test]
+fn a_closing_that_fails_binds_no_socket_and_keeps_the_mark() {
+    let place = Place::deployed();
+    place.sql("CREATE TRIGGER no BEFORE UPDATE ON credential BEGIN SELECT RAISE(ABORT, 'no'); END");
+    fs::write(place.mark(), "").unwrap();
+    place.start().is_refused(&[OPENING, NOT_CLOSED]);
+    assert!(!place.socket().exists());
+    assert!(place.mark().exists());
+    assert!(place.open_records() > 0);
+}
+
+#[test]
+fn a_mark_that_is_no_plain_file_binds_no_socket() {
+    let place = Place::deployed();
+    let refused = || {
+        place.start().is_refused(&[OPENING, NOT_CLOSED]);
+        assert!(!place.socket().exists());
+        assert!(fs::symlink_metadata(place.mark()).is_ok());
+    };
+    fs::create_dir(place.mark()).unwrap();
+    refused();
+    fs::remove_dir(place.mark()).unwrap();
+    std::os::unix::fs::symlink("nowhere", place.mark()).unwrap();
+    refused();
+    fs::remove_file(place.mark()).unwrap();
+    fs::write(place.0.join("plain"), "").unwrap();
+    std::os::unix::fs::symlink("plain", place.mark()).unwrap();
+    refused();
+    assert!(place.open_records() > 0);
+}

@@ -153,6 +153,34 @@ fn a_fetch_that_succeeds_clears_the_mark() {
 }
 
 #[test]
+fn a_success_clears_its_own_mark_alone() {
+    let mut cache = Cache::new();
+    fail(&mut cache, "example.net", "a", 0);
+    fail(&mut cache, DOMAIN, "b", 0);
+    fail(&mut cache, DOMAIN, "a", 0);
+    cache.fetched(DOMAIN, &id("a"), Some(policy("enforce", DAY)), at(1));
+    assert_eq!(cache.marks.len(), 2);
+    assert_eq!(cache.find("example.net", &id("a")), Some(0));
+    assert_eq!(cache.find(DOMAIN, &id("b")), Some(1));
+    // The mark of the other id still holds its fetch back.
+    assert_eq!(look(&mut cache, "b", 2), "enforce");
+}
+
+#[test]
+fn the_oldest_mark_still_goes_first_after_a_success() {
+    let mut cache = Cache::new();
+    for n in 0..MARKS {
+        fail(&mut cache, &format!("f{n}"), "a", n as u64);
+    }
+    cache.fetched("f0", &id("a"), Some(policy("enforce", DAY)), at(2_000));
+    fail(&mut cache, "g0", "a", 2_000);
+    fail(&mut cache, "g1", "a", 2_000);
+    assert_eq!(cache.marks.len(), MARKS);
+    assert_eq!(cache.find("f1", &id("a")), None);
+    assert_eq!(cache.find("f2", &id("a")), Some(0));
+}
+
+#[test]
 fn a_cached_policy_ends_at_the_smaller_of_max_age_and_30_days() {
     for (max_age, life) in [(60, 60), (2_592_000, 2_592_000), (31_557_600, 2_592_000)] {
         // Stored at 5 and again at 10: the life runs from the last fetch.

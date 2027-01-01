@@ -2194,6 +2194,7 @@ name = "inkfoldmail"
 version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
+ "inkfold-authsvc",
  "inkfold-tenancy",
  "rustix",
  "tokio",
@@ -4138,8 +4139,11 @@ dependencies = [
  "inkfold-obs",
  "inkfold-tenancy",
  "inkfold-wire",
+ "landlock",
+ "libc",
  "opaque-ke",
  "rustix",
+ "seccompiler",
  "sha2 0.10.9",
  "tokio",
  "zeroize",

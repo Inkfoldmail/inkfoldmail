@@ -762,9 +762,11 @@ fn a_download_may_take_longer_than_an_answer_and_not_longer_than_its_own_deadlin
             loop {
                 let mut next = vault.connect().await;
                 next.send(others(download()).bytes()).await;
-                if count_status(&mut next).await == "HTTP/1.1 200 OK" {
+                let line = count_status(&mut next).await;
+                if line == "HTTP/1.1 200 OK" {
                     break;
                 }
+                assert_eq!(line, "HTTP/1.1 503 Se");
                 sleep(Duration::from_millis(5)).await;
             }
         }

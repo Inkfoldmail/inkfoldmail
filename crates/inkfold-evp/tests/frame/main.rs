@@ -39,6 +39,7 @@ const PONG: u8 = 0x88;
 const SUBMIT_PIECE: u8 = 0x89;
 const SUBMIT_STOP: u8 = 0x8a;
 const OUT_DONE: u8 = 0x8b;
+const DEVICE_LIST: u8 = 0x8c;
 
 /// The four bytes of `len` and the type byte.
 fn header(len: usize, kind: u8) -> Vec<u8> {

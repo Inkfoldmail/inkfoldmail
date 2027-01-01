@@ -190,7 +190,7 @@ card's own branch and arrives here when that card merges.
 | [T22b3](../plan/tasks/T22.md) | the rules of the tokens | `118-t22b3-token-rules` | 91 | merged (91) |
 | [T22b4](../plan/tasks/T22.md) | the gate: the one order in which a request is let in | `133-t22b4-gate` | 104 | merged (104) |
 | [T22b5](../plan/tasks/T22.md) | `auth.db` | `130-t22b5-auth-db` | 105 | merged (105) |
-| [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device | none | none | card written, not released; waits for the CTO's read, the sentence of SCR-091 for callers without a device (proposed) (pull request 300 is merged); not beside T22d4c |
+| [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device | none | none | released by the CTO on 2026-12-31, being built (branch `536-t22b6`); the sentence of SCR-091 for callers without a device is accepted (2026-12-31); not beside T22d4c |
 | [T22b7](../plan/tasks/T22.md) | the memory of the nonce and `jti` caches, measured | `491-t22b7` | 361 | merged (361, in train 17) |
 | [T22c](../plan/tasks/T22.md) | the device list, rest | none | none | closed: nothing left to build (SCR-069, ruling 1; T22c1 merged; the rest is in T37 and T47) |
 | [T22c1](../plan/tasks/T22.md) | the bytes of the device list | `242-t22c1` | 190 | merged (190) |
@@ -210,7 +210,7 @@ card's own branch and arrives here when that card merges.
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b1](../plan/tasks/T23.md) | the MTA-STS reader: TXT record, policy file, MX match | `430-t23b1` | 308 | merged (308) |
 | [T23b2](../plan/tasks/T23.md) | the TLSA reader and DANE checks | none | none | card written, not released; waits for SCR-109, G3 and T23b3; pull request 257 is merged |
-| [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | none | none | card released by the CTO, 2026-12-31; SCR-109 is accepted; T23b1 is merged (308, in train 5) |
+| [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | `531-t23b3` | 390 | in review (pull request 390) |
 | [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | card written, not released; waits for SCR-109 and T23b3; T23b1 is merged (308, in train 5) |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |

@@ -599,7 +599,9 @@ jobs:
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-spool" /tmp/t31a1-programs/
           cargo build --profile test-install --features test-install --locked --package vault-core --target "$MUSL_TARGET"
           install --mode 0755 "target/$MUSL_TARGET/test-install/vault-core" /tmp/t31a1-programs/
-          for program in edge-keyd edge-smtpd edge-spool vault-core; do
+          cargo build --profile test-install --features test-install --locked --package vault-auth --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/vault-auth" /tmp/t31a1-programs/
+          for program in edge-keyd edge-smtpd edge-spool vault-core vault-auth; do
             grep --quiet --text --fixed-strings "$marker" "/tmp/t31a1-programs/$program"
           done
           # Outside the home folder, so that every user of the install can run them.
@@ -626,7 +628,8 @@ jobs:
             a_refused_record_stays_at_the_edge \
             inv_1_a_kill_of_the_vault_leaves_one_row \
             a_wrong_certificate_either_way_delivers_nothing \
-            inv_7_no_id_or_byte_of_the_record_is_in_a_log; do
+            inv_7_no_id_or_byte_of_the_record_is_in_a_log \
+            an_enrolled_member_logs_in_and_reads_its_inbox; do
             # `vault-core` does not start with fewer than 8192 open files.
             sudo bash -c 'ulimit -l unlimited && ulimit -n 8192 && exec "$0" "$@"' \
               env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \

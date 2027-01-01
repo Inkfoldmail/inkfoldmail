@@ -57,6 +57,8 @@ const INSTALL: [u8; 16] = [0x07; 16];
 const NOW: u64 = 1_798_502_400;
 const EPOCH: u32 = 3;
 const CHUNK: usize = 65_536;
+// These two deadline tests read the same process log when libtest runs them together.
+static DEADLINE_LOG: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // The session: what it answers to each outcome, and what it counts as dropped.
 
@@ -1353,14 +1355,17 @@ async fn no_commit_after_480_seconds() {
 /// R7: a check that is still reading back at 480 seconds is `451`, and nothing is handed over.
 #[tokio::test]
 async fn a_check_past_480_seconds_is_451() {
+    let _log = DEADLINE_LOG.lock().await;
     log::install();
     let rig = Rig::new(Plan {
         slow_read_back: Duration::from_secs(50),
         ..Plan::default()
     });
     let message = [MARKED, &b"a\r\n".repeat(4 * CHUNK)].concat();
+    let before = log::output().len();
     assert_eq!(rig.deliver(&message).await, Outcome::Failed);
-    assert!(log::output().contains("check time"), "{}", log::output());
+    let written = log::output().split_off(before);
+    assert!(written.contains("check time"), "{written}");
     assert_eq!(lock(&rig.had).hand_overs, 0);
     // What the dropped check leaves behind: no connection and not the slot.
     rig.all_closed().await;
@@ -1371,6 +1376,7 @@ async fn a_check_past_480_seconds_is_451() {
 /// R7: the bound on the check is 480 seconds from the end of the data. The read back takes eight frames, 400 seconds.
 #[tokio::test]
 async fn the_check_ends_480_seconds_after_the_end_of_the_data() {
+    let _log = DEADLINE_LOG.lock().await;
     log::install();
     for (past, outcome) in [(60, Outcome::Stored), (100, Outcome::Failed)] {
         let rig = Rig::new(Plan {
@@ -1378,6 +1384,7 @@ async fn the_check_ends_480_seconds_after_the_end_of_the_data() {
             ..Plan::default()
         });
         let message = [MARKED, &b"a\r\n".repeat(5 * CHUNK / 2)].concat();
+        let before = log::output().len();
         let got = rig
             .with(&[ALICE], no_points, async |mut delivery| {
                 assert_eq!(delivery.piece(&message).await, None);
@@ -1386,8 +1393,12 @@ async fn the_check_ends_480_seconds_after_the_end_of_the_data() {
             })
             .await;
         assert_eq!(got, outcome, "{past}");
-        let timed_out = log::output().contains("check time");
-        assert_eq!(timed_out, outcome == Outcome::Failed, "{past}");
+        let written = log::output().split_off(before);
+        assert_eq!(
+            written.contains("check time"),
+            outcome == Outcome::Failed,
+            "{past}: {written}"
+        );
     }
 }
 

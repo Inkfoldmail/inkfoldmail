@@ -669,7 +669,7 @@ fn watch_takes_a_replaced_file_after_10_seconds_and_not_before() {
     let routes = place.open().unwrap();
     let carol = |routes: &Arc<Routes>| asks(routes, "carol@example.com");
     paused(async {
-        let watching = tokio::spawn(Arc::clone(&routes).watch());
+        let watching = tokio::spawn(Arc::clone(&routes).watch().unwrap());
         tokio::task::yield_now().await;
         place.put(&newer().bytes());
         tokio::time::advance(Duration::from_millis(9_999)).await;

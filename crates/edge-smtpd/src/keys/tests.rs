@@ -58,7 +58,7 @@ pub fn open_store(folder: &Path) -> Arc<KeyStore> {
 /// Looks up Alice and Bob as a session would.
 #[cfg(target_os = "linux")]
 pub async fn look_up_both(store: Arc<KeyStore>) -> (Recipient, Recipient) {
-    let mut keyed = Keyed::new(Lookup, store).unwrap();
+    let (mut keyed, _ended) = Keyed::new(Lookup, store).unwrap();
     let alice = keyed.look_up(b"alice").await;
     (alice, keyed.look_up(b"bob").await)
 }
@@ -319,7 +319,7 @@ fn send(store: &Arc<KeyStore>, names: &[&str], between: impl Fn() + Send + 'stat
         between: Box::new(between),
         stored: Arc::clone(&stored),
     };
-    let mut recipients = Keyed::new(Lookup, Arc::clone(store)).unwrap();
+    let (mut recipients, _ended) = Keyed::new(Lookup, Arc::clone(store)).unwrap();
     let mut builder = tokio::runtime::Builder::new_current_thread();
     builder.enable_time().build().unwrap().block_on(serve(
         &settings(),
@@ -863,7 +863,7 @@ fn inv_6_a_check_that_hangs_leaves_the_runtime_free() {
     let pins = [pin(ALICE)];
     let registry = Registry::default();
     let store = KeyStore::open(place.folder(), &pins, INSTALL, 7, clock, &registry);
-    let mut keyed = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
+    let (mut keyed, _ended) = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_time().build().unwrap();
     runtime.block_on(async {
@@ -895,7 +895,7 @@ fn inv_6_a_full_queue_is_no_key() {
     let pins = [pin(ALICE)];
     let registry = Registry::default();
     let store = KeyStore::open(place.folder(), &pins, INSTALL, 7, clock, &registry);
-    let mut keyed = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
+    let (mut keyed, _ended) = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
     // The receivers are kept: the thread skips an ask that nobody waits for.
     let ask = || {
         let (answer, valid) = oneshot::channel();
@@ -912,6 +912,9 @@ fn inv_6_a_full_queue_is_no_key() {
         let found = tokio::time::timeout(limit, keyed.look_up(b"alice")).await;
         assert_eq!(found, Ok(Recipient::NoKey));
     });
+    let mut counts = String::new();
+    registry.write_prometheus(&mut counts).unwrap();
+    assert!(counts.contains("inkfoldmail_edge_no_key_total{cause=\"QueueFull\"} 1"));
     drop((release, first, waiting));
 }
 
@@ -924,10 +927,13 @@ fn inv_6_a_thread_that_has_ended_is_no_key() {
     let pins = [pin(ALICE)];
     let registry = Registry::default();
     let store = KeyStore::open(place.folder(), &pins, INSTALL, 7, clock, &registry);
-    let mut keyed = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
+    let (mut keyed, ended) = Keyed::new(Lookup, Arc::new(store.ok().unwrap())).unwrap();
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_time().build().unwrap();
     assert_eq!(runtime.block_on(keyed.look_up(b"alice")), Recipient::NoKey);
+    let ended =
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), ended).await });
+    assert!(matches!(ended, Ok(Err(_))));
     // The answer is dropped before the queue is: wait until the queue is gone too.
     let since = Instant::now();
     while !matches!(

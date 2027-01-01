@@ -8,9 +8,9 @@
 
 use std::os::unix::net::UnixStream as StdStream;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -32,6 +32,21 @@ use crate::signer::LinkSigner;
 /// The stack of a handshake's thread: the smallest of 64 KiB to 2 MiB, by doubling, with which the handshake tests
 /// pass in debug and release (*judgment*). Card T12c5b measures it against locked memory.
 const HANDSHAKE_STACK: usize = 128 * 1024;
+
+/// The failed handshakes write one line in this time, whatever their number (card T12c5b1, ruling 6).
+const ONE_LINE_IN: Duration = Duration::from_mins(1);
+/// When that line was last written, for the whole process.
+static TOLD: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Whether the line is due at `now`; if it is, `last` is set to it.
+fn due(last: &Mutex<Option<Instant>>, now: Instant) -> bool {
+    let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+    let due = last.is_none_or(|then| now.duration_since(then) >= ONE_LINE_IN);
+    if due {
+        *last = Some(now);
+    }
+    due
+}
 
 /// What every session's [`Tls`] is made from, shared between them.
 pub struct Setup {
@@ -195,6 +210,24 @@ impl Upgrade for Tls {
             thread,
             end,
         } = self.kept.take()?;
+        let secure = self.handshake(daemon, thread, end, stream).await;
+        if secure.is_none() && due(&TOLD, Instant::now()) {
+            // No address and nothing of what was read (INV-7).
+            warn!("a TLS handshake failed");
+        }
+        secure
+    }
+}
+
+impl Tls {
+    /// `None` if it fails.
+    async fn handshake(
+        &self,
+        daemon: StdStream,
+        thread: SyncSender<Handshake>,
+        end: Instant,
+        stream: TcpStream,
+    ) -> Option<TlsStream<TcpStream>> {
         let signer = LinkSigner::new(daemon, self.setup.signer_limit, end.into_std());
         let config = config(self.setup.chain.clone(), signer).ok()?;
         let (done, secure) = oneshot::channel();

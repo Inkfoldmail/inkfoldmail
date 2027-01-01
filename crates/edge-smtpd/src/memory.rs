@@ -155,5 +155,13 @@ fn judge(
     Ok(())
 }
 
+/// T12c5b1 sets the pre-configuration floor at 64 MiB until T12c5b2 measures it.
+#[test]
+fn inv_1_the_first_lock_check_requires_64_mib() {
+    let check = |bytes| judge([true; 3], [Some(0); 2], true, Some(bytes));
+    assert_eq!(check(67_108_864), Ok(()));
+    assert_eq!(check(67_108_863), Err(Refused::Lock));
+}
+
 #[cfg(test)]
 mod tests;

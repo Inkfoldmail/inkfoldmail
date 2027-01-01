@@ -380,12 +380,7 @@ fn publication_identical_bytes_keep_the_newer_checked_device_in_reverse_completi
                 |_| true,
             )
             .unwrap();
-        let [device, account] = [second.device, ANNA].map(|id| {
-            id.iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<Vec<_>>()
-                .join("")
-        });
+        let [device, account] = [second.device, ANNA].map(|id| DeviceId(id).to_text());
         vault.sql(&format!(
             "INSERT INTO device_index(device_id,account_uuid) VALUES (x'{device}',x'{account}')"
         ));

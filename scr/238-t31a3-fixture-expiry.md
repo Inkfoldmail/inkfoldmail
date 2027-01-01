@@ -11,3 +11,5 @@ and all other clock handling unchanged.
 
 Add one portable regression using the shared fixture writer, a fractional UTC sample, and the
 actual KeyBundle reader. Preserve all existing test assertions and execution guards.
+
+The receipt module at `crates/inkfold-testkit/tests/tests/receipt.rs` keeps its existing tests and uses an explicit relative path from the install test target.

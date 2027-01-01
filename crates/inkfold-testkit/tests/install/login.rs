@@ -1,6 +1,6 @@
 use ed25519_dalek::Signer;
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader};
+use std::os::fd::AsFd;
 
 use inkfold_authsvc::database::{DeviceKey, Enrolled};
 use inkfold_authsvc::login::password_finish;
@@ -22,7 +22,7 @@ use rustls::crypto::{aws_lc_rs::default_provider, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::*;
 
@@ -37,49 +37,56 @@ const AUTH_SOCKET: &str = "/run/inkfoldmail/auth-core/socket";
 pub(super) fn run() {
     let folder = built();
     in_an_install(|install| {
-        run_as_core(install, "login-account", &[])?;
         let setup = ServerSetup::generate().expect("disposable OPAQUE setup");
         let mut password = Zeroizing::new([0; 32]);
         FixtureRng.fill_bytes(password.as_mut());
-        let mut recovery = [0; 32];
-        FixtureRng.fill_bytes(&mut recovery);
+        let mut recovery = Zeroizing::new([0; 32]);
+        FixtureRng.fill_bytes(recovery.as_mut());
         let mut seed = Zeroizing::new([0; 32]);
         FixtureRng.fill_bytes(seed.as_mut());
         let device = SigningKey::from_bytes(&seed);
+        drop(seed);
         let upload = registration(&setup, password.as_ref());
-        let input = [
-            upload.to_vec(),
-            device.verifying_key().to_bytes().to_vec(),
-            recovery.to_vec(),
-        ];
-        let stand_ins = StandIns::new("login-record");
-        install.start(&stand_ins, "vault-auth", &input)?;
-        let status = install.ended("vault-auth", LIMIT)?;
-        assert!(
-            status.success(),
-            "the disposable authentication record was not made"
-        );
-        drop(stand_ins);
-        install.plant("disposable login password", password.as_ref())?;
-        install.plant("disposable OPAQUE setup", setup.as_bytes())?;
-        install.start(&folder, "vault-auth", &[setup.as_bytes().to_vec()])?;
+        let public = device.verifying_key().to_bytes();
+        install.plant_private("disposable login password", password.as_ref())?;
+        install.plant_private("disposable OPAQUE setup", setup.as_bytes())?;
+        {
+            let data = fs::File::open(DATA)?;
+            data.try_lock()?;
+            let logins = fs::File::open(LOGINS)?;
+            logins.try_lock()?;
+            run_as_core(install, "login-account", &[])?;
+            let stand_ins = StandIns::new("login-record");
+            let input = [upload.as_ref(), &public, recovery.as_ref()];
+            install.start_borrowed(&stand_ins, "vault-auth", &input)?;
+            let status = install.ended("vault-auth", LIMIT)?;
+            assert!(
+                status.success(),
+                "the disposable authentication record was not made"
+            );
+        }
+        drop(upload);
+        drop(recovery);
+        install.start_borrowed(&folder, "vault-auth", &[setup.as_bytes()])?;
+        drop(setup);
         install.ready("vault-auth", || Path::new(AUTH_SOCKET).exists(), LIMIT)?;
-        install.start(
-            &folder,
-            "vault-core",
-            &[
-                pkcs8(&install.keys.vault_link),
-                CLIENT_KEY.to_vec(),
-                install.keys.directory.to_bytes().to_vec(),
-            ],
-        )?;
+        {
+            let link_key = Zeroizing::new(pkcs8(&install.keys.vault_link));
+            let directory_key = Zeroizing::new(install.keys.directory.to_bytes());
+            install.start_borrowed(
+                &folder,
+                "vault-core",
+                &[link_key.as_ref(), CLIENT_KEY, directory_key.as_ref()],
+            )?;
+        }
         install.ready("vault-core", || TcpStream::connect(LISTENER).is_ok(), LIMIT)?;
 
         let mut client = FixtureClient::new(install, device);
         let tokens = client.login(password.as_ref())?;
+        drop(password);
         let access = tokens.access_token.as_str();
-        install.plant("issued access token", access.as_bytes())?;
-        install.plant(
+        install.plant_private("issued access token", access.as_bytes())?;
+        install.plant_private(
             "issued refresh token",
             tokens.refresh_token.as_str().as_bytes(),
         )?;
@@ -131,11 +138,17 @@ pub(super) fn make_account() {
         Ok(1)
     );
     joining.activate(now).unwrap().unwrap();
+    let standing = system.device(system::DeviceId(DEVICE.0)).unwrap();
+    assert!(
+        matches!(standing, Some(device) if device.account == owner.account && !device.revoked
+        && device.state == system::AccountState::Active && device.role == system::Role::Owner),
+        "the fixture device belongs to the active owner"
+    );
 }
 
 pub(super) fn make_record() {
     check_install(Program::VaultAuth);
-    let mut input = io::stdin().lock();
+    let mut input = fs::File::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
     let upload = read_item::<192>(&mut input);
     let pubkey = read_item::<32>(&mut input);
     let recovery = read_item::<32>(&mut input);
@@ -161,6 +174,12 @@ pub(super) fn make_record() {
             Ok(Enrolled::Done)
         ),
         "the disposable account was not enrolled"
+    );
+    assert!(
+        db.find_device(DEVICE)
+            .unwrap()
+            .is_some_and(|enrolled| enrolled == device),
+        "the stored device names the same account and key"
     );
 }
 
@@ -239,7 +258,10 @@ fn registration(setup: &ServerSetup, password: &[u8]) -> Zeroizing<[u8; 192]> {
         .state
         .finish(&mut FixtureRng, password, response, parameters)
         .expect("fixture registration finishes");
-    Zeroizing::new(finished.message.serialize()[..].try_into().unwrap())
+    let mut upload = finished.message.serialize();
+    let copy = Zeroizing::new(upload[..].try_into().unwrap());
+    upload[..].zeroize();
+    copy
 }
 
 #[derive(Debug)]
@@ -301,7 +323,12 @@ impl FixtureClient {
         let prior = mark(1, &install.keys.configuration(1, install.id));
         let owner = install.keys.owner.verifying_key().to_bytes();
         let verified = load(&config, &owner, &install.id, &prior).unwrap();
-        let pin = verified.client().unwrap().certificate.clone().unwrap();
+        let client = verified.client().unwrap();
+        assert!(
+            client.api_name.as_str() == HOST && client.listen.to_string() == LISTENER,
+            "the signed configuration names the fixture listener"
+        );
+        let pin = client.certificate.clone().unwrap();
         let mut tls = ClientConfig::builder_with_provider(Arc::new(default_provider()))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
@@ -340,13 +367,15 @@ impl FixtureClient {
             .state
             .finish(&mut FixtureRng, password, response, parameters)
             .expect("known password works");
-        let body = Zeroizing::new(
-            inkfold_wire::write(&LoginFinish {
-                device_id: DEVICE,
-                ke3: FixedBytes(finish.message.serialize()[..].try_into().unwrap()),
-            })
-            .unwrap(),
-        );
+        let mut bytes = finish.message.serialize();
+        let mut message = LoginFinish {
+            device_id: DEVICE,
+            ke3: FixedBytes(bytes[..].try_into().unwrap()),
+        };
+        bytes[..].zeroize();
+        let body = inkfold_wire::write(&message);
+        message.ke3.0.zeroize();
+        let body = Zeroizing::new(body.unwrap());
         let reply = self.call("POST", "/auth/login/finish", &body, None)?;
         Ok(inkfold_wire::read(&reply, &mut budget()).expect("valid login finish reply"))
     }
@@ -475,10 +504,19 @@ struct Reply {
 
 impl Reply {
     fn read(stream: impl Read) -> io::Result<Self> {
-        let mut stream = BufReader::new(stream.take(65_536));
-        let mut line = String::new();
-        stream.read_line(&mut line)?;
-        let status = line
+        // Read only headers here, so the reader keeps no unwiped copy of the token response body.
+        let mut stream = stream.take(65_536);
+        let mut header = Vec::new();
+        while !header.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte)?;
+            header.push(byte[0]);
+        }
+        let header = std::str::from_utf8(&header).map_err(io::Error::other)?;
+        let mut lines = header.split("\r\n");
+        let status = lines
+            .next()
+            .unwrap_or_default()
             .split_whitespace()
             .nth(1)
             .and_then(|code| code.parse().ok())
@@ -486,14 +524,7 @@ impl Reply {
         let mut nonce = None;
         let mut nonce_challenge = false;
         let mut length = 0;
-        loop {
-            line.clear();
-            if stream.read_line(&mut line)? == 0 {
-                return Err(io::Error::other("unfinished fixture HTTP headers"));
-            }
-            if line == "\r\n" {
-                break;
-            }
+        for line in lines {
             let Some((name, value)) = line.split_once(':') else {
                 continue;
             };

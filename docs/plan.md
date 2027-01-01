@@ -289,6 +289,7 @@ card's own branch and arrives here when that card merges.
 | [T32c6](../plan/tasks/T32.md) | version 4 of `system.db`: the table `outbound_store` | `358-t32c6` | 247 | merged (247) |
 | [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (proposed, pull request 236) and for the CEO's answer on its sentence for INV-11 |
 | [T32c8](../plan/tasks/T32.md) | version 5 of `system.db`, domains, and the address of every account (SCR-003, part a) | `499-t32c8` | 373 | merged (373, in train 20), with the column `signer` of SCR-122 (accepted 2026-12-31) and its contract commit in the same train |
+| [T32c9](../plan/tasks/T32.md#t32c9-read-the-committed-install-on-restart) | read the committed install for a restart (SCR-003, part a, decision 3) | `594-t32c9` | none | released by the CTO on 2027-01-01 ([status](../plan/status/T32c9.md)) |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | `411-t32e` | 290 | merged (290) |
 | [T32f](../plan/tasks/T32.md) | the pool closes a connection that the store would refuse | `425-t32f` | 297 | merged (297); released by the CTO on 2026-12-30 ([status](../plan/status/T32f.md)) |
@@ -337,7 +338,7 @@ card's own branch and arrives here when that card merges.
 | [T44d4c](../plan/tasks/T44.md) | `doctor`: the edge's directories and the spool | none | none | written, not released; waits for the CTO's release, T44d4a and the dated line of SCR-059 (it comes with this text); T15l2 is merged (303) |
 | [T44d4d](../plan/tasks/T44.md) | `doctor`: the Landlock floor and the port report (outline) | none | none | waits for SCR-130 (proposed) and T44d4a |
 | [T44d4e](../plan/tasks/T44.md) | `doctor`: the certificate of port 25 (outline) | none | none | waits for SCR-111 (proposed) and a reader of a certificate's end |
-| [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208) |
+| [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208). Restart requires T32c9. |
 | [T44e2a](../plan/tasks/T44.md) | `init`, round 1: the questions and the first DNS records | none | none | written, not released; waits for the CTO's release, T44d1a and SCR-086's status edit (it comes with this text); T44c1 is merged (309, in train 6) |
 | [T44e2b](../plan/tasks/T44.md) | `init`, the rest (outline) | none | none | waits for T44e2a, T44e1, T13d2a, T13d2b, T48a2, T45b, the request of T13, D-9, and the CEO (H6, WB-09); T44e3 is merged (378, in train 21) |
 | [T44e3](../plan/tasks/T44.md) | `init vault`: the folders `data`, `auth`, `backup` and the two databases | `508-t44e3` | 378 | merged (378, in train 21) ([status](../plan/status/T44e3.md)) |
@@ -438,7 +439,7 @@ here, so the heading stands for every split.
   standard error that holds up nobody) is merged (pull request 112).
 - **T28** is split into T28a to T28f, one for each process, T28a into T28a and T28a2, and T28e into T28e1 to T28e3; and **T31** begins with T31a1 to T31a3, each by its card. **T39**
   has a second part, T39b, for its `main`.
-- **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4, T32c6 to T32c8 and T32d by its card. **T34** is split into T34a to T34c, **T35** into T35a,
+- **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4, T32c6 to T32c9 and T32d by its card. **T34** is split into T34a to T34c, **T35** into T35a,
   T35b and T35c, and **T47** into T47a to T47c.
 - **T37** is split into T37a and T37c to T37g by its card, and T37e into T37e, T37e2 and T37e3 (2026-12-31). Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
   (T44e1). T02h, T32c5 and T51n to T51q stand in T37's card and have not moved to the cards of T02, T32 and T51, which are on `main`. There is no T37b.

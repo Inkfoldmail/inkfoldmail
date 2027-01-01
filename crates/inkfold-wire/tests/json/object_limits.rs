@@ -40,9 +40,10 @@ fn a_closed_list_has_its_names_and_no_other() {
         "delivered",
         "failed",
         "canceled",
+        "unknown",
     ];
     assert_names::<SubmissionState>(&states);
-    assert_refused::<SubmissionState>(&[r#""cancelled""#, r#""unknown""#, r#""pending""#]);
+    assert_refused::<SubmissionState>(&[r#""cancelled""#, r#""pending""#]);
     assert_names::<SubmissionFailure>(&["keyExpired", "refused", "undelivered"]);
     assert_names::<EmailSortProperty>(&["receivedHour"]);
     assert_refused::<EmailSortProperty>(&[r#""receivedAt""#, r#""sizeBucket""#, r#""id""#]);
@@ -71,6 +72,7 @@ fn a_name_is_that_of_its_variant() {
     assert_eq!(state("delivered"), Ok(SubmissionState::Delivered));
     assert_eq!(state("failed"), Ok(SubmissionState::Failed));
     assert_eq!(state("canceled"), Ok(SubmissionState::Canceled));
+    assert_eq!(state("unknown"), Ok(SubmissionState::Unknown));
     let failure = |name: &str| read_as::<SubmissionFailure>(format!(r#""{name}""#));
     assert_eq!(failure("keyExpired"), Ok(SubmissionFailure::KeyExpired));
     assert_eq!(failure("refused"), Ok(SubmissionFailure::Refused));
@@ -159,6 +161,7 @@ fn a_value_gives_its_own_text() {
         SubmissionState::Delivered => "delivered",
         SubmissionState::Failed => "failed",
         SubmissionState::Canceled => "canceled",
+        SubmissionState::Unknown => "unknown",
         SubmissionFailure::KeyExpired => "keyExpired",
         SubmissionFailure::Refused => "refused",
         SubmissionFailure::Undelivered => "undelivered",

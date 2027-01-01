@@ -758,7 +758,15 @@ fn inv_7_no_failure_names_the_account_the_device_or_a_path() {
             let reply = failing.ask(103, "1.m", &[mine(name, 103)]).await;
             answers.push((reply, kind));
         }
-        let reply = unbuilt.ask(104, "1.m", &[mine("Quota/get", 104)]).await;
+        // The first method that is not built, whichever that is.
+        let built = |method| inkfold_jmap::HANDLERS.iter().any(|row| row.0 == method);
+        let (name, _, _) = METHODS
+            .iter()
+            .find(|(_, method, _)| !built(*method))
+            .expect(
+                "every method now has a handler: this test needs another way to ask an unbuilt one",
+            );
+        let reply = unbuilt.ask(104, "1.m", &[mine(name, 104)]).await;
         answers.push((reply, "unknownMethod"));
         for (reply, kind) in &answers {
             assert_eq!(entries(reply), error(kind));

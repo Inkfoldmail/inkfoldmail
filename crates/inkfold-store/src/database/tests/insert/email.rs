@@ -3,8 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::mailbox::{at_step, named};
+use super::sweep::everything;
 use super::*;
-use EmailRefused::{BadMailboxes, Forbidden, NotFound, WillDestroy};
+use EmailRefused::{BadMailboxes, NotFound, WillDestroy};
 
 const HINT: [u8; 32] = [0x11; 32];
 const OTHER: [u8; 32] = [0x22; 32];
@@ -622,9 +623,11 @@ fn an_update_gets_the_first_refusal_that_holds() {
         );
         let refused = [NotFound, WillDestroy, BadMailboxes, BadMailboxes].map(Err);
         assert_eq!(done.updated, refused);
-        assert_eq!(done.destroyed, [NotFound, Forbidden, Forbidden].map(Err));
-        assert_eq!(done.states, [2, 2]);
-        assert_eq!(marks(data), before);
+        // The first destroyed it.
+        assert_eq!(done.destroyed, [Err(NotFound), Ok(()), Err(NotFound)]);
+        assert_eq!(done.states, [2, 3]);
+        assert_eq!(before, "1:1 2:1 /  /  /  / 2 2");
+        assert_eq!(marks(data), "2:1 /  /  / 3:1:3 / 2 3");
     });
 }
 
@@ -815,12 +818,13 @@ fn an_old_state_changes_nothing() {
     });
 }
 
-/// Until shredding is ruled (card T16c3).
+/// An old state, and ids that no message has.
 #[test]
 fn nothing_is_destroyed() {
     on_both(|data, source| {
-        let store = data.on(source);
+        let mut store = data.on(source);
         deliver(&store, 3);
+        let seen = hook(&mut store, |_, _| Ok(()));
         let tables = || {
             let conn = data.connection();
             let sql = "SELECT name FROM sqlite_schema WHERE type='table' ORDER BY 1";
@@ -846,11 +850,20 @@ fn nothing_is_destroyed() {
         };
         let before = tables();
         assert!(before.0.len() > 10);
-        let done = set(&store, &[(2, marked("$seen", true))], &[1, 77, 2]);
-        assert_eq!(done.updated, [Err(WillDestroy)]);
-        assert_eq!(done.destroyed, [Forbidden, NotFound, Forbidden].map(Err));
+        let done = set(&store, &[(2, marked("$seen", false))], &[77, -1, 0]);
+        assert_eq!(done.updated, [Ok(())]);
+        assert_eq!(done.destroyed, [NotFound; 3].map(Err));
         assert_eq!(done.states, [3, 3]);
+        let old = EmailSet {
+            if_in_state: Some(2),
+            update: &[],
+            destroy: &[1, 2, 3],
+        };
+        assert_eq!(try_set(&store, &old), Err(StoreError::StateMismatch));
         assert!(tables() == before, "something changed");
+        // Nothing was destroyed, so there is nothing to shred.
+        let steps = take(&seen);
+        assert!(!steps.contains(&Step::DropBlob) && !steps.contains(&Step::Checkpoint));
     });
 }
 
@@ -1009,16 +1022,16 @@ fn whole(store: &AccountStore, if_in_state: Option<i64>) -> Result<Done, StoreEr
 
 fn whole_done() -> Done {
     Done {
-        states: [3, 5],
+        states: [3, 6],
         updated: vec![Ok(()), Err(BadMailboxes), Ok(())],
-        destroyed: vec![Err(NotFound), Err(Forbidden)],
+        destroyed: vec![Err(NotFound), Ok(())],
     }
 }
 
 const BEFORE: &str = "1:1 2:1 3:1 /  /  /  / 2 3";
-const AFTER: &str = "1:2 2:1 3:1 / 1:$seen 2:$flagged / 1:11 / 4:1:2 5:2:2 / 2 5";
+const AFTER: &str = "1:2 2:1 / 1:$seen 2:$flagged / 1:11 / 4:1:2 5:2:2 6:3:3 / 2 6";
 /// Its steps in a settled account.
-const SET_STEPS: [Step; 22] = [
+const SET_STEPS: [Step; 26] = [
     Step::Begin,
     Step::Begun,
     Step::Entry,
@@ -1039,8 +1052,21 @@ const SET_STEPS: [Step; 22] = [
     Step::Entry,
     Step::EndEntry,
     Step::Entry,
+    Step::Email,
+    Step::Charge,
+    Step::State,
+    Step::Log,
     Step::EndEntry,
     Step::Answer,
+];
+/// What follows the commit when one message was destroyed: its file goes, and only then the log is emptied.
+const SHRED: [Step; 6] = [
+    Step::Ask,
+    Step::Begin,
+    Step::Begun,
+    Step::DropBlob,
+    Step::RollBack,
+    Step::Checkpoint,
 ];
 
 fn with_three() -> Data {
@@ -1060,6 +1086,7 @@ fn the_answer_is_written_before_the_commit() {
         assert_eq!(whole(&store, Some(3)), Ok(whole_done()));
         let mut steps = SET_STEPS.to_vec();
         steps.extend([Step::Commit, Step::Committed]);
+        steps.extend(SHRED);
         assert_eq!(take(&seen), steps);
         assert_eq!(marks(&data), AFTER);
         // Nothing is done without an answer, and nobody else sees it before.
@@ -1070,14 +1097,14 @@ fn the_answer_is_written_before_the_commit() {
             destroy: &[],
         };
         let none = store.set_emails(ALICE, &set, |done| {
-            assert_eq!(copy(done).states, [5, 6]);
+            assert_eq!(copy(done).states, [6, 7]);
             assert_eq!(marks(&data), AFTER);
             None::<()>
         });
         assert_eq!(none, Ok(None));
         assert_eq!(marks(&data), AFTER);
         assert!(store.is_settled(ALICE));
-        assert_eq!(check(&data), 3);
+        assert_eq!(check(&data), 2);
     });
 }
 
@@ -1092,8 +1119,8 @@ fn a_crash_at_every_step_leaves_the_whole_set_or_none() {
         return;
     }
     let test = "email::a_crash_at_every_step_leaves_the_whole_set_or_none";
-    // The checkpoint comes first, because the process is new, and the two of the commit last.
-    let count = SET_STEPS.len() + 3;
+    // The checkpoint comes first, because the process is new, then the two of the commit, then the shredding.
+    let count = SET_STEPS.len() + 3 + SHRED.len();
     on_both(|_, source| {
         for step in 0..=count {
             let data = with_three();
@@ -1104,7 +1131,8 @@ fn a_crash_at_every_step_leaves_the_whole_set_or_none() {
             } else {
                 assert_eq!(ended.status.signal(), Some(SIGABRT), "{ended:?}");
             }
-            let stored = step + 1 >= count;
+            // From `Committed` on.
+            let stored = step >= SET_STEPS.len() + 2;
             let left = if stored { AFTER } else { BEFORE };
             assert_eq!(marks(&data), left, "step {step}");
             // A new process goes on from there.
@@ -1115,7 +1143,10 @@ fn a_crash_at_every_step_leaves_the_whole_set_or_none() {
                 assert_eq!(again, Ok(whole_done()));
             }
             assert_eq!(marks(&data), AFTER, "step {step}");
-            assert_eq!(check(&data), 3, "step {step}");
+            // A crash after the commit can leave the file of the destroyed message.
+            let swept = sweep(&data.on(source));
+            assert!(matches!(swept, Sweeping::Done { .. }), "step {step}");
+            assert_eq!(check(&data), 2, "step {step}");
         }
     });
 }
@@ -1125,26 +1156,31 @@ fn an_error_at_every_step_leaves_the_whole_set_or_none() {
     on_both(|_, source| {
         // The full disk is one of the failures of a commit that say nothing about its outcome.
         for error in [BROKEN, StoreError::NoSpace] {
-            let count = SET_STEPS.len() + 3;
+            let commit = SET_STEPS.len() + 1;
+            let count = commit + 2 + SHRED.len();
             for step in 0..count {
                 let data = with_three();
                 let mut store = data.on(source);
                 at_step(&mut store, step, move || error);
-                let sent = step + 2 >= count;
-                let expected = if sent {
-                    StoreError::CommitFailed
+                // `Commit` and `Committed` leave the outcome unknown. After them the destroy is done, and said to be.
+                let (expected, settled) = if step < commit {
+                    (Err(error), step > 0)
+                } else if step <= commit + 1 {
+                    (Err(StoreError::CommitFailed), false)
                 } else {
-                    error
+                    // Only the checkpoint itself is owed if it fails.
+                    (Ok(whole_done()), step + 1 < count)
                 };
-                assert_eq!(whole(&store, None), Err(expected), "step {step}");
-                assert_eq!(store.is_settled(ALICE), !sent && step > 0, "step {step}");
-                let stored = step + 1 == count;
+                assert_eq!(whole(&store, None), expected, "step {step}");
+                assert_eq!(store.is_settled(ALICE), settled, "step {step}");
+                let stored = step > commit;
                 let left = if stored { AFTER } else { BEFORE };
                 assert_eq!(marks(&data), left, "step {step}");
                 let seen = hook(&mut store, |_, _| Ok(()));
-                assert_eq!(emails(&store, &ids(1..=9)).list.len(), 3);
-                let settles = take(&seen)[0] == Step::Checkpoint;
-                assert_eq!(settles, sent || step == 0, "step {step}");
+                let listed = 3 - usize::from(stored);
+                assert_eq!(emails(&store, &ids(1..=9)).list.len(), listed);
+                let settles = take(&seen).first() == Some(&Step::Checkpoint);
+                assert_eq!(settles, !settled, "step {step}");
                 if !stored {
                     assert_eq!(whole(&store, None), Ok(whole_done()), "step {step}");
                 }
@@ -1171,6 +1207,424 @@ fn a_set_whose_commit_is_refused_is_not_done() {
         assert_eq!(whole(&store, None), Err(StoreError::CommitFailed));
         assert!(!store.is_settled(ALICE));
         assert_eq!(marks(&data), BEFORE);
+    });
+}
+
+/// The steps of a call that destroys one message, after the checkpoint of a new process.
+const DESTROY_STEPS: [Step; 11] = [
+    Step::Begin,
+    Step::Begun,
+    Step::Entry,
+    Step::Email,
+    Step::Charge,
+    Step::State,
+    Step::Log,
+    Step::EndEntry,
+    Step::Answer,
+    Step::Commit,
+    Step::Committed,
+];
+
+fn destroy(store: &AccountStore, ids: &[i64]) -> Vec<Result<(), EmailRefused>> {
+    set(store, &[], ids).destroyed
+}
+
+fn used(data: &Data) -> i64 {
+    let used = text(&data.connection(), "SELECT used_bytes FROM quota");
+    used.parse().unwrap()
+}
+
+/// Whether any file of the account, the database and its log among them, holds the bytes that every `pkesk`,
+/// envelope and routing of these tests start with.
+fn holds_marker(data: &Data) -> bool {
+    let has = |bytes: &[u8]| {
+        bytes
+            .windows(MARKER.len())
+            .any(|at| at == MARKER.as_bytes())
+    };
+    everything(data, ALICE).iter().any(|(_, bytes)| has(bytes))
+}
+
+fn log_file(data: &Data) -> Vec<u8> {
+    let mut path = data.file().into_os_string();
+    path.push("-wal");
+    fs::read(path).unwrap_or_default()
+}
+
+#[test]
+fn destroy_removes_row_links_keywords_and_blob() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 2);
+        for id in [1, 2] {
+            let full = patch(&[("$seen", true)], &[(2, true)], Edit::Set(HINT));
+            assert_eq!(update(&store, id, full), Ok(()));
+        }
+        let second = emails(&store, &ids([2])).list[0].blob_id;
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        let conn = data.connection();
+        for sql in [
+            "SELECT count(*) FROM email WHERE id=1",
+            "SELECT count(*) FROM email_mailbox WHERE email_id=1",
+            "SELECT count(*) FROM email_keyword WHERE email_id=1",
+        ] {
+            assert_eq!(text(&conn, sql), "0", "{sql}");
+        }
+        assert_eq!(
+            marks(data),
+            "2:1 2:2 / 2:$seen / 2:11 / 3:1:2 4:2:2 5:1:3 / 2 5"
+        );
+        assert_eq!(emails(&store, &ids([2])).list[0].blob_id.0, second.0);
+        assert_eq!(check(data), 1);
+    });
+}
+
+#[test]
+fn destroy_gives_back_exactly_size_bytes() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        assert_eq!(
+            send(&store, 1, b"a longer body"),
+            Inserted::Committed(PushHandles::default())
+        );
+        assert_eq!(
+            send(&store, 2, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
+        // The smaller one is destroyed: a charge given back twice stays above zero, and is seen.
+        let before = used(data);
+        let size = text(
+            &data.connection(),
+            "SELECT size_bytes FROM email WHERE id=2",
+        );
+        assert_eq!(destroy(&store, &[2]), [Ok(())]);
+        assert_eq!(before - used(data), size.parse::<i64>().unwrap());
+        // No wrong charge, and nothing left for it.
+        assert_eq!(sweep(&store), done(0));
+        assert_eq!(check(data), 1);
+    });
+}
+
+#[test]
+fn destroy_is_logged_once_and_changes_has_it() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 3);
+        let since = |since| {
+            let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, most(9));
+            let changes = changes.ok().unwrap();
+            let rows = changes.rows.iter();
+            let rows: Vec<_> = rows.map(|c| (c.change_id, c.item_id, c.op)).collect();
+            (changes.last_change, rows)
+        };
+        assert_eq!(destroy(&store, &[2]), [Ok(())]);
+        assert_eq!(since(3), (4, vec![(4, 2, 3)]));
+        assert_eq!(destroy(&store, &[1, 3]), [Ok(()); 2]);
+        assert_eq!(since(4), (6, vec![(5, 1, 3), (6, 3, 3)]));
+        assert_eq!(check(data), 0);
+    });
+}
+
+#[test]
+fn an_id_twice_in_destroy_is_destroyed_once() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 2);
+        let before = used(data);
+        let done = set(&store, &[], &[1, 1]);
+        assert_eq!(done.destroyed, [Ok(()), Err(NotFound)]);
+        assert_eq!(done.states, [2, 3]);
+        assert_eq!(used(data) * 2, before);
+        assert_eq!(marks(data), "2:1 /  /  / 3:1:3 / 2 3");
+        assert_eq!(check(data), 1);
+    });
+}
+
+#[test]
+fn a_destroyed_message_is_in_no_query_thread_get_or_blob() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 2);
+        for id in [1, 2] {
+            let full = patch(&[("$seen", true)], &[], Edit::Set(HINT));
+            assert_eq!(update(&store, id, full), Ok(()));
+        }
+        let blob = emails(&store, &ids([1])).list[0].blob_id;
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        let filters = [
+            ALL,
+            Filter {
+                mailbox: Some(1),
+                ..ALL
+            },
+            Filter {
+                has_keyword: Some("$seen"),
+                ..ALL
+            },
+        ];
+        for filter in filters {
+            let found = store.query(ALICE, &filter, false, 0, 9, true);
+            let found = found.ok().unwrap();
+            assert_eq!((found.ids, found.total), (vec![2], Some(1)));
+        }
+        assert_eq!(threads(&store, &[HINT]), [(HINT, vec![2])]);
+        assert_eq!(count(&store, &[1, 2], ANSWER), Ok(1));
+        let gone = Some(StoreError::NoSuchMessage);
+        assert_eq!(store.message(ALICE, 1).err(), gone);
+        assert_eq!(store.blob(ALICE, blob).err(), Some(StoreError::NoSuchBlob));
+    });
+}
+
+/// Stops a process at every step, as above.
+#[test]
+fn a_crash_at_each_step_leaves_the_message_whole_or_destroyed() {
+    if let Some(([source, last], data)) = given() {
+        let mut store = data.on(source);
+        at_step(&mut store, last, || std::process::abort());
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        return;
+    }
+    let test = "email::a_crash_at_each_step_leaves_the_message_whole_or_destroyed";
+    let count = 1 + DESTROY_STEPS.len() + SHRED.len();
+    on_both(|_, source| {
+        for step in 0..=count {
+            let data = with_three();
+            let ended = child(test, &format!("{source}:{step}:{}", data.0.display()));
+            if step == count {
+                assert!(ended.status.success(), "a step is not covered: {ended:?}");
+                assert!(String::from_utf8_lossy(&ended.stdout).contains("1 passed"));
+            } else {
+                assert_eq!(ended.status.signal(), Some(SIGABRT), "{ended:?}");
+            }
+            // `Committed` is the last of `DESTROY_STEPS`, one place later for the checkpoint.
+            let destroyed = step >= DESTROY_STEPS.len();
+            let store = data.on(source);
+            // `now` is two hours on: a file that no row names goes, and a named one that is missing is found.
+            let swept = sweep(&store);
+            assert!(matches!(swept, Sweeping::Done { .. }), "step {step}");
+            assert_eq!(check(&data), 3 - usize::from(destroyed), "step {step}");
+            let there = store.message(ALICE, 1).is_ok();
+            assert_eq!(there, !destroyed, "step {step}");
+        }
+    });
+}
+
+#[test]
+fn an_error_after_the_commit_changes_no_answer() {
+    on_both(|_, source| {
+        for (at, step) in SHRED.iter().enumerate() {
+            let data = with_three();
+            let mut store = data.on(source);
+            drop(store.writer(ALICE).unwrap());
+            at_step(&mut store, DESTROY_STEPS.len() + at, || BROKEN);
+            assert_eq!(destroy(&store, &[1]), [Ok(())], "{step:?}");
+            // The file stays unless the deletion was reached. A sweep takes it.
+            let stays = at < 4;
+            assert_eq!(data.files().0.len(), 2 + usize::from(stays), "{step:?}");
+            assert_eq!(store.is_settled(ALICE), *step != Step::Checkpoint);
+            assert_eq!(sweep(&store), done(u64::from(stays)), "{step:?}");
+            assert!(store.is_settled(ALICE));
+            assert_eq!(check(&data), 2);
+        }
+        // One file that cannot be deleted does not keep the others.
+        let data = with_three();
+        let mut store = data.on(source);
+        let second = data.files().0.len() - 1;
+        let blob = emails(&store, &ids([2])).list[0].blob_id;
+        let file = AccountPaths::new(&data.0, ALICE).blob(blob).file;
+        fail_at(&mut store, &[Step::DropBlob], BROKEN);
+        assert_eq!(destroy(&store, &[1, 2]), [Ok(()); 2]);
+        assert!(!file.exists());
+        assert_eq!(data.files().0.len(), second);
+        assert_eq!(sweep(&store), done(1));
+        assert_eq!(check(&data), 1);
+    });
+}
+
+#[test]
+fn destroy_of_a_message_whose_file_is_missing_gives_the_charge_back() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 1);
+        let blob = emails(&store, &ids([1])).list[0].blob_id;
+        fs::remove_file(AccountPaths::new(&data.0, ALICE).blob(blob).file).unwrap();
+        assert!(used(data) > 0);
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        assert_eq!(used(data), 0);
+        assert!(store.is_settled(ALICE));
+        assert_eq!(sweep(&store), done(0));
+        assert_eq!(check(data), 0);
+    });
+}
+
+/// A source that gives no writer while the flag is set.
+struct Refusing<S>(S, Arc<AtomicBool>);
+
+impl<S: Databases> Databases for Refusing<S> {
+    fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        if self.1.load(Ordering::Relaxed) {
+            Err(LeaseError::Busy)
+        } else {
+            self.0.writer(a)
+        }
+    }
+
+    fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.0.reader(a)
+    }
+}
+
+#[test]
+fn a_writer_that_cannot_be_had_after_the_commit_leaves_the_checkpoint_owed() {
+    on_both(|_, source| {
+        let data = with_three();
+        let refuse = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&refuse);
+        let path = data.0.clone();
+        let mut store = match source {
+            0 => data.store(Refusing(OneAtATime { data: path }, flag)),
+            _ => data.store(Refusing(KeepsOpen::new(path), flag)),
+        };
+        let flag = Arc::clone(&refuse);
+        hook(&mut store, move |step, _| {
+            if step == Step::Committed {
+                flag.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        });
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        assert!(!store.is_settled(ALICE));
+        refuse.store(false, Ordering::Relaxed);
+        let seen = hook(&mut store, |_, _| Ok(()));
+        assert_eq!(count(&store, &[1, 2], ANSWER), Ok(1));
+        assert_eq!(take(&seen)[0], Step::Checkpoint);
+    });
+}
+
+#[test]
+fn a_reader_holds_the_log_and_destroy_still_answers() {
+    on_both(|data, source| {
+        let mut store = data.hasty(source);
+        deliver(&store, 2);
+        let blocker = data.blocker();
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        assert_eq!(data.files().0.len(), 1, "the file waits for no checkpoint");
+        assert!(!store.is_settled(ALICE));
+        // Reads and writes, a repeat of a delivery among them.
+        assert_eq!(count(&store, &[2], ANSWER), Err(StoreError::Busy));
+        let refused = EmailSet {
+            if_in_state: None,
+            update: &[],
+            destroy: &[2],
+        };
+        assert_eq!(try_set(&store, &refused), Err(StoreError::Busy));
+        for id in [2, 3] {
+            assert_eq!(send(&store, id, b"body"), Inserted::Busy);
+        }
+        drop(blocker);
+        let seen = hook(&mut store, |_, _| Ok(()));
+        assert_eq!(count(&store, &[1, 2], ANSWER), Ok(1));
+        assert_eq!(take(&seen)[0], Step::Checkpoint);
+        assert_eq!(log_file(data), b"");
+        assert_eq!(check(data), 1);
+    });
+}
+
+#[test]
+fn a_crash_before_the_checkpoint_is_made_good_at_the_next_use() {
+    if let Some(([source], data)) = given() {
+        // While another connection is open, closing one does not empty the log.
+        let held = data.connection();
+        assert_eq!(text(&held, "SELECT count(*) FROM email"), "0");
+        let mut store = data.on(source);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
+        hook(&mut store, |step, _| {
+            if step == Step::Checkpoint {
+                std::process::abort();
+            }
+            Ok(())
+        });
+        destroy(&store, &[1]);
+        return;
+    }
+    let test = "email::a_crash_before_the_checkpoint_is_made_good_at_the_next_use";
+    on_both(|data, source| {
+        let ended = child(test, &format!("{source}:{}", data.0.display()));
+        assert_eq!(ended.status.signal(), Some(SIGABRT), "{ended:?}");
+        let marker = |bytes: &[u8]| {
+            bytes
+                .windows(MARKER.len())
+                .any(|at| at == MARKER.as_bytes())
+        };
+        assert!(marker(&log_file(data)), "the bytes are not in the log");
+        let store = data.on(source);
+        assert_eq!(count(&store, &[1], ANSWER), Ok(0));
+        assert!(!holds_marker(data));
+    });
+}
+
+#[test]
+fn no_byte_of_pkesk_or_envelope_is_in_database_or_log_after_the_checkpoint() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 2);
+        // Long enough for pages of their own.
+        data.sql(
+            "UPDATE email SET pkesk=CAST(replace(hex(zeroblob(600)),'00','xyzzy-marker') AS BLOB),
+                 envelope=CAST(replace(hex(zeroblob(900)),'00','xyzzy-marker') AS BLOB) WHERE id=2",
+        );
+        assert_eq!(count(&store, &[1, 2], ANSWER), Ok(2));
+        assert!(holds_marker(data));
+        assert_eq!(destroy(&store, &[1, 2]), [Ok(()); 2]);
+        assert!(!holds_marker(data));
+    });
+}
+
+#[test]
+fn a_repeat_delivery_of_a_destroyed_message_is_acked_and_stores_nothing() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 1);
+        assert_eq!(destroy(&store, &[1]), [Ok(())]);
+        assert_eq!(send(&store, 1, b"body"), Inserted::StoredAlready);
+        assert_eq!(check(data), 0);
+        assert_eq!(used(data), 0);
+    });
+}
+
+#[test]
+fn a_set_that_is_not_committed_deletes_no_file() {
+    on_both(|_, source| {
+        let data = with_three();
+        let files = data.files();
+        let mut store = data.on(source);
+        drop(store.writer(ALICE).unwrap());
+        let seen = hook(&mut store, |_, _| Ok(()));
+        let set = |if_in_state| EmailSet {
+            if_in_state,
+            update: &[],
+            destroy: &[1],
+        };
+        let old = try_set(&store, &set(Some(2)));
+        assert_eq!(old, Err(StoreError::StateMismatch));
+        let none = store.set_emails(ALICE, &set(None), |_| None::<()>);
+        assert_eq!(none, Ok(None));
+        // Nothing was committed, so there is nothing to shred.
+        let steps = take(&seen);
+        assert!(!steps.contains(&Step::DropBlob) && !steps.contains(&Step::Checkpoint));
+        assert!(store.is_settled(ALICE));
+        // `Committed`: it took effect, and the store does not know it. The sweep has the file.
+        for step in [Step::Commit, Step::Committed] {
+            fail_at(&mut store, &[step], BROKEN);
+            let failed = try_set(&store, &set(None));
+            assert_eq!(failed, Err(StoreError::CommitFailed), "{step:?}");
+            assert_eq!(data.files(), files, "{step:?}");
+        }
+        assert_eq!(sweep(&store), done(1));
+        assert_eq!(check(&data), 2);
     });
 }
 

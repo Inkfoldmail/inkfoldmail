@@ -29,8 +29,8 @@ mod tests {
     use inkfold_config::{Error, Program, TEST_MARKER, Verified, installed, load};
     use inkfold_tenancy::system::SystemDb;
     use inkfold_testkit::install::{
-        DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY, contains,
-        in_an_install, items, mark, mark_of, pkcs8, signed,
+        CLIENT_KEY, DATA, DisposableKeys, Install, LOGINS, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY,
+        contains, in_an_install, items, mark, mark_of, pkcs8, signed,
     };
 
     /// The folder of the programs that the step of CI has built.
@@ -251,7 +251,7 @@ mod tests {
         in_an_install(|install| {
             let key = pkcs8(&install.keys.vault_link);
             let list = [
-                ("vault-core", vec![key]),
+                ("vault-core", vec![key, CLIENT_KEY.to_vec()]),
                 ("vault-auth", vec![]),
                 ("edge-gate", vec![]),
                 ("edge-public", vec![]),
@@ -947,7 +947,10 @@ mod tests {
             let shown = installed(Program::VaultCore, |c| {
                 Ok(c.link()?.vault_certificate.clone())
             });
-            let seed = input.last_chunk().unwrap();
+            // The link's key, of 48 bytes, and then the key for clients (SCR-112).
+            let (link, client) = input.split_at(52);
+            assert_eq!(client, items(&[CLIENT_KEY.to_vec()]).unwrap());
+            let seed = link.last_chunk().unwrap();
             assert_eq!(input[..4], [0, 0, 0, 48]);
             let public = SigningKey::from_bytes(seed).verifying_key();
             assert!(contains(&shown.unwrap(), public.as_bytes()));

@@ -44,6 +44,11 @@ mod frames;
 mod key;
 mod limits;
 #[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing makes keys yet (card T13d2b)")
+)]
+mod make;
+#[cfg_attr(
     not(any(test, target_os = "linux")),
     expect(dead_code, reason = "only Linux can do the steps")
 )]
@@ -144,16 +149,16 @@ fn run(config: Config) {
         settings,
         keys.port_25,
         keys.link,
-        None,
+        keys.seal,
         keys.domains,
         IpcFrames,
         audit.clone(),
     );
     let daemon = match daemon {
         Ok(daemon) => Arc::new(daemon),
-        Err(SettingsRefused::NoSealKey) => {
+        Err(SettingsRefused::OtherSealKey) => {
             error!(
-                "refusing to start: the configuration has edge.seal_keys, and this version has no way to their private key"
+                "refusing to start: the seal key is not that of the last entry in edge.seal_keys"
             );
             return;
         }
@@ -205,7 +210,8 @@ fn keys(config: &Config) -> Option<Keys> {
         error!("refusing to start: the system gives no second descriptor of standard input");
         return None;
     };
-    let keys = unlock::unlock(File::from(input), &config.dkim, &config.link);
+    let input = File::from(input);
+    let keys = unlock::unlock(input, &config.dkim, &config.link, &config.seal_keys);
     keys.map_err(unlock::Locked::log).ok()
 }
 

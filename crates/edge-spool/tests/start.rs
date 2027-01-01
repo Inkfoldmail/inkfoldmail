@@ -42,6 +42,7 @@ mod tests {
     const DATA: &str = "/var/spool/inkfoldmail";
     const RUN: &str = "/run/inkfoldmail";
     const ROUTES: &str = "/var/lib/inkfoldmail/routes";
+    const KEYS: &str = "/var/lib/inkfoldmail/keys";
     const SOCKETS: &str = "/run/inkfoldmail/spool-smtpd";
     const KEYD_DIR: &str = "/run/inkfoldmail/keyd-spool";
     /// The vault of `DisposableKeys::configuration`.
@@ -112,6 +113,7 @@ mod tests {
             folder(VAR, 0, 0, 0o755);
             folder(&format!("{VAR}/edge-spool"), SPOOLER, SPOOLER, 0o700);
             folder(ROUTES, SPOOLER, SMTPD, 0o710);
+            folder(KEYS, SPOOLER, SMTPD, 0o710);
             folder(DATA, SPOOLER, SPOOLER, 0o700);
             for part in ["tmp", "ready", "staging"] {
                 folder(&format!("{DATA}/{part}"), SPOOLER, SPOOLER, 0o700);
@@ -258,7 +260,7 @@ mod tests {
     #[ignore = "needs root and Linux"]
     fn a_path_that_is_missing_is_a_refusal() {
         let _host = Host::new();
-        for directory in [KEYD_DIR, ROUTES] {
+        for directory in [KEYD_DIR, ROUTES, KEYS] {
             fs::remove_dir(directory).unwrap();
             let (code, said) = ended();
             assert_eq!(

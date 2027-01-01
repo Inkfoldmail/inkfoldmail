@@ -253,7 +253,8 @@ impl AccountHandle {
     }
 
     /// Changes keywords, mailboxes and hints of messages, all in one transaction. A refused entry changes nothing and
-    /// does not stop the others. No message is destroyed yet: each is refused.
+    /// does not stop the others. A destroyed message is gone for good; [`EmailSet::destroy`] says what can stay
+    /// on the disk, and for how long.
     ///
     /// [`EmailSet`] says what the store checks and what it leaves to the caller.
     ///

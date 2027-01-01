@@ -279,7 +279,7 @@ impl<S: Standing> Handlers for OfOne<S> {
     }
 
     fn administers(&self, name: &str) -> bool {
-        self.administration.is_some() && name == "Invite/set"
+        self.administration.is_some() && matches!(name, "Invite/set" | "Account/query")
     }
 
     fn administer(

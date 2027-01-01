@@ -7,7 +7,9 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use inkfold_store::{AuthContext, FirstKeys, MessageStore, NewDevice, Role};
-use inkfold_wire::{AccountId, Budget, Bytes, Call, InviteSetAnswer, Session, read};
+use inkfold_wire::{
+    AccountId, AccountQueryAnswer, Budget, Bytes, Call, InviteSetAnswer, Session, read,
+};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
@@ -388,6 +390,34 @@ fn administration_call(vault: &Served, who: Who, using: &str, call: &str) -> Cal
     read(entry.as_bytes(), &mut administration_budget()).unwrap()
 }
 
+fn account_query(vault: &Served, who: Who, admin: &str, members: &str) -> AccountQueryAnswer {
+    let call = format!(r#"["Account/query",{{"accountId":"install"{members}}},"q"]"#);
+    let Call(name, args, id) = administration_call(vault, who, admin, &call);
+    assert_eq!((name.as_str(), id.as_str()), ("Account/query", "q"));
+    args.into_type().unwrap()
+}
+
+fn account_query_refusals(vault: &Served, admin: &str, crypto: &str) {
+    for (using, account, members, wanted) in [
+        (crypto, "install".to_owned(), "", "unknownMethod"),
+        (admin, OWNERS.id(), "", "unknownMethod"),
+        (admin, ANNAS.id(), "", "unknownMethod"),
+        (
+            admin,
+            "install".to_owned(),
+            r#","limit":0"#,
+            "invalidArguments",
+        ),
+    ] {
+        let call = format!(r#"["Account/query",{{"accountId":"{account}"{members}}},"q"]"#);
+        let Call(name, args, id) = administration_call(vault, OWNERS, using, &call);
+        assert_eq!(
+            (name.as_str(), args.text("type"), id.as_str()),
+            ("error", Some(wanted), "q")
+        );
+    }
+}
+
 fn invite_call(account: &str, number: u8, role: &str) -> String {
     let id = AccountId([number; 16]).to_text();
     let key = Bytes(vec![number; 32]).to_text();
@@ -401,6 +431,7 @@ fn invites_at_the_administration_door(vault: &Served) {
     const CRYPTO: &str = r#""urn:x-inkfoldmail:crypto""#;
     let target = [0x5a; 16];
     let create = invite_call("install", target[0], "member");
+    account_query_refusals(vault, ADMIN, CRYPTO);
     invite_refusals(vault, target[0], &create, ADMIN, CRYPTO);
     invite_with_browser_credentials_only(vault, ADMIN, &create);
     invite_lifecycle(vault, target, &create, ADMIN);
@@ -494,6 +525,20 @@ fn invite_lifecycle(vault: &Served, target: [u8; 16], create: &str, admin: &str)
     assert!(result.not_created.is_empty());
     assert_eq!(created.id, AccountId(target));
     assert_eq!(invite_rows(vault, target), [1, 1, 1, 1]);
+    let list = account_query(vault, OWNERS, admin, "");
+    assert_eq!(
+        list.ids,
+        [AccountId(OWNER), AccountId(target), AccountId(ANNA)]
+    );
+    assert_eq!(list.total.get(), 3);
+    let page = account_query(vault, OWNERS, admin, r#","position":1,"limit":1"#);
+    assert_eq!(page.ids, [AccountId(target)]);
+    assert_eq!(page.position.get(), 1);
+    assert_eq!(page.total.get(), 3);
+    let member = account_query(vault, ANNAS, admin, "");
+    assert_eq!(member.ids, [AccountId(ANNA)]);
+    assert_eq!(member.total.get(), 1);
+    assert_eq!(invite_rows(vault, target), [1, 1, 1, 1]);
     let expires: i64 = db
         .query_row(
             "SELECT expires FROM invite WHERE account_uuid=?1",
@@ -525,6 +570,9 @@ fn invite_reach(vault: &Served, admin: &str) {
     vault
         .home
         .sql("UPDATE account SET role='admin' WHERE login='a@example.org'");
+    let list = account_query(vault, ANNAS, admin, "");
+    assert_eq!(list.ids, [AccountId(OWNER), AccountId(ANNA)]);
+    assert_eq!(list.total.get(), 2);
     for (role, number) in [("member", 0x5b), ("admin", 0x5c), ("owner", 0x5d)] {
         let Call(name, entry, _) =
             administration_call(vault, ANNAS, admin, &invite_call("install", number, role));

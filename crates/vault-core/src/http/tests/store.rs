@@ -620,7 +620,8 @@ fn a_method_that_is_not_built_is_unknown() {
         // A revoked device too: the table comes before the second look.
         let gone = (device(1), AccountId([51; 16]));
         vault.devices.revoked.lock().unwrap().insert(gone);
-        for (name, _, _) in METHODS {
+        let built = |method| inkfold_jmap::HANDLERS.iter().any(|row| row.0 == method);
+        for (name, _, _) in METHODS.iter().filter(|(_, method, _)| !built(*method)) {
             let reply = vault.ask(51, "1.m", &[mine(name, 51)]).await;
             assert_eq!(entries(&reply), error("unknownMethod"), "{name}");
         }

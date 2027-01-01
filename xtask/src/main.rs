@@ -8,6 +8,7 @@ mod error;
 mod gates;
 mod git;
 mod guard;
+mod image;
 mod layers;
 mod owners;
 mod release;
@@ -35,7 +36,11 @@ usage: cargo xtask <command>
   test-install-guard         the feature test-install cannot get into a release build
   contract-hash [--update]   contract files against contracts.lock
   release --target <target> --out <folder>
-                             every program, static, checked, with SHA256SUMS";
+                             every program, static, checked, with SHA256SUMS
+  image-check <image id> <release folder> <program>...
+                             every layer: no test marker, only programs of the release
+  image-check --expect-marker <image id>
+                             a test image: the search must find the marker";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -55,6 +60,12 @@ fn main() -> ExitCode {
         gates::contract_update(&root)
     } else if let ["release", "--target", target, "--out", out] = args[..] {
         release::release(&root, target, Path::new(out))
+    } else if let ["image-check", "--expect-marker", image] = args[..] {
+        image::expect_marker(&root, image)
+    } else if let ["image-check", image, release, ref programs @ ..] = args[..]
+        && !programs.is_empty()
+    {
+        image::image_check(&root, image, Path::new(release), programs)
     } else if let [name] = args[..]
         && let Some(check) = gates::check(name)
     {

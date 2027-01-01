@@ -663,7 +663,7 @@ fn neither_socket_changes_if_either_locked_directory_is_exchanged() {
         let mut replacement = None;
         let refused = bind_pair_with(directory(&first), directory(&second), |file| {
             file.try_lock()?;
-            if file.metadata()?.ino() == exchanged_inode {
+            if file.metadata().unwrap().ino() == exchanged_inode {
                 fs::rename(exchanged, &old).unwrap();
                 make_directory(exchanged);
                 replacement = Some(stale(exchanged));

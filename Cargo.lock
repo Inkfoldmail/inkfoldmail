@@ -4146,6 +4146,7 @@ dependencies = [
  "inkfold-ingest",
  "inkfold-jmap",
  "inkfold-obs",
+ "inkfold-signed",
  "inkfold-store",
  "inkfold-tenancy",
  "inkfold-wire",

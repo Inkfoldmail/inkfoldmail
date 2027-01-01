@@ -853,6 +853,8 @@ mod with_keys {
         let home = Home::new();
         let keys = input(&[&pkcs8(SEED), SEED]);
         let mut started = home.start(8192, &keys, &[(LINK_AS_DIRECTORY, "1")]);
+        // Step 6 reads its input to the end.
+        started.stdin = None;
         assert_eq!(started.end(), Some(1), "{}", started.log());
         let line = "message=\"refusing to start: the key of the Directory is the key of the link\"";
         assert!(last_line(&started).ends_with(line), "{}", started.log());

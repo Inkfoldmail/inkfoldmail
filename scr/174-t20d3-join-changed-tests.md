@@ -1,6 +1,6 @@
 # SCR-174: The tests that the T20d3 join changes
 
-- Status: recorded by the builder of the T20d3 join, for the CTO to accept
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01
 - Date: 2027-01-01
 - Spec sections changed: none
 - Protected parts changed: none

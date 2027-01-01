@@ -168,9 +168,13 @@ impl Drop for Program {
 
 /// The log, into the output of the test, without the line of the sandbox's version: this output can be public.
 fn show(log: &str) {
-    for line in log.lines().filter(|line| !line.contains("landlock")) {
-        println!("{line}");
-    }
+    print!("{}", shown(log));
+}
+
+/// The lines that `show` prints, also for the message of a failed assertion.
+fn shown(log: &str) -> String {
+    let lines = log.lines().filter(|line| !line.contains("landlock"));
+    lines.flat_map(|line| [line, "\n"]).collect()
 }
 
 fn database() -> PathBuf {
@@ -231,7 +235,11 @@ fn a_configuration_that_is_refused_leaves_the_database_unopened() {
         let secret = host.secret();
         let (log, left) = host.ends(&secret);
         let line = refused.line();
-        assert_eq!(log, format!("vault-auth: refusing to start: {line}\n"));
+        assert!(
+            log == format!("vault-auth: refusing to start: {line}\n"),
+            "{}",
+            shown(&log)
+        );
         assert!(left == secret, "standard input was read");
         assert_eq!(in_auth(), ["auth.db"]);
         assert!(fs::read(database()).unwrap() == before);
@@ -248,9 +256,10 @@ fn a_missing_directory_of_the_socket_is_no_start() {
     let before = fs::read(database()).unwrap();
     let secret = host.secret();
     let (log, left) = host.ends(&secret);
-    assert_eq!(
-        log,
-        "vault-auth: refusing to start: a path of the sandbox is missing\n"
+    assert!(
+        log == "vault-auth: refusing to start: a path of the sandbox is missing\n",
+        "{}",
+        shown(&log)
     );
     assert!(left == secret, "standard input was read");
     assert_eq!(in_auth(), ["auth.db"]);
@@ -265,7 +274,11 @@ fn a_release_does_not_read_a_good_secret_and_does_not_open_the_database() {
     let secret = host.secret();
     let (log, left) = host.ends(&secret);
     let line = "level=\"ERROR\" program=\"vault-auth\" message=\"refusing to start: no way to unlock the login secret\"";
-    assert!(log.contains(line) && !log.contains("test-install"), "{log}");
+    assert!(
+        log.contains(line) && !log.contains("test-install"),
+        "{}",
+        shown(&log)
+    );
     assert!(left == secret, "standard input was read");
     assert_eq!(in_auth(), ["auth.db"]);
 }
@@ -392,7 +405,7 @@ mod test_install {
         let planted = b"planted-t22d3b!!".repeat(7);
         let input = [&[0, 0, 0, 112][..], &planted].concat();
         let (log, _) = host.ends(&input);
-        assert!(log.contains("is no login secret"), "{log}");
+        assert!(log.contains("is no login secret"), "{}", shown(&log));
         assert!(!log.contains("planted-t22d3b"), "the input is in the log");
     }
 
@@ -404,7 +417,11 @@ mod test_install {
         folder.try_lock().unwrap();
         let before = fs::read(database()).unwrap();
         let (log, _) = host.ends(&host.secret());
-        assert!(log.contains("is held, or cannot be locked"), "{log}");
+        assert!(
+            log.contains("is held, or cannot be locked"),
+            "{}",
+            shown(&log)
+        );
         assert_eq!(in_auth(), ["auth.db"]);
         assert!(fs::read(database()).unwrap() == before);
     }
@@ -453,7 +470,11 @@ mod test_install {
         let host = Host::new();
         fs::remove_file(database()).unwrap();
         let (log, _) = host.ends(&host.secret());
-        assert!(log.contains("the login database does not open"), "{log}");
+        assert!(
+            log.contains("the login database does not open"),
+            "{}",
+            shown(&log)
+        );
         assert_eq!(in_auth(), [""; 0]);
     }
 
@@ -498,8 +519,12 @@ mod test_install {
         let host = Host::new();
         let _held = holding();
         let (log, _) = host.ends(&host.secret());
-        assert!(log.contains("the login database does not open"), "{log}");
-        assert!(!Path::new(SOCKET).exists(), "{log}");
+        assert!(
+            log.contains("the login database does not open"),
+            "{}",
+            shown(&log)
+        );
+        assert!(!Path::new(SOCKET).exists(), "{}", shown(&log));
     }
 
     /// A refusal before the log and one through it, with nobody who reads standard error.

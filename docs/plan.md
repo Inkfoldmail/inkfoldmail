@@ -250,7 +250,7 @@ card's own branch and arrives here when that card merges.
 | [T28b](../plan/tasks/T28.md) | the sandbox of `edge-keyd` | `298-t28b` | 216 | merged (216) |
 | [T28c2](../plan/tasks/T28.md) | tests that hold the whole sandbox of `edge-keyd` and `edge-smtpd`: the list of calls, a later thread, the flags of `sendto`, the view | none | none | card written; released by the CTO when its pull request merges. T28f, whose sandbox tests of `edge-gate` it takes over, is merged (305); it waits for nothing else |
 | [T28c](../plan/tasks/T28.md) | the sandbox of `edge-smtpd` | `339-t28c` | 237 | merged (237) |
-| [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | `492-t28d` | 368 | in review (pull request 368) ([status](../plan/status/T28d.md)). Before its merge: the `temp_store` card of T28's D-1, not written. Its view is `/auth` (SCR-104). The `ci.yml` step of the merge train is owed |
+| [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | `492-t28d` | 368 | in review (pull request 368) ([status](../plan/status/T28d.md)). Its view is `/auth` (SCR-104). |
 | [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | none | none | not released; waits for the CTO's release. T20d1a (merged, 278). Before its merge: the `temp_store` card of T28's D-1, not written. SCR-102 and SCR-104 are accepted and on `main` |
 | [T28e2](../plan/tasks/T28.md) | the same for the link and the migration (outline) | none | none | waits for T28e1 and T20d2 (merged, 343, in train 15) |
 | [T28e3](../plan/tasks/T28.md) | the sandbox of `vault-core`: the clients | none | none | written, not released; goes with T20d3; waits for the CTO's read, T28e1 and T28e2's files, which come with T20d2 (merged, 343, in train 15) |

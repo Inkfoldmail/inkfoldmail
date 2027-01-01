@@ -1,5 +1,6 @@
 //! The tests of card T22d4c, by their numbers there.
 
+mod completion;
 pub(crate) mod fixture;
 
 use std::process::Command;

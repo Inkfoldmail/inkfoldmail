@@ -401,7 +401,7 @@ impl Methods for Ran {
     type Caller = Accepted;
     type OfOne = Nothing;
 
-    fn of(&self, _: Accepted) -> Nothing {
+    fn of(&self, _: &Accepted) -> Nothing {
         *self.0.lock().unwrap() += 1;
         Nothing
     }

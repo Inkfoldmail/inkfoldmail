@@ -59,6 +59,8 @@ const BODY: Budget = Budget {
 /// `C` is the clock, in whole seconds since 1970. It is read just before each call of the gate that takes a time.
 pub(crate) struct Callers<C> {
     gate: Gate<Logins, Devices>,
+    #[cfg(test)]
+    completion: std::sync::Mutex<Option<Arc<crate::http::api::completion::Observer<gate::Caller>>>>,
     /// A handle on the gate's devices, for the revocation after a reused refresh token.
     devices: Devices,
     store: Arc<AccountStore>,
@@ -108,6 +110,8 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Callers<C> {
             enrolment,
             descriptor,
             gate: Gate::new(logins, devices.clone(), settings),
+            #[cfg(test)]
+            completion: std::sync::Mutex::default(),
             devices,
             store,
             serving,
@@ -302,8 +306,16 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Checks for Callers<C> {
     }
 
     async fn log_out(&self, caller: gate::Caller) -> Told {
+        #[cfg(test)]
+        let (account, device) = (caller.account(), caller.device());
         match self.gate.log_out(caller).await {
-            Ok(answer) => (Answer::Nothing, nonce(&answer.nonce)),
+            Ok(answer) => {
+                #[cfg(test)]
+                if let Some(observer) = self.completion.lock().unwrap().as_ref() {
+                    observer.invalidate(account, device);
+                }
+                (Answer::Nothing, nonce(&answer.nonce))
+            }
             Err(refused) => self.told(&refused),
         }
     }

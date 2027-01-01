@@ -218,7 +218,7 @@ fn ask(methods: &StoreMethods<Look, Laptop>, method: &str, more: &str) -> String
         depth: 16,
     };
     let served = ["urn:ietf:params:jmap:core"];
-    let mut of_one = methods.of(Laptop);
+    let mut of_one = methods.of(&Laptop);
     let response = serve(caller, body.as_bytes(), &mut budget, &served, &mut of_one);
     let written = response.ok().unwrap().finish(&FixedBytes([0; 32])).unwrap();
     let written = String::from_utf8(written).unwrap();

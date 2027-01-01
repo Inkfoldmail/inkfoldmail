@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use inkfold_store::{Keys, KeysNow, KeysPatch, Usage};
+use inkfold_store::{AccountHandle, Keys, KeysNow, KeysPatch, Usage};
 use inkfold_wire::{
     Answer, Arguments, Bytes, BytesBetween, FixedBytes, Given, KeyGet, KeyGetAnswer, KeyHashes,
     KeyObject, KeyPatch, KeyProperty, KeySet, KeySetAnswer, MethodErrorType, QuotaGet,
@@ -111,6 +111,29 @@ pub fn key_get(
 /// Malformed arguments are refused before the prepared transaction runs. The transaction
 /// can refuse mismatched state, forbidden properties and store or serialization errors.
 pub fn key_set(args: Arguments, from_login: bool) -> Result<Ready, MethodErrorType> {
+    let ready = key_set_with_completion(args, from_login)?;
+    Ok(Box::new(move |handle| {
+        ready(handle).map(|answer| answer.reply)
+    }))
+}
+
+/// A prepared Key/set with a separate confirmed publication result.
+pub type KeySetReady = Box<dyn FnOnce(&AccountHandle) -> Result<KeySetCompleted, MethodErrorType>>;
+
+/// The method reply and exact bundle bytes from a confirmed commit, if any.
+pub struct KeySetCompleted {
+    pub reply: Answer,
+    pub bundle: Option<Vec<u8>>,
+}
+
+/// Prepares Key/set with a completion for the vault to consume after the store returns.
+///
+/// # Errors
+/// The same argument and transaction errors as [`key_set`].
+pub fn key_set_with_completion(
+    args: Arguments,
+    from_login: bool,
+) -> Result<KeySetReady, MethodErrorType> {
     let KeySet {
         account_id,
         if_unchanged,
@@ -126,7 +149,10 @@ pub fn key_set(args: Arguments, from_login: bool) -> Result<Ready, MethodErrorTy
             not_updated: BTreeMap::new(),
         };
         let Some((id, patch)) = update.into_iter().next() else {
-            return key_set_answer(&answer);
+            return key_set_answer(&answer).map(|reply| KeySetCompleted {
+                reply,
+                bundle: None,
+            });
         };
         let stored = KeysPatch {
             key_bundle: patch.key_bundle.as_ref().map(BytesBetween::get),
@@ -149,7 +175,16 @@ pub fn key_set(args: Arguments, from_login: bool) -> Result<Ready, MethodErrorTy
                 key_set_answer(&answer).ok()
             })
             .map_err(store_failed)?;
-        written.map_or(refused, Ok)
+        match written {
+            Some(reply) => Ok(KeySetCompleted {
+                reply,
+                bundle: stored.key_bundle.map(<[u8]>::to_vec),
+            }),
+            None => refused.map(|reply| KeySetCompleted {
+                reply,
+                bundle: None,
+            }),
+        }
     }))
 }
 

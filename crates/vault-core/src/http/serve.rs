@@ -380,6 +380,25 @@ pub trait Work: Send + Sync + 'static {
 
     /// Row 16. An answer of the API has at most [`MOST_ANSWER`] bytes. `None` closes the connection without an answer.
     fn run(&self, route: Route, caller: Self::Accepted, request: Self::Request) -> Option<Answer>;
+
+    #[cfg(test)]
+    fn completion(
+        &self,
+        _: &Self::Accepted,
+    ) -> Option<super::api::completion::Ticket<Self::Accepted>> {
+        None
+    }
+
+    #[cfg(test)]
+    fn run_with_completion(
+        &self,
+        route: Route,
+        caller: Self::Accepted,
+        request: Self::Request,
+        _: Option<super::api::completion::Ticket<Self::Accepted>>,
+    ) -> Option<Answer> {
+        self.run(route, caller, request)
+    }
 }
 
 /// An error, and so for `hyper` the word to close the connection without an answer. Nobody reads the text.
@@ -664,6 +683,10 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
             return Ok((answer, None));
         }
 
+        #[cfg(test)]
+        let ticket = (route == Route::Api)
+            .then(|| self.work.completion(&accepted))
+            .flatten();
         let mut answers = None;
         if route == Route::Api {
             let room = hold(bytes.len());
@@ -685,7 +708,13 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         let request = request?;
 
         self.blocking(move |server| {
-            let mut answer = server.work.run(route, accepted, request)?;
+            #[cfg(not(test))]
+            let answer = server.work.run(route, accepted, request);
+            #[cfg(test)]
+            let answer = server
+                .work
+                .run_with_completion(route, accepted, request, ticket);
+            let mut answer = answer?;
             drop(owned);
             match (&mut answer, &mut answers) {
                 (Answer::Done(bytes), Some(share)) if bytes.len() <= MOST_ANSWER => {

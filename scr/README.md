@@ -216,5 +216,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [188](188-t24d-pin-dsn-texts.md) | none | Pin the original RFC 3464 and RFC 6522 texts and their provenance README for T24d. Three new `contracts.lock` entries | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [197](197-t24d-pin-more-dsn-texts.md) | none | Pin the original RFC 2045, 2046, 3461, 6532 and 6533 texts for T24d and refresh the provenance README pin | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [203](203-key-set-test-install-join.md) | none | Test-only T47b5 dispatch and reserved T17e2 activation witness | Accepted by the CTO under the CEO's delegation for T47b5 test-only dispatch after independent Astra review. T17e2 activation remains proposed |
+| [207](207-t17e2-completion-test-seams.md) | none | T17e2a retains the original checked caller and records the completion/eviction fixture scope | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

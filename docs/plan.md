@@ -168,7 +168,7 @@ card's own branch and arrives here when that card merges.
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | merged (293); released by the CTO (condition met on 2026-12-30) |
 | [T18a4](../plan/tasks/T18.md) | the door keeps room for a full answer (SCR-143) | none | none | released by the CTO on 2026-12-31 (SCR-143 accepted); must be merged before T20d3 |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | `490-t19a1` | 362 | merged (362, in train 18) ([status](../plan/status/T19a1.md)); the figure for `into_type` is in draft 353, not merged |
-| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | in review (pull request 383); the change to SCR-060 that its merge waited for is accepted (SCR-143), on the condition that T18a4 is merged before T20d3 |
+| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | `512-t19a2` | 383 | merged (383, in train 20) ([status](../plan/status/T19a2.md)); the change to SCR-060 that its merge waited for is accepted (SCR-143), on the condition that T18a4 is merged before T20d3; the measuring program is in draft 379, not merged |
 | [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | `513-t19b1` | 382 | merged (382, in train 20) ([status](../plan/status/T19b1.md)); the figure for `into_type` is in draft 374, not merged |
 | [T19b3](../plan/tasks/T19.md) | an upload reaches the real store | `351-t19b3` | 242 | merged (242) ([status](../plan/status/T19b3.md)) |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |

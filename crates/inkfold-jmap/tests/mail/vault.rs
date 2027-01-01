@@ -72,6 +72,17 @@ impl Databases for Joined {
     }
 }
 
+/// What a delivery stores of a message.
+pub struct Fields<'a> {
+    pub pkesk: &'a [u8],
+    pub envelope: &'a [u8],
+    pub routing: &'a [u8],
+    pub edge_sig: [u8; 64],
+    pub hour: u32,
+    pub bucket: u8,
+    pub epoch: u32,
+}
+
 pub struct Vault {
     data: PathBuf,
     store: Arc<AccountStore>,
@@ -211,20 +222,34 @@ impl Vault {
 
     /// A message in the inbox, which is there.
     pub fn deliver(&self, account: u8, hour: u32) -> i64 {
+        let fields = Fields {
+            pkesk: b"pkesk",
+            envelope: b"envelope",
+            routing: b"routing",
+            edge_sig: [0; 64],
+            hour,
+            bucket: 0,
+            epoch: 1,
+        };
+        self.deliver_fields(account, &fields)
+    }
+
+    /// A message in the inbox with these stored bytes.
+    pub fn deliver_fields(&self, account: u8, fields: &Fields<'_>) -> i64 {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         let delivery = Delivery {
             id: (NEXT.fetch_add(1, Ordering::Relaxed) as u128).to_le_bytes(),
-            routing: b"routing",
-            pkesk: b"pkesk",
-            envelope: b"envelope",
-            edge_sig: [0; 64],
-            seal_epoch: 1,
-            received_hour: hour,
-            size_bucket: 0,
+            routing: fields.routing,
+            pkesk: fields.pkesk,
+            envelope: fields.envelope,
+            edge_sig: fields.edge_sig,
+            seal_epoch: fields.epoch,
+            received_hour: fields.hour,
+            size_bucket: fields.bucket,
             mailbox: Delivered::Inbox,
             body_length: 4,
             body: &mut &b"body"[..],
-            budget: &mut Budget::new(100),
+            budget: &mut Budget::new(16_777_216),
             now: SystemTime::now(),
         };
         let a = AccountUuid([account; 16]);

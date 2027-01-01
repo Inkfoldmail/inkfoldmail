@@ -782,3 +782,52 @@ fn a_thread_that_the_system_refuses_is_454() {
     assert!(lines[0].contains("refused=\"1\""), "{text}");
     println!("\nresult: refused");
 }
+
+/// Card T12c5b1, test 7: the line of a failed handshake, at most once a minute, with nothing of the connection.
+#[test]
+fn inv_7_failed_handshakes_write_one_fixed_line_a_minute() {
+    log::install();
+    let place = Place::new();
+    let _daemon = Daemon::start(&place.socket(), &[]);
+    let setup = Arc::new(setup(place.socket(), place.uid()));
+    runtime().block_on(async {
+        for _ in 0..3 {
+            let mut tls = Tls::new(Arc::clone(&setup));
+            assert!(tls.ready().await);
+            let (mut ours, theirs) = pair().await;
+            ours.write_all(&old_hello()).await.unwrap();
+            assert!(tls.upgrade(theirs).await.is_none());
+        }
+    });
+    let output = log::output();
+    let lines: Vec<_> = output
+        .lines()
+        .filter(|line| line.contains("handshake"))
+        .collect();
+    let [line] = &*lines else {
+        panic!("not one line: {lines:?}");
+    };
+    let (_, line) = line.split_once(" level=").unwrap();
+    assert_eq!(
+        line,
+        "\"WARN\" program=\"edge-smtpd\" message=\"a TLS handshake failed\""
+    );
+}
+
+#[test]
+fn the_line_is_due_again_a_minute_after_the_last_one() {
+    let last = Mutex::new(None);
+    let start = tokio::time::Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    for (seconds, expected) in [
+        (0, true),
+        (1, false),
+        (59, false),
+        (60, true),
+        (61, false),
+        (119, false),
+        (120, true),
+    ] {
+        assert_eq!(due(&last, at(seconds)), expected, "{seconds}");
+    }
+}

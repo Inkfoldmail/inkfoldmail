@@ -72,3 +72,19 @@ fn inv_1_the_repeated_steps_take_a_dump_away_again() {
     let _limits = no_dump_again();
     assert_eq!(dumpable_behavior(), Ok(DumpableBehavior::NotDumpable));
 }
+
+/// SCR-107, R6, worked out by hand: 96 + sessions × 2.867 + 685.4 MB.
+#[test]
+fn inv_1_the_limit_must_hold_what_the_configured_accounts_need() {
+    for (accounts, sessions, needed) in [
+        (1, 21, 841_607_000),
+        (2, 22, 844_474_000),
+        (250, 270, 1_555_490_000),
+        (255, 275, 1_569_825_000),
+    ] {
+        assert_eq!(sessions_max(accounts), sessions);
+        assert_eq!(judge_figure(accounts, Some(needed)), Ok(()), "{accounts}");
+        assert_eq!(judge_figure(accounts, Some(needed - 1)), Err(Refused::Figure));
+        assert_eq!(judge_figure(accounts, NO_LIMIT), Ok(()));
+    }
+}

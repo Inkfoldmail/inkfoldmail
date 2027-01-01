@@ -71,6 +71,14 @@ Found when train 21, which merges to `main` before this train, was merged in (ad
 | `the_order_of_the_checks`, `inv_4_a_reuse_on_a_suspended_account_still_revokes` (`http/open/tests.rs`, set up) | Five statements pick her by `login='a'` | `login='a@example.org'` | Nothing lost: the same row. No assert changed |
 | `inv_11_no_handler_opens_an_account` (`inkfold-jmap`, `tests/mail/main.rs`) | 8 files are read in this train, 6 in train 21 | 9 files: the files of both | Nothing lost: the words searched for are the same |
 
+## The join with pull requests 370 and 399
+
+Pull request 370 added lines to a test that card T32c8 also changes. One expected value follows version 5. Pull request 399 changes no merged test.
+
+| Test | Before | Now | Where what was lost is held |
+|---|---|---|---|
+| `an_older_system_db_is_migrated_and_old_copies_go` (`vault-core`, `start/tests/with_keys/link.rs`) | In pull request 370: the half-made copy is gone, and `system.db` is at version 4 | The half-made copy is gone, and `system.db` is at version 5 | Nothing lost: the newest version is 5, and the assert of pull request 370 is unchanged |
+
 ## Open questions
 
 None.

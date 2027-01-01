@@ -17,7 +17,7 @@ jobs:
     # A standard Linux runner: the free tier covers it. The iOS build needs no Mac, because a library
     # is compiled but not linked.
     runs-on: ubuntu-24.04
-    # 90 since train 23: runs took 37 to 57 of the 60 minutes before it, and several were ended at the limit in the
+    # 90 since train 22: runs took 37 to 57 of the 60 minutes before it, and several were ended at the limit in the
     # mutation step. A card is owed that gives that step a job of its own.
     timeout-minutes: 90
     env:

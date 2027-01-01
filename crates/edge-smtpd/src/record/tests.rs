@@ -50,6 +50,7 @@ const PEER: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 7));
 const DEADLINES: Deadlines = Deadlines {
     answer: Duration::from_secs(20),
     room: Duration::from_secs(20),
+    commit_by: None,
 };
 
 fn dearmor(armored: &str) -> Vec<u8> {

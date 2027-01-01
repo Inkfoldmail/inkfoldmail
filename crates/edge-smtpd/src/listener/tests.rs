@@ -226,8 +226,8 @@ impl Messages for Held {
 }
 
 impl Message for HeldMessage {
-    async fn piece(&mut self, bytes: &[u8]) {
-        self.0.piece(bytes).await;
+    async fn piece(&mut self, bytes: &[u8]) -> Option<Outcome> {
+        self.0.piece(bytes).await
     }
 
     async fn end(self) -> Outcome {

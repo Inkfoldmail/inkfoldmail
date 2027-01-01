@@ -33,7 +33,7 @@ mod authentication;
 mod certificate;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "card T12c4e joins the check to the session")
+    expect(dead_code, reason = "card T12c5b starts the first session")
 )]
 mod check;
 #[cfg_attr(
@@ -43,12 +43,17 @@ mod check;
 mod classifier;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c5b1 makes the store of a session")
+)]
+mod deliver;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod envelope;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "card T12c4e hands a message over in a session")
+    expect(dead_code, reason = "card T12c5b starts the first session")
 )]
 mod handover;
 #[cfg_attr(
@@ -84,7 +89,7 @@ mod port;
 mod ports;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "card T12c4e hands a message over in a session")
+    expect(dead_code, reason = "card T12c5b starts the first session")
 )]
 mod record;
 #[cfg_attr(
@@ -116,7 +121,7 @@ mod session;
 mod signer;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "card T12c4e joins staging to the session")
+    expect(dead_code, reason = "card T12c5b starts the first session")
 )]
 mod staging;
 #[cfg_attr(

@@ -202,11 +202,12 @@ impl FakeMessage {
 }
 
 impl Message for FakeMessage {
-    async fn piece(&mut self, bytes: &[u8]) {
+    async fn piece(&mut self, bytes: &[u8]) -> Option<Outcome> {
         assert_ne!(bytes, b"");
         self.length += bytes.len();
         let room = KEPT - self.kept.len();
         self.kept.extend(bytes.iter().take(room));
+        None
     }
 
     async fn end(mut self) -> Outcome {

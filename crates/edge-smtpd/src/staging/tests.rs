@@ -19,6 +19,7 @@ mod uids;
 pub(crate) const DEADLINES: Deadlines = Deadlines {
     answer: Duration::from_secs(60),
     room: Duration::from_secs(7),
+    commit_by: None,
 };
 const PEER: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1));
 /// One chunk of plaintext.

@@ -11,7 +11,6 @@ use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
 use inkfold_authcheck::{
@@ -28,7 +27,7 @@ use inkfold_signed::fields;
 use inkfold_signed::seal::{AfterSeipd, SealHash, SealKeys, check};
 use inkfold_wire::{Mailbox as Hint, RoutingRecord};
 use tokio::io::{AsyncRead, AsyncWriteExt, DuplexStream, Empty, duplex, empty};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
 use crate::authentication::Authentication;
@@ -45,8 +44,9 @@ mod tests;
 
 /// The plaintext of the message that is read back at a time.
 const TEXT: usize = 16_384;
-/// The ciphertext that waits between the sealer and the hand-over.
-const PIPE: usize = 4_096;
+/// The ciphertext that waits between the sealer and the hand-over. Below the smallest body (4,096 bytes), so that no
+/// body is finished before the hand-over has begun to take it: the sealer stays one record ahead.
+const PIPE: usize = 2_048;
 /// What a certificate may cost to parse, as the check of the key bundle has it (T33c).
 const CERTIFICATE: Budget = Budget {
     bytes: 16_384,
@@ -167,12 +167,13 @@ struct Job {
     sig: oneshot::Sender<EdgeSig>,
 }
 
-/// Hands over one message, sealed for each of its accounts. It checks every key before it seals or sends anything. It
-/// does not close `staged`: its caller drops it after this returns (SCR-107, R5, step 10).
+/// Hands over one message, sealed for each of its accounts. It checks every key before it seals or sends anything.
+/// `staged` is dropped when the last body is sealed, before the commit (SCR-107, R5, step 10), and on every other way
+/// out.
 pub(crate) async fn deliver(
     with: &Sealing<'_>,
     received: Received<'_>,
-    staged: &mut Staged<'_>,
+    staged: Staged<'_>,
     deadlines: Deadlines,
 ) -> Delivered {
     match run(with, received, staged, deadlines).await {
@@ -185,7 +186,7 @@ pub(crate) async fn deliver(
 async fn run(
     with: &Sealing<'_>,
     received: Received<'_>,
-    staged: &mut Staged<'_>,
+    staged: Staged<'_>,
     deadlines: Deadlines,
 ) -> Result<HandedOver, Stop> {
     let recipients = recipients(received.envelope)?;
@@ -212,8 +213,8 @@ async fn run(
         .ok_or(Stop::Failed)?
         .prepare(with, &message)
         .await?;
-    let (ready, records) = sync_channel(1);
-    ready.send(first).map_err(|_| Stop::Failed)?;
+    let (ready, mut records) = mpsc::channel(1);
+    ready.try_send(first).map_err(|_| Stop::Failed)?;
 
     let no_key = AtomicBool::new(false);
     let spool = Spool {
@@ -243,10 +244,10 @@ async fn run(
 async fn produce(
     with: &Sealing<'_>,
     message: &Message<'_>,
-    staged: &mut Staged<'_>,
+    mut staged: Staged<'_>,
     recipients: &[Recipient<'_>],
     first: Job,
-    ready: &SyncSender<Outgoing>,
+    ready: &mpsc::Sender<Outgoing>,
 ) -> Result<(), Stop> {
     let mut job = first;
     let mut later = recipients.iter().skip(1);
@@ -263,14 +264,17 @@ async fn produce(
             envelope: &envelope,
             routing: &routing,
         };
-        let digest = seal_body(staged, message, body, &pkesk, parts, seipd).await?;
-        let signed = sign(with, message.epoch, digest).await?;
+        let digest = seal_body(&mut staged, message, body, &pkesk, parts, seipd).await?;
         let Some(recipient) = later.next() else {
-            sig.send(signed).ok();
+            // The staging key and file are not needed for the last signature or the commit (R5, step 10).
+            drop(staged);
+            sig.send(sign(with, message.epoch, digest).await?).ok();
             return Ok(());
         };
+        let signed = sign(with, message.epoch, digest).await?;
         let (record, next) = recipient.prepare(with, message).await?;
-        ready.send(record).map_err(|_| Stop::Failed)?;
+        // Never a call that blocks the thread: the hand-over that takes from the channel runs in this task.
+        ready.send(record).await.map_err(|_| Stop::Failed)?;
         sig.send(signed).ok();
         job = next;
     }

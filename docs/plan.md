@@ -307,7 +307,7 @@ card's own branch and arrives here when that card merges.
 | [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | merged (205) |
 | [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | merged (221): the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | `518-t37e` | 387 | part A (the writes) is merged (387, in train 22); parts B (T37e2) and C (T37e3) are rows of their own |
-| [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | none | none | written on 2026-12-31, not released; waits for the CTO's read, T37e part A (387), T22d4c (367, in train 19), T22d4d (386) and its OP-1 (where the signed descriptor lies) |
+| [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | `564-t37e2` | 412 | in review (pull request 412); built on `560-train-22` (409); nothing on this branch starts a listener (pull request 413, T20d3, starts one) |
 | [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process, reachable only after a join card that comes after T20d3 |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |

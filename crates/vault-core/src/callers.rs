@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use hyper::body::Bytes;
+use inkfold_authsvc::gate::joining::JoiningGate;
 use inkfold_authsvc::gate::{self, Gate, Purpose};
 use inkfold_authsvc::{dpop, proofs};
 use inkfold_jmap::Role;
@@ -23,6 +25,7 @@ use tokio::task::spawn_blocking;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::devices::Devices;
+use crate::enrol::Enrolment;
 use crate::http::answer::{Answer, Nonce, Refusal};
 use crate::http::api::Member;
 use crate::http::serve::{Caller, Checks, Ended, FirstStep, Looked, Told};
@@ -30,6 +33,9 @@ use crate::logins::Logins;
 use crate::ports;
 use crate::upload_store::device_key;
 
+pub(crate) use joining::Enrolling;
+
+mod joining;
 mod open;
 #[cfg(test)]
 mod tests;
@@ -62,6 +68,11 @@ pub(crate) struct Callers<C> {
     /// Without a label (INV-7).
     damaged_key: Counter<0>,
     other_key: Counter<0>,
+    /// One for the process, because it counts the wrong tries.
+    joining: JoiningGate<joining::Stored>,
+    enrolment: Enrolment,
+    /// The signed descriptor, as it was when this was made.
+    descriptor: Option<Bytes>,
 }
 
 impl<C: Fn() -> u64 + Send + Sync + 'static> Callers<C> {
@@ -73,15 +84,29 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Callers<C> {
         serving: Arc<AtomicBool>,
         clock: C,
         registry: &Registry,
+        enrolling: Enrolling,
     ) -> Option<Self> {
-        let devices = Devices::new(db, logins.clone(), registry).ok()?;
+        let devices = Devices::new(Arc::clone(&db), logins.clone(), registry).ok()?;
         let settings = proofs::Settings {
             max_entries: ENTRIES,
             limits: dpop::Limits::new(PROOF_AGE, PROOF_AHEAD, JTI)?,
             nonce_seconds: NONCE_SECONDS,
         };
         let (damaged_key, other_key) = counters(registry).ok()?;
+        let descriptor = joining::descriptor(&enrolling.data);
+        let joining = JoiningGate::new(joining::Stored::new(Arc::clone(&db), logins.clone()));
+        let enrolment = Enrolment::new(
+            db,
+            logins.clone(),
+            Arc::clone(&store),
+            enrolling.data,
+            enrolling.edge,
+            enrolling.locks,
+        );
         Some(Self {
+            joining,
+            enrolment,
+            descriptor,
             gate: Gate::new(logins, devices.clone(), settings),
             devices,
             store,

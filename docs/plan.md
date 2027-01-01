@@ -30,6 +30,7 @@ card's own branch and arrives here when that card merges.
 | [T01h](../plan/tasks/T01.md) | the guard on the feature `test-install`: the compile error, the marker, a gate | `225-t01h` | 181 | merged (181) |
 | [T01h2](../plan/tasks/T01.md) | the release build refuses a test build and searches every program for the marker | `254-t01h2` | 196 | merged (196) |
 | [T01h3](../plan/tasks/T01.md) | every shipped image is searched layer by layer for the test marker and for foreign programs; a test holds that nothing leaves CI | `493-t01h3` | 359 | merged (359, in train 18) |
+| [T01j](../plan/tasks/T01.md) | the fuzz crates build with their committed locks: a check in the gate `fuzz-smoke` | none | none | drafted, not released: the CTO reads it before any engineer starts; waits for nothing on `main`; no line under `.github/` changes |
 | [T02a](../plan/tasks/T02.md) | the strict JSON reader and the seven error names | `23-t02a-strict-json` | 19 | merged (19) |
 | [T02b](../plan/tasks/T02.md) | the text forms of ids, states and bytes, and the integers of the API | `97-t02b-text-forms` | 70 | merged (70) |
 | [T02c1](../plan/tasks/T02.md) | the envelope, the common forms and the errors | `115-t02c1-envelope` | 87 | merged (87) |
@@ -136,6 +137,7 @@ card's own branch and arrives here when that card merges.
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
+| [T15n](../plan/tasks/T15.md) | a Directory through the real `main` of `edge-spool`: the test that T17d2 owes | none | none | drafted, not released: the CTO reads it before any engineer starts; builds on `main` (T15k, 344, and T15g4, 329, are merged); the CTO adds the test's name to the list at `.github/workflows/ci.yml:315-317`; on `main` before the card that first starts `vault-core` and `edge-spool` together |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
@@ -159,6 +161,7 @@ card's own branch and arrives here when that card merges.
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | `401-t17c` | 280 | merged (280); T17a (166) and T17b4 (187), which it waited for, are merged |
 | [T17e1](../plan/tasks/T17.md) | the way for the vault's own frames in the loop of a link (SCR-004, part b) | `415-t17e1` | 302 | merged (302, in train 6) |
 | [T17e2](../plan/tasks/T17.md) | `vault-core` sends a KeyBundle while its member has a live session (SCR-004, part b) | none | none | card written, not released: waits for T47b, T20d2 (merged, 343, in train 15), T20d3, T22d4c and T22d4d; T17e1 (merged, 302, in train 6), T22d4b (merged, 318, in train 6), T18b2c (merged, 293) and T22d4a (merged, 300) are done |
+| [T17f](../plan/tasks/T17.md) | a Directory with no row (SCR-162), in four parts: T17f1 `inkfold-signed`, T17f2 `edge-smtpd`, T17f3 `inkfold-tenancy`, T17f4 `vault-core` | none | none | drafted, not released: the CTO reads it before any engineer starts; no part is built before SCR-162 (proposed) is accepted; T17f3 and T17f4 also wait for T32c8 (373) and T17d2 (395); test installs only, not reviewed by a human cryptographer |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
@@ -232,12 +235,15 @@ card's own branch and arrives here when that card merges.
 | [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | not ready: T25b2 (merged, 327, in train 9), T25c0 (merged, 333, in train 10), T25c1 (merged, 335, in train 12), T25c2 (merged, 339, in train 12), T25c0b (merged, 331, in train 9), T25e (merged, 324, in train 8), T32e (merged, 290), T20d2 (merged, 343, in train 15), T25a's wake |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms (ruling sheet) | none | none | needed before real mail; needs a request; D4 |
 | [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | `457-t25e` | 324 | merged (324, in train 8) |
+| [T25g](../plan/tasks/T25.md) | the kept submission keys: only checked records, a bound, the removal of ended ones (T25f, OP-4) | none | none | drafted, not released: the CTO reads it before any engineer starts; waits for T25c3 (389) and T25f (397); on `main` before T25c4 starts anything and before a real edge is connected; OP-1 (the bound's value) is the CTO's |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | `500-t26c1` | 366 | merged (366, in train 17); the contract lines of `spec/account.sql` (SCR-077, decision 4) came with 369 (train 15) |
 | [T26c2a](../plan/tasks/T26.md) | push: the handles past ingest to a sink | `509-t26c2a` | 375 | merged (375, in train 19) |
 | [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` (outline) | none | none | waits for T26c1, T26c2a, T20d3 |
 | [T26c2c](../plan/tasks/T26.md) | push: the sink, the loop and the registration (outline) | none | none | waits for T26b, T26c2a, T20d2 (merged, 343, in train 15); O-31 for a real install; T27c for the relay's address |
+| [T26c2d](../plan/tasks/T26.md) | push: the create and the destroy of a subscription in one transaction (`inkfold-store`, SCR-159) | none | none | drafted, not released: the CTO reads it before any engineer starts; waits for the acceptance of SCR-159 (proposed, in pull request 401); builds on `main` |
+| [T26c2e](../plan/tasks/T26.md) | push: `PushSubscription/set` uses the one call (`inkfold-jmap`) | none | none | drafted, not released: the CTO reads it before any engineer starts; waits for T26c2d and T26c2b (401); nothing in the product calls `with_push` before it is merged |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
@@ -385,7 +391,7 @@ here, so the heading stands for every split.
 
 - **T01** is split into T01, T01b (three gates and the follow-ups from the review of T01) and T01c (the fuzz
   gate in a job of its own), all merged. T01g (empty programs) and T01h to T01h3 (the guard on `test-install`) were added on
-  2026-12-29.
+  2026-12-29. T01j (2027-01-01) is the check of the fuzz crates' locks.
 - **T02** is split into T02a to T02g and T02i by its card, T02c into T02c1 and T02c2, and T02d into T02d1 to T02d3. T02e (an
   array in place of an object is refused) is a card of its own that rests on SCR-048.
 - **T02f** is closed without a card of its own: the names of the registry came with the cards that use them. The artefact
@@ -407,7 +413,7 @@ here, so the heading stands for every split.
 - **T14** is split into T14a (the store), T14b (the format of a spool file), T14c1 (one commit for a message), T14c2
   (shares) and T14d (the order inside a spool file, SCR-056).
 - **T15** is split into T15a to T15g by its card. T15b has three parts, T15d has four parts, two of them in halves, T15e has two and T15g
-  has four, the third in two (T15g3a, T15g3b). T15h and T15i came with SCR-005, and T15m with SCR-004, part b. T17d, in T15's card, is split into T17d1 and T17d2.
+  has four, the third in two (T15g3a, T15g3b). T15h and T15i came with SCR-005, and T15m with SCR-004, part b. T17d, in T15's card, is split into T17d1 and T17d2. T15n (2027-01-01) is the test through the real `main` of `edge-spool` that T17d2 owes.
 - **T16** is split into T16a (blob files), T16b1 to T16b5 (the account database for mail from the edge) and T16c1 to
   T16c6 (the rest of `account.db`).
 - **T19** is split into T19a1, T19a2 (reading), T19b1 (changing) and T19b3 (uploads) by its card, which also has the text of T25a (submissions).
@@ -418,7 +424,7 @@ here, so the heading stands for every split.
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4d. The card on `main` still
   has T22b and T22d as one row each. T22c was closed after T22c1: nothing was left for it.
-- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b and T26c2c by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
+- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b and T26c2c by its card, and **T40** into T40a to T40g by its own, which also holds T07c. T26c2d and T26c2e (2027-01-01) come from SCR-159. T25g (2027-01-01) is OP-4 of T25f.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) is
   split into T27c1 to T27c3 by its card. T27d (the audit record) is named in T27b's card and has no card yet. T27e (a log on
@@ -444,7 +450,7 @@ here, so the heading stands for every split.
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
   T18a2 too) and T18b.
 - **T17** is split into T17b1, T17b2, T17a, T17b3, T17b4 and T17c by its card, in the order in which they are built. T17e1 and T17e2
-  came with SCR-004, part b.
+  came with SCR-004, part b. T17f (2027-01-01), in four parts, builds SCR-162.
 - **T04** does not carry the Wycheproof vectors, which the spec has in its acceptance. The CTO first
   checks that they exist.
 - **T09** gives the guard the whole message as one byte slice. ADR-019 says that the edge never

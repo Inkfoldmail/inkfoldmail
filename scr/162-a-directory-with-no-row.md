@@ -77,7 +77,7 @@ Nothing that SCR-088 does not list already.
 
 ## Checked against SCR-111
 
-The brief for this request asked whether "an empty later block refuses" conflicts with it. **It does not, and it is not about the Directory.** SCR-111 is the certificate file of port 25, a PEM file of 1 to 5 certificate blocks. The ruling that a later block with no content refuses that file is recorded in the status file of card T12c2b (on its branch), under SCR-111, sentence 2 ("a block that is cut or does not decode refuse the whole file"). The one place where SCR-111 meets the Directory is its sentence 4, the order of two refusals at the start of `edge-smtpd`: the refusal for the certificate file "comes before the one for a missing Directory". A Directory with no row is not a missing one, so that order is not touched.
+The CTO asked for a check of whether the rule "an empty later block refuses" conflicts with this request. **It does not, and it is not about the Directory.** SCR-111 is the certificate file of port 25, a PEM file of 1 to 5 certificate blocks. The ruling that a later block with no content refuses that file is recorded in the status file of card T12c2b (on its branch), under SCR-111, sentence 2 ("a block that is cut or does not decode refuse the whole file"). The one place where SCR-111 meets the Directory is its sentence 4, the order of two refusals at the start of `edge-smtpd`: the refusal for the certificate file "comes before the one for a missing Directory". A Directory with no row is not a missing one, so that order is not touched.
 
 ## Text the spec gains
 

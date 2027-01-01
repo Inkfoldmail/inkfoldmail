@@ -24,7 +24,7 @@ use zeroize::Zeroizing;
 
 use crate::account_locks::AccountLocks;
 use crate::callers::{Callers, Enrolling};
-use crate::enrol::NoEdge;
+use crate::enrol::Edge;
 use crate::http::api::Api;
 use crate::http::serve::{Limits, Settings, listen};
 use crate::http::tls::{self, Tls};
@@ -139,6 +139,7 @@ pub fn bind(address: SocketAddr) -> Option<TcpListener> {
 pub struct Parts<'a> {
     pub data: &'a Path,
     pub locks: &'a Arc<AccountLocks>,
+    pub edge: Arc<dyn Edge>,
     pub system: &'a Arc<SystemDb>,
     pub store: &'a Arc<AccountStore>,
     pub random: Fill,
@@ -182,7 +183,7 @@ pub fn serve(
         parts.registry,
         Enrolling {
             data: parts.data.to_path_buf(),
-            edge: Arc::new(NoEdge),
+            edge: Arc::clone(&parts.edge),
             locks: Arc::clone(parts.locks),
         },
     )?;

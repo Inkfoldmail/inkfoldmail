@@ -217,5 +217,6 @@ The requests that came with the combined card text of 2026-12-30:
 | [197](197-t24d-pin-more-dsn-texts.md) | none | Pin the original RFC 2045, 2046, 3461, 6532 and 6533 texts for T24d and refresh the provenance README pin | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [210](210-t24e-verified-device-pair.md) | B5.4 through SCR-108 decision 8 | T24e4a validates a supplied KeyBundle and signed DeviceList under one trusted pin for fixture use | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [215](215-t24e-device-list-flight.md) | B5.3 and SCR-004 K2 | T24e3a: one DeviceList EVP frame and one adjacent, deadline-bounded flight with its KeyBundle | Accepted by the CTO under the CEO's delegation after independent Astra review, 2027-01-01, for disposable connected fixtures |
+| [247](247-t24e3a-independent-frame-inventory.md) | none | Add the accepted DeviceList row to the independent EVP frame test inventory | Accepted and released by the CTO under the CEO's delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

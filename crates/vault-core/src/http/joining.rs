@@ -8,7 +8,7 @@ use std::sync::Arc;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{AUTHORIZATION, CONTENT_ENCODING, HeaderValue};
 use hyper::http::request::Parts;
-use inkfold_authsvc::gate::joining::Head;
+use inkfold_authsvc::gate::joining::{Head, peer_group};
 use inkfold_wire::{ENROL_ACCOUNT_BODY, SMALL_BODY};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
@@ -16,7 +16,9 @@ use zeroize::Zeroizing;
 use super::answer::{Answer, Refusal};
 use super::body::{Failure, gather};
 use super::path::{Enrol, EnrolCall};
-use super::serve::{Checks, DPOP, Server, Stop, Way, Work, fields_of_a_body, length, only};
+use super::serve::{
+    Begun, Checks, DPOP, Server, Stop, Told, Way, Work, fields_of_a_body, length, only,
+};
 use crate::ports::Store;
 
 /// The page at the enrolment's address (SCR-070, decision 2).
@@ -54,19 +56,16 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
         EnrolCall::Account => ENROL_ACCOUNT_BODY.bytes,
         EnrolCall::PasswordStart | EnrolCall::Activate => SMALL_BODY.bytes,
     };
-    let kind = "application/json";
-    fields_of_a_body(&head.headers, kind, wrong, declared, limit, wrong)?;
+    fields_of_a_body(
+        &head.headers,
+        "application/json",
+        wrong,
+        declared,
+        limit,
+        wrong,
+    )?;
 
-    let proof = only(&head.headers, DPOP).map(HeaderValue::as_bytes);
-    let signed = Head {
-        proof,
-        method: head.method.as_str(),
-        base: &server.base,
-        path: head.uri.path(),
-        address: peer,
-    };
-    let first = server.checks.before_body(call, signed);
-    let begun = match server.in_time(first).await? {
+    let begun = match first_step(server, call, head, peer).await? {
         Ok(begun) => begun,
         Err((answer, nonce)) => {
             way.nonce = nonce;
@@ -119,6 +118,43 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
     let (answer, nonce) = asked.await.map_err(|_| Stop::Closed)?;
     way.nonce = nonce.or(way.nonce.take());
     answer
+}
+
+/// Bound the proof and lookup independently of the body or the waiting connection.
+async fn first_step<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>(
+    server: &Arc<Server<C, W, S>>,
+    call: EnrolCall,
+    head: &Parts,
+    peer: IpAddr,
+) -> Result<Result<Begun<C::Joining>, Told>, Refusal> {
+    let install = Arc::clone(&server.strangers)
+        .try_acquire_owned()
+        .map_err(|_| Refusal::NotServing)?;
+    let peer_place = server
+        .joining_peers
+        .take(peer_group(peer))
+        .ok_or(Refusal::NotServing)?;
+    // Release the peer entry first, including on unwind, so the global limit also bounds the peer table.
+    let admission = (peer_place, install);
+
+    let proof = only(&head.headers, DPOP).cloned();
+    let method = head.method.clone();
+    let path = head.uri.path().to_owned();
+    let checking = Arc::clone(server);
+    // The request may stop waiting while a lookup still runs, including work in a blocking thread.
+    let first = tokio::spawn(async move {
+        let signed = Head {
+            proof: proof.as_ref().map(HeaderValue::as_bytes),
+            method: method.as_str(),
+            base: &checking.base,
+            path: &path,
+            address: peer,
+        };
+        let result = checking.checks.before_body(call, signed).await;
+        drop(admission);
+        result
+    });
+    server.in_time(first).await?.map_err(|_| Refusal::Fault)
 }
 
 #[cfg(test)]

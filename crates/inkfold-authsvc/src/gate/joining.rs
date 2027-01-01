@@ -358,7 +358,7 @@ impl WrongTries {
     /// Counts one, and says what it is answered with.
     fn wrong(&self, address: IpAddr, at: Instant) -> Refusal {
         let mut counted = self.alive(at);
-        let source = source(address);
+        let source = peer_group(address);
         // `Wait` says that the try was wrong, as good ones pass. It does not say whether the key is stored.
         if counted.len() >= ADDRESSES && !counted.contains_key(&source) {
             return Refusal::Wait(LONGEST_WAIT);
@@ -397,7 +397,8 @@ fn seconds_left(tries: &[Instant], at: Instant) -> Option<u64> {
 }
 
 /// What counts as one address: an IPv4 address, also in its IPv6 form, or an IPv6 /64 (SCR-082, 1.5).
-fn source(address: IpAddr) -> IpAddr {
+#[must_use]
+pub fn peer_group(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
         IpAddr::V6(address) => {
             let network = address.to_bits() >> 64 << 64;

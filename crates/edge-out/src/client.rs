@@ -6,7 +6,7 @@
 //! Nothing here logs. An address, a server's text and the message are in no error and no `Debug` text (INV-7).
 
 use core::fmt;
-use core::future::poll_fn;
+use core::future::{Future, poll_fn, ready};
 use core::num::NonZeroUsize;
 use core::pin::Pin;
 use core::task::Poll;
@@ -44,6 +44,59 @@ pub struct Transaction<'a> {
     /// Whether the message itself needs `SMTPUTF8`. The client looks at the addresses, not at the header.
     pub needs_smtputf8: bool,
     pub tls: Tls,
+}
+
+/// The SMTP envelope and the caller's message-level UTF-8 requirement.
+#[derive(Clone, Copy)]
+pub(crate) struct Envelope<'a> {
+    pub name: &'a [u8],
+    pub sender: &'a [u8],
+    pub recipients: &'a [&'a [u8]],
+    pub needs_smtputf8: bool,
+    pub tls: Tls,
+}
+
+impl<'a> Transaction<'a> {
+    fn envelope(&self) -> Envelope<'a> {
+        Envelope {
+            name: self.name,
+            sender: self.sender,
+            recipients: self.recipients,
+            needs_smtputf8: self.needs_smtputf8,
+            tls: self.tls,
+        }
+    }
+}
+
+/// Failures of the piece source, apart from faults of the SMTP stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SourceFault {
+    Unavailable,
+    Invalid,
+    Length,
+}
+
+enum BodyFault {
+    Stream,
+    Source(SourceFault),
+}
+
+pub(crate) trait PieceSource {
+    /// Each piece is nonempty. Return None only after successful terminal validation.
+    fn next(&mut self) -> impl Future<Output = Result<Option<&[u8]>, SourceFault>>;
+}
+
+struct SliceSource<'a>(std::array::IntoIter<&'a [u8], 2>);
+
+impl PieceSource for SliceSource<'_> {
+    fn next(&mut self) -> impl Future<Output = Result<Option<&[u8]>, SourceFault>> {
+        ready(Ok(self.0.find(|piece| !piece.is_empty())))
+    }
+}
+
+pub(crate) struct Dialogue {
+    pub sent: Vec<Sent>,
+    pub source_fault: Option<SourceFault>,
 }
 
 /// There is no value that says "do not ask for TLS": whether a message may go in plain text after a refused
@@ -199,25 +252,52 @@ struct Reply {
 pub async fn transact<S: Stream, T: Stream>(
     transaction: &Transaction<'_>,
     limits: &Limits,
-    mut stream: S,
+    stream: S,
     handshake: impl AsyncFnOnce(S) -> Option<T>,
     before_dot: impl AsyncFnOnce(Vec<usize>) -> Step,
 ) -> Result<Vec<Sent>, Unfit> {
-    let has_8bit = check(transaction)?;
-    let mut mailing = Mailing {
-        transaction,
+    let mut source = SliceSource(transaction.message.into_iter());
+    transact_pieces(
+        transaction.envelope(),
+        || check_message(transaction.message),
+        &mut source,
         limits,
-        has_8bit,
-        own: vec![None; transaction.recipients.len()],
+        stream,
+        handshake,
+        before_dot,
+    )
+    .await
+    .map(|dialogue| dialogue.sent)
+}
+
+/// Sends an already first-pass-validated message through the same SMTP dialogue as the slice entry.
+/// The summary and source must refer to the same signed message, including any signature prefix.
+pub(crate) async fn transact_pieces<S: Stream, T: Stream>(
+    envelope: Envelope<'_>,
+    prepared: impl FnOnce() -> Result<CheckedMessage, Unfit>,
+    source: &mut impl PieceSource,
+    limits: &Limits,
+    mut stream: S,
+    handshake: impl AsyncFnOnce(S) -> Option<T>,
+    before_dot: impl AsyncFnOnce(Vec<usize>) -> Step,
+) -> Result<Dialogue, Unfit> {
+    check_envelope(envelope)?;
+    let message = prepared()?;
+    let mut mailing = Mailing {
+        envelope,
+        limits,
+        message,
+        own: vec![None; envelope.recipients.len()],
+        source_fault: None,
     };
     let end = match mailing.open(&mut stream).await {
         Err(end) => end,
-        Ok(offers) if !offers[0] => mailing.mail(&mut stream, offers, before_dot).await,
+        Ok(offers) if !offers[0] => mailing.mail(&mut stream, offers, source, before_dot).await,
         Ok(_) => match timeout(limits.handshake, handshake(stream)).await {
             Ok(Some(mut stream)) => {
                 let end = match mailing.ehlo(&mut stream).await {
                     Err(end) => end,
-                    Ok(offers) => mailing.mail(&mut stream, offers, before_dot).await,
+                    Ok(offers) => mailing.mail(&mut stream, offers, source, before_dot).await,
                 };
                 return Ok(mailing.close(stream, &end).await);
             }
@@ -228,11 +308,12 @@ pub async fn transact<S: Stream, T: Stream>(
 }
 
 struct Mailing<'a> {
-    transaction: &'a Transaction<'a>,
+    envelope: Envelope<'a>,
     limits: &'a Limits,
-    has_8bit: bool,
+    message: CheckedMessage,
     /// The results that recipients have of their own.
     own: Vec<Option<Sent>>,
+    source_fault: Option<SourceFault>,
 }
 
 impl Mailing<'_> {
@@ -244,7 +325,7 @@ impl Mailing<'_> {
         if offers[0] {
             let reply = self.exchange(stream, self.limits.starttls, b"STARTTLS\r\n");
             judge(Stage::StartTls, reply.await)?;
-        } else if self.transaction.tls == Tls::Required {
+        } else if self.envelope.tls == Tls::Required {
             return Err(End {
                 sent: Sent::NoTls(NoTls::NotOffered),
                 quit: true,
@@ -255,7 +336,7 @@ impl Mailing<'_> {
 
     /// There is no `HELO` behind a refusal: a departure from a SHOULD of RFC 5321, 3.2 (SCR-098, decision 5).
     async fn ehlo(&self, stream: &mut impl Stream) -> Result<Offers, End> {
-        let line = [b"EHLO ", self.transaction.name, b"\r\n"].concat();
+        let line = [b"EHLO ", self.envelope.name, b"\r\n"].concat();
         let reply = self.exchange(stream, self.limits.ehlo, &line).await;
         judge(Stage::Ehlo, reply).map(|reply| reply.offers)
     }
@@ -265,9 +346,13 @@ impl Mailing<'_> {
         &mut self,
         stream: &mut impl Stream,
         offers: Offers,
+        source: &mut impl PieceSource,
         before_dot: impl AsyncFnOnce(Vec<usize>) -> Step,
     ) -> End {
-        match self.envelope_and_body(stream, offers, before_dot).await {
+        match self
+            .envelope_and_body(stream, offers, source, before_dot)
+            .await
+        {
             Ok(end) | Err(end) => end,
         }
     }
@@ -276,6 +361,7 @@ impl Mailing<'_> {
         &mut self,
         stream: &mut impl Stream,
         offers: Offers,
+        source: &mut impl PieceSource,
         before_dot: impl AsyncFnOnce(Vec<usize>) -> Step,
     ) -> Result<End, End> {
         let line = self.mail_line(offers)?;
@@ -287,7 +373,12 @@ impl Mailing<'_> {
         let reply = self.exchange(stream, self.limits.data, b"DATA\r\n").await;
         judge(Stage::Data, reply)?;
 
-        self.body(stream).await.ok_or(End::fault(Stage::Body))?;
+        if let Err(fault) = self.body(stream, source).await {
+            if let BodyFault::Source(source) = fault {
+                self.source_fault = Some(source);
+            }
+            return Err(End::fault(Stage::Body));
+        }
         if before_dot(accepted).await == Step::Stop || spoke_or_left(stream).await {
             return Err(End::fault(Stage::Body));
         }
@@ -297,18 +388,17 @@ impl Mailing<'_> {
 
     /// The line for `MAIL`, or what the server lacks.
     fn mail_line(&mut self, [_, size, mime, utf8]: Offers) -> Result<Vec<u8>, End> {
-        let Transaction {
+        let Envelope {
             sender,
             recipients,
-            message,
             needs_smtputf8,
             ..
-        } = *self.transaction;
+        } = self.envelope;
         let lacks = |extension, cause| End {
             sent: Sent::Lacks(extension, cause),
             quit: true,
         };
-        if self.has_8bit && !mime {
+        if self.message.has_8bit && !mime {
             return Err(lacks(Extension::EightBitMime, Cause::Message));
         }
         let by_recipient = recipients.iter().any(|path| !path.is_ascii());
@@ -333,10 +423,10 @@ impl Mailing<'_> {
         }
         let mut line = [b"MAIL FROM:<", sender, b">"].concat();
         if size {
-            let bytes: usize = message.iter().map(|piece| piece.len()).sum();
+            let bytes = self.message.bytes;
             line.extend_from_slice(format!(" SIZE={bytes}").as_bytes());
         }
-        if self.has_8bit {
+        if self.message.has_8bit {
             line.extend_from_slice(b" BODY=8BITMIME");
         }
         if needs_smtputf8 || by_recipient || !sender.is_ascii() {
@@ -349,7 +439,7 @@ impl Mailing<'_> {
     /// The places of the recipients that the server accepted: one at least.
     async fn recipients(&mut self, stream: &mut impl Stream) -> Result<Vec<usize>, End> {
         let mut accepted = Vec::new();
-        for (place, path) in self.transaction.recipients.iter().enumerate() {
+        for (place, path) in self.envelope.recipients.iter().enumerate() {
             let line = [b"RCPT TO:<", *path, b">\r\n"].concat();
             let reply = self.exchange(stream, self.limits.rcpt, &line).await;
             let Err(end) = judge(Stage::Rcpt, reply) else {
@@ -379,10 +469,21 @@ impl Mailing<'_> {
 
     /// Writes the message, and changes nothing in it but the dots at the start of a line, which it doubles
     /// (RFC 5321, 4.5.2).
-    async fn body(&self, stream: &mut impl Stream) -> Option<()> {
+    async fn body(
+        &self,
+        stream: &mut impl Stream,
+        source: &mut impl PieceSource,
+    ) -> Result<(), BodyFault> {
+        let mut remaining = self.message.bytes;
         let mut starts_line = true;
         let mut written = Vec::new();
-        for piece in self.transaction.message {
+        while let Some(piece) = source.next().await.map_err(BodyFault::Source)? {
+            if piece.is_empty() {
+                return Err(BodyFault::Source(SourceFault::Invalid));
+            }
+            remaining = remaining
+                .checked_sub(piece.len())
+                .ok_or(BodyFault::Source(SourceFault::Length))?;
             for block in piece.chunks(self.limits.block_bytes.get()) {
                 written.clear();
                 for &byte in block {
@@ -393,10 +494,17 @@ impl Mailing<'_> {
                     starts_line = byte == b'\n';
                 }
                 let write = write(stream, &written);
-                timeout(self.limits.block, write).await.ok()??;
+                timeout(self.limits.block, write)
+                    .await
+                    .ok()
+                    .flatten()
+                    .ok_or(BodyFault::Stream)?;
             }
         }
-        Some(())
+        if remaining != 0 {
+            return Err(BodyFault::Source(SourceFault::Length));
+        }
+        Ok(())
     }
 
     /// Writes `line` and reads the whole reply, both within `wait`. `None` for every fault.
@@ -452,7 +560,7 @@ impl Mailing<'_> {
 
     /// The results are fixed before `QUIT` is sent, and its reply is not judged. Dropping the stream closes it: a
     /// shutdown could wait for the other side without an end.
-    async fn close(self, mut stream: impl Stream, end: &End) -> Vec<Sent> {
+    async fn close(self, mut stream: impl Stream, end: &End) -> Dialogue {
         if end.quit {
             self.exchange(&mut stream, self.limits.quit, b"QUIT\r\n")
                 .await;
@@ -460,9 +568,15 @@ impl Mailing<'_> {
         self.results(end.sent)
     }
 
-    fn results(self, others: Sent) -> Vec<Sent> {
-        let own = self.own.into_iter();
-        own.map(|own| own.unwrap_or(others)).collect()
+    fn results(self, others: Sent) -> Dialogue {
+        Dialogue {
+            sent: self
+                .own
+                .into_iter()
+                .map(|own| own.unwrap_or(others))
+                .collect(),
+            source_fault: self.source_fault,
+        }
     }
 }
 
@@ -533,33 +647,81 @@ async fn write(stream: &mut impl Stream, bytes: &[u8]) -> Option<()> {
 /// What is refused before a byte is sent, in the order of SCR-098, decision 7. Gives whether the message has a byte
 /// above `0x7F`.
 pub(crate) fn check(transaction: &Transaction<'_>) -> Result<bool, Unfit> {
-    let name = transaction.name;
+    check_envelope(transaction.envelope())?;
+    Ok(check_message(transaction.message)?.has_8bit)
+}
+
+fn check_envelope(envelope: Envelope<'_>) -> Result<(), Unfit> {
+    let name = envelope.name;
     if !(1..=LONGEST_NAME).contains(&name.len()) || !name.iter().all(u8::is_ascii_graphic) {
         return Err(Unfit::Name);
     }
-    if transaction.recipients.is_empty() {
+    if envelope.recipients.is_empty() {
         return Err(Unfit::NoRecipient);
     }
-    if !is_path(transaction.sender) {
+    if !is_path(envelope.sender) {
         return Err(Unfit::Sender);
     }
     let is_bad = |path: &&[u8]| path.is_empty() || !is_path(path);
-    if let Some(place) = transaction.recipients.iter().position(is_bad) {
+    if let Some(place) = envelope.recipients.iter().position(is_bad) {
         return Err(Unfit::Recipient(place));
     }
-    let mut has_8bit = false;
-    let mut last = 0;
-    for &byte in transaction.message.into_iter().flatten() {
-        if (last == b'\r') != (byte == b'\n') {
+    Ok(())
+}
+
+fn check_message(pieces: [&[u8]; 2]) -> Result<CheckedMessage, Unfit> {
+    let mut check = MessageCheck::default();
+    for piece in pieces {
+        check = check.write(piece)?;
+    }
+    check.finish()
+}
+
+/// Validation state for the first pass, with one previous byte across pieces.
+#[derive(Default)]
+pub(crate) struct MessageCheck {
+    bytes: usize,
+    last: u8,
+    has_8bit: bool,
+}
+
+pub(crate) struct CheckedMessage {
+    bytes: usize,
+    has_8bit: bool,
+}
+
+impl CheckedMessage {
+    /// Includes a separately supplied signature prefix. Its final CRLF preserves the validated message boundary.
+    pub(crate) fn with_prefix(self, prefix: &[u8]) -> Result<Self, Unfit> {
+        let prefix = MessageCheck::default().write(prefix)?.finish()?;
+        Ok(Self {
+            bytes: self.bytes.checked_add(prefix.bytes).ok_or(Unfit::Message)?,
+            has_8bit: self.has_8bit || prefix.has_8bit,
+        })
+    }
+}
+
+impl MessageCheck {
+    pub(crate) fn write(mut self, piece: &[u8]) -> Result<Self, Unfit> {
+        self.bytes = self.bytes.checked_add(piece.len()).ok_or(Unfit::Message)?;
+        for &byte in piece {
+            if (self.last == b'\r') != (byte == b'\n') {
+                return Err(Unfit::Message);
+            }
+            self.has_8bit |= !byte.is_ascii();
+            self.last = byte;
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn finish(self) -> Result<CheckedMessage, Unfit> {
+        if self.last != b'\n' {
             return Err(Unfit::Message);
         }
-        has_8bit |= !byte.is_ascii();
-        last = byte;
-    }
-    if last == b'\n' {
-        Ok(has_8bit)
-    } else {
-        Err(Unfit::Message)
+        Ok(CheckedMessage {
+            bytes: self.bytes,
+            has_8bit: self.has_8bit,
+        })
     }
 }
 
@@ -571,3 +733,6 @@ fn is_path(path: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod pieces_tests;

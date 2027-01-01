@@ -104,5 +104,8 @@ async fn another_uid_at_the_socket_gets_no_byte() {
     assert!(refused.is_err());
     let output = daemon.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&output.stdout);
-    assert!(said.lines().any(|line| line.ends_with("bytes: 0")), "{said}");
+    assert!(
+        said.lines().any(|line| line.ends_with("bytes: 0")),
+        "{said}"
+    );
 }

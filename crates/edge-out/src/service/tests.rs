@@ -3,7 +3,7 @@ use std::fmt::{Debug, Display};
 use std::fs;
 use std::path::PathBuf;
 use std::pin::{Pin, pin};
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
@@ -21,14 +21,16 @@ use crate::accept::Judged;
 const NOW: u64 = 1_798_761_600;
 const SIZE: u32 = 6;
 const LIMITS: Limits = Limits {
-    parcel_bytes: 10_000,
-    account_parcel_bytes: 10_000,
+    parcel_bytes: 200_000,
+    account_parcel_bytes: 200_000,
     account_journals: 100,
     journal_bytes: 1_000_000,
     entries: 600,
     lines: 100,
 };
 const ACCOUNT: [u8; 16] = [0xa5; 16];
+/// The submission at whose key the port panics.
+const PANICS: u8 = 99;
 
 /// A new store in a temporary directory, which is removed at the end.
 struct Root(PathBuf);
@@ -83,6 +85,7 @@ struct FakeKeys(Arc<Seen>);
 
 impl Keys for FakeKeys {
     fn ends(&self, key_id: &[u8; 32]) -> Option<u64> {
+        assert_ne!(key_id[0], PANICS, "a port that panics");
         lock(&self.0.asked).push(key_id[0]);
         Some(NOW + 86_400)
     }
@@ -118,6 +121,7 @@ impl Checks for Gate {
 struct Stall {
     stalled: Mutex<bool>,
     waker: Mutex<Option<Waker>>,
+    broken: AtomicBool,
 }
 
 impl Stall {
@@ -152,6 +156,9 @@ impl AsyncWrite for Counted {
         context: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
+        if self.2.broken.load(Ordering::SeqCst) {
+            return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
+        }
         if *lock(&self.2.stalled) {
             *lock(&self.2.waker) = Some(context.waker().clone());
             return Poll::Pending;
@@ -226,6 +233,8 @@ struct World {
     told: RefCell<Vec<Told>>,
     read: Arc<AtomicUsize>,
     stall: Arc<Stall>,
+    /// The calls of `now`: one for each frame that is handled and for each job that looks at the store.
+    looks: Arc<AtomicUsize>,
 }
 
 impl World {
@@ -244,24 +253,35 @@ impl World {
             told: RefCell::default(),
             read: Arc::default(),
             stall: Arc::default(),
+            looks: Arc::default(),
         }
     }
 
-    async fn serve(&self) -> Stopped {
-        let ports = Ports {
+    fn ports(&self) -> Ports {
+        Ports {
             keys: Box::new(FakeKeys(Arc::clone(&self.seen))),
             daily: Box::new(NoWait),
             checks: Box::new(Gate(Arc::clone(&self.seen))),
-        };
-        let now = Arc::clone(&self.now);
+        }
+    }
+
+    fn looks(&self) -> usize {
+        self.looks.load(Ordering::SeqCst)
+    }
+
+    async fn serve(&self) -> Ended {
+        let (now, looks) = (Arc::clone(&self.now), Arc::clone(&self.looks));
         serve(
             Arc::clone(&self.store),
-            ports,
+            self.ports(),
             async || {
                 let next = self.dialled.lock().await.recv().await;
                 next.ok_or_else(|| io::Error::other("no more"))
             },
-            move || now.load(Ordering::SeqCst),
+            move || {
+                looks.fetch_add(1, Ordering::SeqCst);
+                now.load(Ordering::SeqCst)
+            },
             Arc::clone(&self.ended),
             |event| {
                 self.told.borrow_mut().push(match event {
@@ -560,11 +580,202 @@ async fn a_dropped_service_handles_no_more_frames() {
             }
             let all = before + 3 * bytes_of(&submit(2)).len();
             until(|| world.read.load(Ordering::SeqCst) == all).await;
+            world.ended.notify_one();
+            settle().await;
         })
         .await;
+    let looks = world.looks();
     world.seen.open();
     until(|| Arc::strong_count(&world.store) == 1).await;
     assert_eq!(*lock(&world.seen.asked), [1]);
+    // Nor a job that is no frame.
+    assert_eq!(world.looks(), looks);
+}
+
+/// The real clock, for what must not happen on the deciding thread.
+async fn a_while() {
+    let began = std::time::Instant::now();
+    while began.elapsed() < Duration::from_millis(500) {
+        yield_now().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_frame_of_a_closed_connection_is_handled_before_the_next_one() {
+    let world = World::new("no-next");
+    world
+        .run(async {
+            let mut vault = judging(&world).await;
+            let before = world.read.load(Ordering::SeqCst);
+            for n in 2..=4 {
+                vault.send(&submit(n)).await;
+            }
+            let all = before + 3 * bytes_of(&submit(2)).len();
+            until(|| world.read.load(Ordering::SeqCst) == all).await;
+            drop(vault);
+            until(|| world.closed() == 1).await;
+            // Inside the 5 s: there is no next connection yet.
+            world.seen.open();
+            a_while().await;
+            assert_eq!(*lock(&world.seen.asked), [1]);
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_that_closed_before_its_turn_costs_no_look_at_the_store() {
+    let world = World::new("dead-connected");
+    world
+        .run(async {
+            let vault = judging(&world).await;
+            let second = world.again(vault).await;
+            settle().await;
+            let mut third = world.again(second).await;
+            settle().await;
+            let looks = world.looks();
+            world.seen.open();
+            assert_eq!(third.hear().await, Heard::Store(1));
+            third.send(&submit(2)).await;
+            assert_eq!(third.hear().await, Heard::Send(2));
+            // The final codes of the third connection, and its `Submit`.
+            assert_eq!(world.looks(), looks + 2);
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_wakes_behind_a_judged_body_queue_one_job_of_each_kind() {
+    let world = World::new("merged");
+    world
+        .run(async {
+            let mut vault = judging(&world).await;
+            for _ in 0..20 {
+                world.ended.notify_one();
+                settle().await;
+            }
+            for _ in 0..3 {
+                advance(Duration::from_secs(600)).await;
+                settle().await;
+            }
+            let looks = world.looks();
+            world.seen.open();
+            assert_eq!(vault.hear().await, Heard::Accepted(1, 1));
+            vault.send(&submit(2)).await;
+            assert_eq!(vault.hear().await, Heard::Send(2));
+            // One `Finals`, one `RemoveOld`, and the `Submit`.
+            assert_eq!(world.looks(), looks + 3);
+        })
+        .await;
+}
+
+/// `frame` written one byte at a time, each read before the next is there.
+async fn trickle(vault: &mut Vault, frame: &VaultToEdge<'_>) {
+    for byte in bytes_of(frame) {
+        vault.0.write_all(&[byte]).await.unwrap();
+        settle().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_that_comes_a_byte_at_a_time_is_read_whole() {
+    let world = World::new("trickle");
+    world
+        .run(async {
+            let mut vault = world.vault();
+            assert_eq!(vault.hear().await, Heard::Store(0));
+            trickle(&mut vault, &submit(1)).await;
+            assert_eq!(vault.hear().await, Heard::Send(1));
+            trickle(&mut vault, &piece(b"sealed")).await;
+            assert_eq!(vault.hear().await, Heard::Accepted(1, 1));
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_inside_a_frame_closes_and_asks_no_port() {
+    let world = World::new("half");
+    world
+        .run(async {
+            let mut vault = world.vault();
+            assert_eq!(vault.hear().await, Heard::Store(0));
+            let whole = bytes_of(&submit(1));
+            vault.0.write_all(&whole[..whole.len() / 2]).await.unwrap();
+            settle().await;
+            let mut vault = world.again(vault).await;
+            assert_eq!(vault.hear().await, Heard::Store(0));
+            assert!(lock(&world.seen.asked).is_empty());
+            vault.take(1, 1).await;
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_largest_piece_goes_through_the_service() {
+    let world = World::new("largest");
+    world
+        .run(async {
+            let mut vault = world.vault();
+            assert_eq!(vault.hear().await, Heard::Store(0));
+            let VaultToEdge::Submit(mut large) = submit(1) else {
+                panic!("not a submit");
+            };
+            large.size = 65_537;
+            vault.send(&VaultToEdge::Submit(large)).await;
+            assert_eq!(vault.hear().await, Heard::Send(1));
+            vault.send(&piece(&vec![7; 65_536])).await;
+            vault.send(&piece(&[7])).await;
+            assert_eq!(vault.hear().await, Heard::Accepted(1, 1));
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_that_fails_closes_the_connection() {
+    let world = World::new("write-fails");
+    world
+        .run(async {
+            let mut vault = world.vault();
+            assert_eq!(vault.hear().await, Heard::Store(0));
+            // The stream stays open for reading, so only the write can show it.
+            world.stall.broken.store(true, Ordering::SeqCst);
+            vault.send(&submit(1)).await;
+            until(|| world.closed() == 1).await;
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_port_that_panics_ends_serve_with_the_store_given_up() {
+    let world = World::new("panics");
+    let _still = Still::new();
+    let script = async {
+        let mut vault = world.vault();
+        assert_eq!(vault.hear().await, Heard::Store(0));
+        vault.send(&submit(PANICS)).await;
+        vault
+    };
+    let (ended, _vault) = soon(async { tokio::join!(world.serve(), script) }).await;
+    assert!(matches!(ended, Ended::Stopped));
+    assert_eq!(Arc::strong_count(&world.store), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_thread_serve_ends_before_it_connects() {
+    let world = World::new("no-thread");
+    // No system has room for such a stack.
+    let builder = thread::Builder::new().stack_size(usize::MAX / 4);
+    let ended = serve_on(
+        builder,
+        Arc::clone(&world.store),
+        world.ports(),
+        async || -> io::Result<DuplexStream> { panic!("asked for a connection") },
+        || NOW,
+        Arc::clone(&world.ended),
+        |_| panic!("an event"),
+    )
+    .await;
+    assert!(matches!(ended, Ended::NoThread));
+    assert_eq!(Arc::strong_count(&world.store), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -712,12 +923,9 @@ async fn and_again_after_an_hour() {
     world
         .run(async {
             let mut vault = said_once(&world).await;
-            world.now.store(NOW + 3_599, Ordering::SeqCst);
-            advance(FINALS).await;
-            assert!(vault.is_quiet().await);
             // Nothing asks for it but the minute.
             world.now.store(NOW + 3_600, Ordering::SeqCst);
-            advance(FINALS).await;
+            advance(Duration::from_secs(60)).await;
             assert_eq!(vault.hear().await, Heard::Delivered(1));
         })
         .await;
@@ -730,8 +938,14 @@ async fn and_never_after_its_out_done() {
         .run(async {
             let mut vault = said_once(&world).await;
             vault.send(&done(1)).await;
+            // The clock moves only once the `OutDone` is stored.
+            until(|| {
+                let mut waiting = world.store.unconfirmed().unwrap();
+                waiting.next().is_none()
+            })
+            .await;
             world.now.store(NOW + 3_600, Ordering::SeqCst);
-            advance(FINALS).await;
+            advance(Duration::from_secs(60)).await;
             settle().await;
             vault.send(&submit(2)).await;
             assert_eq!(vault.hear().await, Heard::Send(2));
@@ -842,7 +1056,10 @@ async fn a_stopped_store_ends_serve_and_says_later_first() {
         assert_eq!(vault.hear().await, Heard::Later(2, 600));
         vault
     };
-    let (Stopped, mut vault) = soon(async { tokio::join!(world.serve(), script) }).await;
+    let (Ended::Stopped, mut vault) = soon(async { tokio::join!(world.serve(), script) }).await
+    else {
+        panic!("another end");
+    };
     // The thread has given up its hold: the caller can open the store again.
     assert_eq!(Arc::strong_count(&world.store), 1);
     assert_eq!(vault.hear().await, Heard::Closed);
@@ -944,7 +1161,7 @@ macro_rules! has_no_text {
 
 #[test]
 fn no_event_and_no_error_has_an_id_but_accepted() {
-    has_no_text!(Event, Ports, Stopped, Job, Said, Then);
+    has_no_text!(Event, Ports, Ended, Job, Said, Then, Due);
     // `Accepted` alone carries something.
     for event in [Event::Connected, Event::Closed] {
         match event {

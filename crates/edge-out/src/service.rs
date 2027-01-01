@@ -9,7 +9,7 @@
 
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -53,8 +53,13 @@ pub struct Ports {
     pub checks: Box<dyn Checks + Send + Sync>,
 }
 
-/// The store has stopped: the caller drops it and opens it again, or exits.
-pub struct Stopped;
+/// Why [`serve`] ended.
+pub enum Ended {
+    /// The store has stopped, or a port has panicked: the caller drops the store and opens it again, or exits.
+    Stopped,
+    /// No thread could be made. Nothing was connected and nothing said; the store is as it was.
+    NoThread,
+}
 
 /// Work for the deciding thread, done in this order.
 enum Job {
@@ -64,6 +69,13 @@ enum Job {
     Frame(u64, Vec<u8>, OwnedSemaphorePermit),
     Finals,
     RemoveOld,
+}
+
+/// Which jobs that are no frames wait already: at most one of each kind does.
+#[derive(Default)]
+struct Due {
+    finals: AtomicBool,
+    remove_old: AtomicBool,
 }
 
 /// What the deciding thread returns.
@@ -86,16 +98,7 @@ fn present(of: u64, live: u64) -> bool {
     of == live
 }
 
-/// Zeroes the present connection when [`serve`] is dropped, so that the thread handles nothing more.
-struct Live(Arc<AtomicU64>);
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        self.0.store(0, Ordering::SeqCst);
-    }
-}
-
-/// Serves until the store has stopped. `connect` opens one connection; `now` is seconds since 1970 UTC; `ended` is
+/// Serves until the store has stopped, or not at all if no thread can be made. `connect` opens one connection; `now` is seconds since 1970 UTC; `ended` is
 /// woken, by `notify_one`, when a message got its end.
 ///
 /// A dropped future leaves the thread to end what it is handling; it then drops its hold on the store.
@@ -106,39 +109,55 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send>(
     now: impl Fn() -> u64 + Send + Sync + 'static,
     ended: Arc<Notify>,
     event: impl Fn(Event),
-) -> Stopped {
+) -> Ended {
+    let builder = thread::Builder::new();
+    serve_on(builder, store, ports, connect, now, ended, event).await
+}
+
+/// [`serve`] with the thread to be made by `builder`.
+async fn serve_on<S: AsyncRead + AsyncWrite + Unpin + Send>(
+    builder: thread::Builder,
+    store: Arc<Store>,
+    ports: Ports,
+    connect: impl AsyncFn() -> io::Result<S>,
+    now: impl Fn() -> u64 + Send + Sync + 'static,
+    ended: Arc<Notify>,
+    event: impl Fn(Event),
+) -> Ended {
     let (jobs, queue) = unbounded_channel();
     // A write that stalls stops the deciding: at most one result waits behind the one that is being written.
     let (say, mut said) = channel(1);
-    let live = Live(Arc::new(AtomicU64::new(0)));
-    let present_one = Arc::clone(&live.0);
-    thread::spawn(move || {
-        let last = decide(&store, &ports, &now, &present_one, queue, &say);
-        // The caller opens the store again: this hold on it is given up before the caller hears.
-        drop(store);
-        if let Some(last) = last {
+    let live = Arc::new(AtomicU64::new(0));
+    let due = Arc::new(Due::default());
+    let (present_one, waiting) = (Arc::clone(&live), Arc::clone(&due));
+    let thread = builder.spawn(move || {
+        // `decide` owns the store, so the hold on it is given up before the caller hears the end.
+        if let Some(last) = decide(store, &ports, &now, &present_one, &waiting, queue, &say) {
             say.blocking_send(last).ok();
         }
     });
+    if thread.is_err() {
+        return Ended::NoThread;
+    }
     let slots = Arc::new(Semaphore::new(READ_AHEAD));
     let connections = async {
         for connection in 1_u64.. {
             let stream = tokio::select! {
                 stream = connect() => stream,
-                _ = pass(&mut said, None::<&mut S>, &live.0, &event) => return,
+                _ = pass(&mut said, None::<&mut S>, &live, &event) => return,
             };
             if let Ok(stream) = stream {
-                live.0.store(connection, Ordering::SeqCst);
+                live.store(connection, Ordering::SeqCst);
                 // A thread that has ended is heard of in `pass`.
                 jobs.send(Job::Connected(connection)).ok();
                 event(Event::Connected);
                 let (mut from, mut to) = tokio::io::split(stream);
                 let stopped = tokio::select! {
                     biased;
-                    stopped = pass(&mut said, Some(&mut to), &live.0, &event) => stopped,
+                    stopped = pass(&mut said, Some(&mut to), &live, &event) => stopped,
                     () = reading(&mut from, &jobs, &slots, connection) => false,
                 };
-                live.0.store(0, Ordering::SeqCst);
+                live.store(0, Ordering::SeqCst);
                 event(Event::Closed);
                 if stopped {
                     return;
@@ -146,15 +165,15 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send>(
             }
             tokio::select! {
                 () = sleep(RECONNECT) => {}
-                _ = pass(&mut said, None::<&mut S>, &live.0, &event) => return,
+                _ = pass(&mut said, None::<&mut S>, &live, &event) => return,
             }
         }
     };
     tokio::select! {
         () = connections => {}
-        () = ticks(&jobs, &ended) => {}
+        () = ticks(&jobs, &due, &ended) => {}
     }
-    Stopped
+    Ended::Stopped
 }
 
 /// Writes what the thread returns for the present connection. `true`: the store has stopped. `false`: the
@@ -225,29 +244,36 @@ async fn next<R: AsyncRead + Unpin>(from: &mut R) -> Option<Vec<u8>> {
 }
 
 /// Asks the thread for the final codes and for the removal of what is old. It never ends.
-async fn ticks(jobs: &UnboundedSender<Job>, ended: &Notify) {
+async fn ticks(jobs: &UnboundedSender<Job>, due: &Due, ended: &Notify) {
     let mut finals = interval_at(Instant::now() + FINALS, FINALS);
     let mut old = interval_at(Instant::now() + REMOVE_OLD, REMOVE_OLD);
     loop {
-        let job = tokio::select! {
-            () = ended.notified() => Job::Finals,
-            _ = finals.tick() => Job::Finals,
-            _ = old.tick() => Job::RemoveOld,
+        let (waits, job) = tokio::select! {
+            () = ended.notified() => (&due.finals, Job::Finals),
+            _ = finals.tick() => (&due.finals, Job::Finals),
+            _ = old.tick() => (&due.remove_old, Job::RemoveOld),
         };
-        jobs.send(job).ok();
+        if !waits.swap(true, Ordering::SeqCst) {
+            jobs.send(job).ok();
+        }
     }
 }
 
 /// The deciding thread. Gives what is still to be said when the store has stopped, and `None` when [`serve`] is gone.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the hold on the store is to end with this call"
+)]
 fn decide(
-    store: &Store,
+    store: Arc<Store>,
     ports: &Ports,
     now: &impl Fn() -> u64,
     live: &AtomicU64,
+    due: &Due,
     mut jobs: UnboundedReceiver<Job>,
     say: &Sender<Said>,
 ) -> Option<Said> {
-    let mut taker = Taker::new(store, &*ports.keys, &*ports.daily, &*ports.checks);
+    let mut taker = Taker::new(&store, &*ports.keys, &*ports.daily, &*ports.checks);
     // The connection that `taker` knows of.
     let mut serving = 0;
     let said = |connection, bytes, accepted, then| Said {
@@ -257,8 +283,15 @@ fn decide(
         then,
     };
     while let Some(job) = jobs.blocking_recv() {
+        // `serve` is gone: nothing that waits is done any more.
+        if say.is_closed() {
+            break;
+        }
         let result = match job {
             Job::Connected(connection) => {
+                if !present(connection, live.load(Ordering::SeqCst)) {
+                    continue;
+                }
                 serving = connection;
                 taker.connected().and_then(|hello| {
                     let mut bytes = Vec::new();
@@ -277,11 +310,17 @@ fn decide(
                 frame(&mut taker, &bytes, now())
             }
             // For a connection that has closed, `pass` throws the codes away, and `connected` forgets them.
-            Job::Finals => taker.finals(now()).map(|codes| (codes, None)),
-            Job::RemoveOld => match store.remove_old(now()) {
-                Ok(()) => continue,
-                Err(_) => Err(Fault::Stopped(Vec::new())),
-            },
+            Job::Finals => {
+                due.finals.store(false, Ordering::SeqCst);
+                taker.finals(now()).map(|codes| (codes, None))
+            }
+            Job::RemoveOld => {
+                due.remove_old.store(false, Ordering::SeqCst);
+                match store.remove_old(now()) {
+                    Ok(()) => continue,
+                    Err(_) => Err(Fault::Stopped(Vec::new())),
+                }
+            }
         };
         match result {
             Ok((codes, accepted)) => {

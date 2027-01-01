@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::io::Read;
 
-use inkfold_pgp::{Certificate, SecretKey, seal_message};
+use inkfold_pgp::{Certificate, SecretKey};
 use pgp::composed::{Deserializable, SignedPublicKey, SignedSecretKey};
 use pgp::packet::{PacketParser, SignatureType};
 use pgp::ser::Serialize;
@@ -13,7 +13,7 @@ use pgp::types::{Fingerprint, KeyDetails};
 use crate::keys::{
     both_forms, packet, revoke_primary_key, rotated_key, sign_subkey_of, with_header,
 };
-use crate::support::{MARKER, TEXT, budget, only_subkey, open};
+use crate::support::{MARKER, TEXT, budget, only_subkey, open, seal_into, smallest};
 
 /// The first byte, which holds the tag, and the body.
 type Packet = (u8, Vec<u8>);
@@ -143,8 +143,7 @@ fn nothing_in_an_accepted_key_is_dropped_and_a_revoked_subkey_stays_revoked() {
             &kept.to_bytes().unwrap(),
             kept.public_subkeys.iter().map(KeyDetails::fingerprint),
         );
-        let mut seipd = Vec::new();
-        if let Ok(pkesk) = seal_message(&certificate, false, TEXT, &mut seipd) {
+        if let Ok((pkesk, seipd)) = seal_into(&certificate, false, TEXT, smallest(TEXT)) {
             let opened = open(&pkesk, &seipd, &revoked);
             assert!(
                 opened.is_err(),

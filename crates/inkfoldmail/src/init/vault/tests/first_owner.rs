@@ -523,6 +523,33 @@ fn one_or_two_domains_found_once_with_a_matching_invitation_under_both_locks() {
 }
 
 #[test]
+fn the_invitation_names_the_account_and_key_given_to_found() {
+    let identity = SigningKey::from_seed(&random_secret::<32>().unwrap());
+    let domains = ["example.test".to_owned()];
+    let inputs = inputs(&identity, &domains);
+    let install = Install {
+        id: random_id().unwrap(),
+        name: inputs.name.to_owned(),
+        identity_pub: identity.public_half(),
+        access_mode: inputs.mode,
+        created: i64::try_from(NOW).unwrap(),
+    };
+    let (owner, text) = prepare_invite(&inputs, &install).unwrap();
+    let mut secret = Zeroizing::new([0; 16]);
+    let decoded = read_invite(&text, &mut secret).unwrap();
+    assert!(decoded.account_id.0 == owner.account.0);
+    let seed = invite_seed(&secret, &decoded.account_id.0).unwrap();
+    let key = SigningKey::from_seed((&*seed).try_into().unwrap());
+    assert!(key.public_half() == owner.key);
+    assert!(!owner.has_folder);
+    assert!(owner.role == Role::Owner);
+    assert!(owner.login == inputs.login);
+    assert!(owner.quota == inputs.quota);
+    assert!(owner.outbound_per_day == inputs.outbound);
+    assert!(owner.lifetime == inputs.lifetime);
+}
+
+#[test]
 fn both_daemon_locks_are_required_before_opening_a_database() {
     let identity = SigningKey::from_seed(&random_secret::<32>().unwrap());
     let domains = ["example.test".to_owned()];

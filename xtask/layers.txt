@@ -125,7 +125,8 @@ names inkfold-tenancy Routes vault-core edge-spool edge-smtpd
 # Card T32c8: what `Routes::read` gives, with the key in it. No other crate names these yet. The word `Routing` in
 # inkfold-wire is a variant of its own; that crate may not depend on this one. A list cannot be empty, so the line for
 # `Routed` names the crate that defines it.
-names inkfold-tenancy Routing inkfold-wire
+# inkfold-jmap (card T19a2) names the variant `Property::Routing` of inkfold-wire. It cannot make the type of this crate: only `Routes::read` gives one, and the line for `Routes` keeps that to vault-core.
+names inkfold-tenancy Routing inkfold-wire inkfold-jmap
 names inkfold-tenancy Routed inkfold-tenancy
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core

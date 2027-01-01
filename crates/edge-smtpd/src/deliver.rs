@@ -147,8 +147,7 @@ impl Delivery<'_> {
     /// Steps 3 to 11 of R5, in their order. `Ok` only for `HandedOver::Stored`.
     async fn run(self, authentication: Authentication, end_of_data: Instant) -> Result<(), No> {
         let edge = self.edge;
-        let since = end_of_data.elapsed().as_secs();
-        let received_hour = (edge.now)().saturating_sub(since) / 3600;
+        let received_hour = hour((edge.now)(), end_of_data.elapsed());
         let staging = match self.state {
             State::Staging(staging) => staging,
             // Its line is written. The session does not come here.
@@ -173,7 +172,7 @@ impl Delivery<'_> {
             authentication: &authentication,
             checked: &checked,
             peer: self.peer,
-            received_hour: u32::try_from(received_hour).unwrap_or(u32::MAX),
+            received_hour,
         };
         let deadlines = deadlines(Some(end_of_data + COMMIT_WITHIN));
         match record::deliver(&edge.sealing, received, staged, deadlines).await {
@@ -188,6 +187,12 @@ impl Delivery<'_> {
             Delivered::Failed => Err((Outcome::Failed, "sealing failed")),
         }
     }
+}
+
+/// The hour of the edge's clock when the end of the data was read, `since` ago.
+fn hour(now: u64, since: Duration) -> u32 {
+    let then = now.saturating_sub(since.as_secs());
+    u32::try_from(then / 3600).unwrap_or(u32::MAX)
 }
 
 fn not_staged(why: NotStaged) -> No {

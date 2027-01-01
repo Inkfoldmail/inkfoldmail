@@ -1327,6 +1327,12 @@ async fn the_hand_over_keeps_its_time() {
 }
 
 #[test]
+fn the_hour_is_that_of_the_end_of_the_data() {
+    assert_eq!(hour(NOW + 5, Duration::ZERO), 499_584);
+    assert_eq!(hour(NOW + 5, Duration::from_secs(10)), 499_583);
+}
+
+#[test]
 fn the_times_of_r7() {
     let end = Instant::now();
     let times = deadlines(Some(end + COMMIT_WITHIN));

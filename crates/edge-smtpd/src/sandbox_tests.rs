@@ -20,10 +20,13 @@ use crate::sandbox::linux::{self, FLOOR};
 use crate::sandbox::{Abi, Refused, View};
 
 mod attempts;
+mod keys;
 mod starts;
 mod work;
 
 const ROUTES: &str = "routes";
+/// Beside `routes` in the view (card T33c). Not one of [`ALL`], whose places the tests of one missing place take.
+const KEYS: &str = "keys";
 const SPOOL: &str = "spool-smtpd";
 const KEYD: &str = "keyd-smtpd";
 /// The view.
@@ -52,6 +55,7 @@ fn the_program() {
     match &*does {
         "the version" => println!("\nresult: {}", kernel()),
         "the daemon" => work::daemon(&root),
+        "the key bundles" => keys::check_confined(&root),
         "the lines of the versions" => starts::log_each_version(),
         "a start behind a wall" => starts::behind_a_wall(&root),
         attempt => attempts::try_it(attempt, &root),
@@ -79,8 +83,9 @@ fn confine_with(
     unlisted: SeccompAction,
 ) -> Result<Abi, Refused> {
     let [routes, spool, keyd] = places.map(|place| root.join(place));
+    let bundles = root.join(KEYS);
     let view = View {
-        read_only: &[&routes],
+        read_only: &[&routes, &bundles],
         calls: [&spool, &keyd],
         dns_port,
     };
@@ -109,7 +114,7 @@ impl Place {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let place = Self(format!("/tmp/t28c-{}-{number}", std::process::id()).into());
         fs::create_dir(&place.0).unwrap();
-        for directory in [ROUTES, SPOOL, KEYD, OUTSIDE, HERE] {
+        for directory in [ROUTES, KEYS, SPOOL, KEYD, OUTSIDE, HERE] {
             fs::create_dir(place.0.join(directory)).unwrap();
             fs::write(place.0.join(directory).join("file"), directory).unwrap();
         }

@@ -93,6 +93,11 @@ fn entries(verified: &Verified) -> Vec<Dkim> {
     verified.dkim().map_or_default(<[_]>::to_vec)
 }
 
+/// The `edge.seal_keys` of an install that has none.
+fn no_seal_key() -> SealKeys {
+    SealKeys::new(&[]).ok().unwrap()
+}
+
 /// The keys of an install with so many domains, each in its place.
 pub fn keys(domains: u8) -> Vec<Vec<u8>> {
     let start = [P256.pkcs8(PORT_25_SEED), ED25519.pkcs8_of(LINK_SEED)];
@@ -128,6 +133,7 @@ fn program() {
         File::from(stdin),
         &entries(&verified),
         verified.link().ok().unwrap(),
+        &no_seal_key(),
     );
     let code = match unlocked {
         Ok(_) => 0,
@@ -174,7 +180,8 @@ fn inv_2_without_the_feature_valid_keys_are_not_read() {
     let (dkim, link) = (entries(&verified), verified.link().ok().unwrap());
     let stdin = piped(bytes.clone());
     let mut kept = stdin.try_clone().unwrap();
-    assert_eq!(unlock(stdin, &dkim, link).err(), Some(Locked::NoWay));
+    let refused = unlock(stdin, &dkim, link, &no_seal_key()).err();
+    assert_eq!(refused, Some(Locked::NoWay));
     let mut left = Vec::new();
     kept.read_to_end(&mut left).unwrap();
     assert!(left == bytes, "the input was read");

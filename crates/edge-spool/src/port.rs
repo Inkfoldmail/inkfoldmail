@@ -22,6 +22,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep_until};
 
+use crate::keys::Keys;
 use crate::link::{NotRead, NotWhole, Port, SpoolStopped, unless_stopped};
 use crate::routes::Inbox;
 use crate::service::Calls;
@@ -68,6 +69,8 @@ pub struct SpoolPort {
     one_reading: Arc<Semaphore>,
     /// The Directory that waits to be checked and stored.
     directories: Arc<Inbox>,
+    /// Where a `KeyBundle` waits to be checked and stored. Without it one is dropped.
+    keys: Option<Arc<Keys>>,
 }
 
 struct Shared {
@@ -381,8 +384,15 @@ impl SpoolPort {
                 to_work: Notify::new(),
             }),
             one_reading: Arc::new(Semaphore::new(1)),
+            keys: None,
             directories: Arc::default(),
         }
+    }
+
+    /// Gives each `KeyBundle` of the link to `keys`.
+    pub fn with_keys(mut self, keys: Arc<Keys>) -> Self {
+        self.keys = Some(keys);
+        self
     }
 
     /// Where [`Port::directory`] puts what [`crate::routes::work`] takes.
@@ -572,8 +582,11 @@ impl Port for SpoolPort {
         self.shared.stop.raised().await;
     }
 
-    /// Nobody takes one yet.
-    fn key_bundle(&self, _signed: &[u8]) {}
+    fn key_bundle(&self, signed: &[u8]) {
+        if let Some(keys) = &self.keys {
+            keys.put(signed);
+        }
+    }
 
     fn directory(&self, signed: &[u8]) {
         self.directories.put(signed);

@@ -1271,6 +1271,11 @@ mod tests {
                     "inkfold-store",
                     include_str!("../../crates/inkfold-store/src/lib.rs"),
                 ),
+                // Card T26c1: `PushHandles` is defined here.
+                source(
+                    "inkfold-store",
+                    include_str!("../../crates/inkfold-store/src/database/push.rs"),
+                ),
                 source(package, text),
             ];
             // Every other owner defines its words, so that a new `names` line of another crate cannot break this test.
@@ -1289,6 +1294,8 @@ mod tests {
             ("SetQuotaLimit", "vault-core", "inkfoldmail-admin"),
             ("AuthContext", "inkfold-jmap", "inkfold-ingest"),
             ("AccountDbPool", "vault-core", "inkfold-jmap"),
+            // The third exception to the account-data rule: `inkfold-ingest` hands the handles on and cannot open them.
+            ("PushHandles", "vault-core", "inkfold-ingest"),
         ] {
             let text = format!("fn f() {{ {word} }}");
             assert_eq!(found(allowed, &text), [""; 0], "{word}");

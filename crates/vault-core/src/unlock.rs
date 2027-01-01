@@ -1,6 +1,6 @@
 //! Step 6 of the start: the link's private key (SCR-074, part 2). Only a test install has a way to get it, from standard
 //! input, and only a build with the feature `test-install` contains it. **This is no format for keys at rest.** The key
-//! is checked and dropped: card T20d2 has the link that uses it.
+//! is checked and handed to the link (card T20d2).
 //!
 //! Not reviewed by a cryptographer. For disposable test keys only.
 
@@ -8,16 +8,23 @@ use std::fs::File;
 #[cfg(feature = "test-install")]
 use std::io::{ErrorKind, Read};
 
+#[cfg(feature = "test-install")]
+use inkfold_config::{Error, Verified};
 use inkfold_config::{Link, TEST_MARKER};
 use inkfold_obs::{error, warn};
+
+use crate::edge_link::Key;
 #[cfg(feature = "test-install")]
 use rustls::crypto::aws_lc_rs::sign::any_eddsa_type;
 #[cfg(feature = "test-install")]
-use rustls::pki_types::PrivatePkcs8KeyDer;
+use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 #[cfg(feature = "test-install")]
 use rustls::sign::CertifiedKey;
 #[cfg(feature = "test-install")]
 use zeroize::Zeroizing;
+
+#[cfg(feature = "test-install")]
+use crate::http::tls::p256;
 
 /// Why there are no keys, in the order of SCR-074, part 2, rule 7. It does not say what was read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +44,9 @@ pub enum Locked {
     KeyRefused,
     #[cfg(feature = "test-install")]
     OtherLinkKey,
+    #[cfg(feature = "test-install")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls unlock_both"))]
+    OtherClientKey,
 }
 
 impl Locked {
@@ -73,6 +83,12 @@ impl Locked {
                     "refusing to start: the key of the link is not that of the configured certificate"
                 );
             }
+            #[cfg(feature = "test-install")]
+            Self::OtherClientKey => {
+                error!(
+                    "refusing to start: the key for clients is not that of the configured certificate"
+                );
+            }
         }
     }
 }
@@ -92,7 +108,7 @@ pub fn log_marker() {
 
 /// Refuses, and does not read `input`.
 #[cfg(not(feature = "test-install"))]
-pub fn unlock(_input: File, _link: &Link) -> Result<(), Locked> {
+pub fn unlock(_input: File, _link: &Link) -> Result<Key, Locked> {
     Err(Locked::NoWay)
 }
 
@@ -101,7 +117,7 @@ pub fn unlock(_input: File, _link: &Link) -> Result<(), Locked> {
 /// `input` is a copy of the descriptor of standard input, and never `std::io::stdin()`, which reads into a buffer of
 /// its own that nobody wipes.
 #[cfg(feature = "test-install")]
-pub fn unlock(input: File, link: &Link) -> Result<(), Locked> {
+pub fn unlock(input: File, link: &Link) -> Result<Key, Locked> {
     let bytes = read(input, BUDGET)?;
     let items = items(&bytes, BUDGET)?;
     let [key] = &*items else {
@@ -111,9 +127,55 @@ pub fn unlock(input: File, link: &Link) -> Result<(), Locked> {
     let key = any_eddsa_type(&PrivatePkcs8KeyDer::from(*key)).map_err(|_| Locked::KeyRefused)?;
     let certificate = vec![link.vault_certificate.clone().into()];
     // An answer that says "unknown" is a refusal too.
-    CertifiedKey::new(certificate, key)
+    let key = CertifiedKey::new(certificate, key);
+    key.keys_match().map_err(|_| Locked::OtherLinkKey)?;
+    Ok(std::sync::Arc::new(key))
+}
+
+/// The certificate of the listener for clients, for step 2 of the start in a test install: without the table `client`
+/// or the field there is no start (SCR-112, decision 2).
+///
+/// # Errors
+/// [`Error::Value`], as for any field that is missing.
+#[cfg(feature = "test-install")]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls it in step 2"))]
+pub fn client_certificate(config: &Verified) -> Result<Vec<u8>, Error> {
+    config.client()?.certificate.clone().ok_or(Error::Value)
+}
+
+/// Step 6 with the listener for clients (SCR-112, decision 1): exactly two items, the link's key and then the key for
+/// clients, ECDSA P-256. Both are of their kind before either is matched to its certificate (decision 3). Gives the
+/// key for clients in PKCS #8, wiped when it is dropped, for [`config`](crate::http::tls::config).
+///
+/// Not wired: it takes the place of [`unlock`] when the start has the certificate (card T20d3).
+///
+/// # Errors
+/// As [`Locked`] says.
+#[cfg(feature = "test-install")]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls it in step 6"))]
+pub fn unlock_both(
+    input: File,
+    link: &Link,
+    certificate: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, Locked> {
+    let bytes = read(input, BUDGET)?;
+    let items = items(&bytes, BUDGET)?;
+    let [link_key, client_item] = &*items else {
+        return Err(Locked::WrongCount);
+    };
+    let link_key =
+        any_eddsa_type(&PrivatePkcs8KeyDer::from(*link_key)).map_err(|_| Locked::KeyRefused)?;
+    // The copy has its final size and goes to the library.
+    let copy = || PrivateKeyDer::from(PrivatePkcs8KeyDer::from(client_item.to_vec()));
+    let client = p256(copy()).ok_or(Locked::KeyRefused)?;
+    let certified = vec![link.vault_certificate.clone().into()];
+    CertifiedKey::new(certified, link_key)
         .keys_match()
-        .map_err(|_| Locked::OtherLinkKey)
+        .map_err(|_| Locked::OtherLinkKey)?;
+    CertifiedKey::new(vec![certificate.to_vec().into()], client)
+        .keys_match()
+        .map_err(|_| Locked::OtherClientKey)?;
+    Ok(Zeroizing::new(client_item.to_vec()))
 }
 
 /// What the reader of the keys may take (INV-5).

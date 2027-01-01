@@ -71,6 +71,9 @@ fn the_program() {
         routes_owner: (made.uid(), made.gid()),
         directory_key: [0; 32],
         install_id: [0; 16],
+        keys: spool.with_file_name("keys"),
+        pins: Vec::new(),
+        config_version: 0,
         root: spool,
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -164,6 +167,7 @@ impl Place {
         set_mode(&root, 0o755);
         make_directory(&root.join("d"));
         make_directory(&root.join("routes"));
+        make_directory(&root.join("keys"));
         let started = AtomicUsize::new(0);
         Self { root, started }
     }

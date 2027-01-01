@@ -797,12 +797,12 @@ fn the_bytes_of_an_entry_are_those_of_the_status_file() {
     assert_eq!(size_of::<(AccountId, u64)>(), 24);
 }
 
-/// Every line of the product that names a call which evaluates the password function, by file. **If this fails, somebody
-/// evaluates it at a new place.** That has to go through `Logins::evaluate`, which counts (SCR-103); then change the
-/// number here. `login_start` is also the name of rules and questions that do not evaluate, and they are counted too.
+/// Every line of the product that names a call which evaluates the password function, by crate and file. **If this fails,
+/// somebody evaluates it at a new place.** That has to go through `Logins::evaluate`, which counts (SCR-103); then
+/// change the number here. `login_start` is also the name of rules and questions that do not evaluate, and they are counted too.
 #[test]
 fn nothing_in_the_product_evaluates_the_password_function_without_the_count() {
-    fn read(directory: &Path, found: &mut BTreeMap<(String, &'static str), usize>) {
+    fn read(crates: &Path, directory: &Path, found: &mut BTreeMap<(String, &'static str), usize>) {
         const NAMES: [&str; 5] = [
             "registration_start",
             "login_start",
@@ -817,13 +817,13 @@ fn nothing_in_the_product_evaluates_the_password_function_without_the_count() {
                 continue;
             }
             if path.is_dir() {
-                read(&path, found);
+                read(crates, &path, found);
             } else if path.extension().is_some_and(|end| end == "rs") {
                 let text = fs::read_to_string(&path).unwrap();
                 let code = text.lines().filter(|line| !line.trim().starts_with("//"));
                 for line in code {
                     for name in NAMES.iter().filter(|name| line.contains(**name)) {
-                        let file = path.file_name().unwrap().to_str().unwrap();
+                        let file = path.strip_prefix(crates).unwrap().to_str().unwrap();
                         *found.entry((file.into(), *name)).or_default() += 1;
                     }
                 }
@@ -835,7 +835,7 @@ fn nothing_in_the_product_evaluates_the_password_function_without_the_count() {
     for entry in fs::read_dir(crates).unwrap() {
         let source = entry.unwrap().path().join("src");
         if source.is_dir() {
-            read(&source, &mut found);
+            read(crates, &source, &mut found);
         }
     }
     let found: Vec<_> = found
@@ -845,23 +845,29 @@ fn nothing_in_the_product_evaluates_the_password_function_without_the_count() {
     assert_eq!(
         found,
         [
-            // The question, and what asks the budget for it. Neither evaluates by itself.
-            ("answers.rs", "login_start", 3),
             // What `vault-core` asks over the socket.
-            ("gate.rs", "login_start", 3),
-            ("guesses.rs", "login_start", 2),
+            ("inkfold-authsvc/src/gate.rs", "login_start", 3),
             // The rule, and three calls inside `evaluate`, of which one evaluates.
-            ("login.rs", "login_start", 4),
+            ("inkfold-authsvc/src/login.rs", "login_start", 4),
             // One call inside `evaluate`.
-            ("login.rs", "registration_start", 1),
-            // The client of vault-auth: it sends the question and evaluates nothing.
-            ("logins.rs", "login_start", 1),
+            ("inkfold-authsvc/src/login.rs", "registration_start", 1),
             // The two functions, and nothing else that reaches the library.
-            ("opaque.rs", "ServerLogin::start", 1),
-            ("opaque.rs", "ServerRegistration::<Suite>::start", 1),
-            ("opaque.rs", "login_start", 1),
-            ("opaque.rs", "opaque_ke", 5),
-            ("opaque.rs", "registration_start", 1),
+            ("inkfold-authsvc/src/opaque.rs", "ServerLogin::start", 1),
+            (
+                "inkfold-authsvc/src/opaque.rs",
+                "ServerRegistration::<Suite>::start",
+                1
+            ),
+            ("inkfold-authsvc/src/opaque.rs", "login_start", 1),
+            ("inkfold-authsvc/src/opaque.rs", "opaque_ke", 5),
+            ("inkfold-authsvc/src/opaque.rs", "registration_start", 1),
+            // The client half. It takes the library's client types and calls nothing of the server's.
+            ("inkfold-client/src/opaque.rs", "opaque_ke", 3),
+            // The question, and what asks the budget for it. Neither evaluates by itself.
+            ("vault-auth/src/answers.rs", "login_start", 3),
+            ("vault-auth/src/guesses.rs", "login_start", 2),
+            // The client of vault-auth: it sends the question and evaluates nothing.
+            ("vault-core/src/logins.rs", "login_start", 1),
         ]
     );
 }

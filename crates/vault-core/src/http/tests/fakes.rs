@@ -1,18 +1,19 @@
 //! The check of the caller and the work, which record every call.
 
-use std::future::pending;
+use std::future::{pending, ready};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use inkfold_authsvc::gate::Purpose;
+use inkfold_authsvc::gate::{Purpose, Signed};
+use inkfold_wire::{LoginStart, RefreshRequest};
 use tokio::task::spawn_blocking;
 use zeroize::Zeroizing;
 
 use crate::fakes::{FakeStore, MINE};
 use crate::http::answer::{Answer, Nonce, Refusal};
 use crate::http::path::Route;
-use crate::http::serve::{Caller, Checks, Ended, FirstStep, Looked, Told, Work};
+use crate::http::serve::{Caller, Checks, Ended, Finish, FirstStep, Looked, Strangers, Told, Work};
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 
 pub const NONCE: &str = "example-nonce-2";
@@ -154,6 +155,21 @@ impl World {
 
 /// An account that only the second step gives, and whether it has been looked up again since.
 pub struct Accepted(pub String, bool);
+
+// No test of this file sends a call without a token.
+impl Strangers for Arc<World> {
+    fn login_start(&self, _: LoginStart, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn login_finish(&self, _: Finish, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+
+    fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
 
 impl Checks for Arc<World> {
     type Token = String;

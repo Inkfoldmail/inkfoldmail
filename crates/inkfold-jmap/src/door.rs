@@ -5,6 +5,7 @@ use inkfold_wire::{
 };
 
 use crate::method::{ADMIN, Method};
+use crate::session::MAX_SIZE_REQUEST;
 
 #[cfg(test)]
 mod tests;
@@ -13,8 +14,9 @@ mod tests;
 pub(crate) const MAX_CALLS: usize = 16;
 /// The most objects in one call (B5.6, `maxObjectsInGet` and `maxObjectsInSet`).
 pub(crate) const MAX_OBJECTS: usize = 256;
-/// Once the answers of a request have more bytes than this, no later call is run (SCR-060, decision 2).
-const MAX_ANSWERED: usize = 8_388_608;
+/// Once the answers of a request have more bytes than this, no later call is run (SCR-060, decision 2; SCR-143). It is
+/// the share of an answer, less one full answer (SCR-061), the call ids, which one request holds, and the framing.
+const MAX_ANSWERED: usize = 16_777_216 - 8_388_608 - MAX_SIZE_REQUEST - 1_024;
 
 /// The `accountId` of an administration call (SCR-073, change 2).
 const INSTALL: &str = "install";

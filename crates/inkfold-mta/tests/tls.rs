@@ -11,6 +11,7 @@ fn every_combination_gives_what_the_table_says() {
     let table = [
         (ENFORCE, TlsaRecords::ProvedNone, TlsRequirement::Pkix),
         (ENFORCE, TlsaRecords::Unusable, TlsRequirement::Pkix),
+        (ENFORCE, TlsaRecords::NotAsked, TlsRequirement::Pkix),
         (ENFORCE, TlsaRecords::Usable, TlsRequirement::DaneAndPkix),
         (NO_ENFORCE, TlsaRecords::Usable, TlsRequirement::Dane),
         (
@@ -21,6 +22,11 @@ fn every_combination_gives_what_the_table_says() {
         (
             NO_ENFORCE,
             TlsaRecords::ProvedNone,
+            TlsRequirement::Opportunistic,
+        ),
+        (
+            NO_ENFORCE,
+            TlsaRecords::NotAsked,
             TlsRequirement::Opportunistic,
         ),
     ];
@@ -48,6 +54,7 @@ fn enforce_never_gives_opportunistic_starttls() {
         TlsaRecords::ProvedNone,
         TlsaRecords::Usable,
         TlsaRecords::Unusable,
+        TlsaRecords::NotAsked,
     ] {
         assert_ne!(
             tls_requirement(ENFORCE, tlsa),

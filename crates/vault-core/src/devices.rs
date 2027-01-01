@@ -15,11 +15,13 @@ use crate::logins::Logins;
 #[cfg(test)]
 mod tests;
 
+/// A clone is a handle on the same stores and counter.
+#[derive(Clone)]
 pub struct Devices {
     db: Arc<SystemDb>,
     logins: Logins,
     /// One counter for both cases; a label with an id would break INV-7.
-    one_store: Counter<0>,
+    one_store: Arc<Counter<0>>,
 }
 
 impl Devices {
@@ -35,7 +37,7 @@ impl Devices {
         Ok(Self {
             db,
             logins,
-            one_store,
+            one_store: Arc::new(one_store),
         })
     }
 

@@ -2,6 +2,7 @@
 //! decision 2, and its test 13a; SCR-092).
 
 use std::io::{self, IoSlice};
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{LazyLock, Mutex};
 use std::task::{Context, Poll};
@@ -928,12 +929,14 @@ struct Spying(TcpListener, bool, Arc<Mutex<Vec<usize>>>);
 impl Listener for Spying {
     type Stream = Spy;
 
-    async fn accept(&mut self) -> io::Result<Spy> {
-        Ok(Spy {
-            stream: Listener::accept(&mut self.0).await?,
+    async fn accept(&mut self) -> io::Result<(Spy, SocketAddr)> {
+        let (stream, peer) = Listener::accept(&mut self.0).await?;
+        let spy = Spy {
+            stream,
             vectored: self.1,
             seen: Arc::clone(&self.2),
-        })
+        };
+        Ok((spy, peer))
     }
 }
 

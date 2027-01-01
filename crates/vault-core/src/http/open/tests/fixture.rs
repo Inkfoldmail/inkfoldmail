@@ -24,7 +24,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::callers::Callers;
+use crate::callers::{Callers, Enrolling};
+use crate::enrol::NoEdge;
 use crate::http::api::{Api, Logins as LoginNames, Methods, NoLogin};
 use crate::http::serve::{Limits, Settings as ServerSettings, listen};
 use crate::logins::fake::{Fake, Reply as Says, answers, frame};
@@ -436,7 +437,20 @@ impl Vault {
         let read = Arc::clone(&clock);
         let read = move || read.load(Ordering::SeqCst);
         let flag = Arc::clone(&serving);
-        let callers = Callers::new(db, logins, Arc::clone(&store), flag, read, &registry);
+        let enrolling = Enrolling {
+            data: data.clone(),
+            edge: Arc::new(NoEdge),
+            locks: Arc::default(),
+        };
+        let callers = Callers::new(
+            db,
+            logins,
+            Arc::clone(&store),
+            flag,
+            read,
+            &registry,
+            enrolling,
+        );
 
         let base = BaseAddress::new(BASE).unwrap();
         let api = Api::new(base, Served::new(&[]), Nobody, Nobody);

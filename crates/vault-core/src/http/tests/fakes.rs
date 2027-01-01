@@ -5,6 +5,8 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use hyper::body::Bytes;
+use inkfold_authsvc::gate::joining::Head;
 use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_wire::{LoginStart, RefreshRequest};
 use tokio::task::spawn_blocking;
@@ -12,8 +14,11 @@ use zeroize::Zeroizing;
 
 use crate::fakes::{FakeStore, MINE};
 use crate::http::answer::{Answer, Nonce, Refusal};
+use crate::http::path::EnrolCall;
 use crate::http::path::Route;
-use crate::http::serve::{Caller, Checks, Ended, Finish, FirstStep, Looked, Strangers, Told, Work};
+use crate::http::serve::{
+    Begun, Caller, Checks, Ended, Finish, FirstStep, Joins, Looked, Run, Strangers, Told, Work,
+};
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 
 pub const NONCE: &str = "example-nonce-2";
@@ -168,6 +173,32 @@ impl Strangers for Arc<World> {
 
     fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
         ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
+
+// No test of this file calls an enrolment.
+impl Joins for Arc<World> {
+    type Joining = ();
+
+    fn before_body(
+        &self,
+        _: EnrolCall,
+        _: Head<'_>,
+    ) -> impl Future<Output = Result<Begun<()>, Told>> + Send {
+        ready(Err((Answer::Refused(Refusal::Fault), None)))
+    }
+
+    fn after_body(
+        &self,
+        (): (),
+        _: Zeroizing<Vec<u8>>,
+        _: [u8; 32],
+    ) -> impl Future<Output = (Result<Run, Answer>, Option<Nonce>)> + Send {
+        ready((Err(Answer::Refused(Refusal::Fault)), None))
+    }
+
+    fn descriptor(&self) -> Option<Bytes> {
+        None
     }
 }
 

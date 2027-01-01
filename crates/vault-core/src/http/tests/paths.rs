@@ -110,6 +110,11 @@ fn any_other_target_is_unknown() {
         "http://other/auth/login/start",
         "http://other/auth/login/finish",
         "http://other/auth/refresh",
+        "http://other/enrol/password/start",
+        "http://other/enrol/account",
+        "http://other/enrol/activate",
+        "http://other/.well-known/inkfoldmail/enrol",
+        "http://other/.well-known/inkfoldmail/install",
         "https://vault.example.org/jmap",
         "*",
     ];

@@ -7,8 +7,9 @@ pub mod api;
 mod body;
 mod ceiling;
 pub(crate) mod io;
+mod joining;
 mod open;
-mod path;
+pub(crate) mod path;
 pub(crate) mod serve;
 #[cfg(test)]
 mod tests;

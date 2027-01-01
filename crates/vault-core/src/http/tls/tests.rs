@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use hyper::body::Bytes;
+use inkfold_authsvc::gate::joining::Head;
 use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_config::{Access, Link};
 use inkfold_jmap::BaseAddress;
@@ -34,11 +36,12 @@ use tokio_rustls::client::TlsStream;
 use zeroize::Zeroizing;
 
 use super::{Refused, Tls, config, mode_allows};
-use crate::http::answer::{Answer, Refusal};
+use crate::http::answer::{Answer, Nonce, Refusal};
+use crate::http::path::EnrolCall;
 use crate::http::path::Route;
 use crate::http::serve::{
-    Caller, Checks, Ended, Finish, FirstStep, Limits, Listener, Looked, Settings, Strangers, Told,
-    Work, listen,
+    Begun, Caller, Checks, Ended, Finish, FirstStep, Joins, Limits, Listener, Looked, Run,
+    Settings, Strangers, Told, Work, listen,
 };
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 use crate::unlock::{Locked, client_certificate, unlock, unlock_both};
@@ -239,6 +242,32 @@ impl Strangers for Nothing {
     }
     fn refresh(&self, _: RefreshRequest, _: Signed<'_>) -> impl Future<Output = Told> + Send {
         ready((Answer::Refused(Refusal::Fault), None))
+    }
+}
+
+// No test of this file calls an enrolment.
+impl Joins for Nothing {
+    type Joining = ();
+
+    fn before_body(
+        &self,
+        _: EnrolCall,
+        _: Head<'_>,
+    ) -> impl Future<Output = Result<Begun<()>, Told>> + Send {
+        ready(Err((Answer::Refused(Refusal::Fault), None)))
+    }
+
+    fn after_body(
+        &self,
+        (): (),
+        _: Zeroizing<Vec<u8>>,
+        _: [u8; 32],
+    ) -> impl Future<Output = (Result<Run, Answer>, Option<Nonce>)> + Send {
+        ready((Err(Answer::Refused(Refusal::Fault)), None))
+    }
+
+    fn descriptor(&self) -> Option<Bytes> {
+        None
     }
 }
 
@@ -725,7 +754,7 @@ fn a_write_before_any_read_runs_the_handshake() {
             certificate,
         };
         let server = tokio::spawn(async move {
-            let mut stream = tls.accept().await.unwrap();
+            let mut stream = tls.accept().await.unwrap().0;
             stream.write_all(b"first").await.unwrap();
             stream.flush().await.unwrap();
             stream
@@ -755,7 +784,7 @@ fn what_is_written_reaches_a_client_that_reads_late() {
         };
         let (full, wait) = tokio::sync::oneshot::channel();
         let server = tokio::spawn(async move {
-            let mut stream = tls.accept().await.unwrap();
+            let mut stream = tls.accept().await.unwrap().0;
             // The handshake runs here.
             stream.read_u8().await.unwrap();
             let chunk = vec![7; 32 * 1024];

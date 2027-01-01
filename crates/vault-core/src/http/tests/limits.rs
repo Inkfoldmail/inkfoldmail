@@ -1,6 +1,7 @@
 //! The limits of a connection: how many, how long, and what is left of one.
 
 use std::io::{self, ErrorKind, Write};
+use std::net::SocketAddr;
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use tokio::time::{Instant, sleep};
@@ -193,7 +194,7 @@ struct Failing(TcpListener, Vec<ErrorKind>);
 impl Listener for Failing {
     type Stream = TcpStream;
 
-    async fn accept(&mut self) -> io::Result<TcpStream> {
+    async fn accept(&mut self) -> io::Result<(TcpStream, SocketAddr)> {
         match self.1.pop() {
             Some(kind) => Err(kind.into()),
             None => Listener::accept(&mut self.0).await,

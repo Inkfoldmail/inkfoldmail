@@ -1,6 +1,6 @@
 # SCR-169: the merged tests that card T37e2 changes
 
-- Status: **recorded by the builder of T37e2, for the CTO to accept** (2027-01-01). No spec text. No test is renamed or removed, and no assertion is weakened.
+- Status: **accepted by the CTO under the CEO's delegation, 2027-01-01.** No spec text. No test is renamed or removed, and no assertion is weakened.
 - Card: `plan/tasks/T37.md`, section T37e2 (deliverables 5 and 10). Crate: `vault-core`.
 
 ## What changes, why, and what it still proves

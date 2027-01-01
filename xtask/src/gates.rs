@@ -940,6 +940,13 @@ mod tests {
 
         repository.library("a", "b = { path = \"../b\" }\n");
         repository.refused(fuzz_packages()[0]);
+        // And through the gate, which must ask before it looks for the nightly toolchain.
+        let gate = judge(&repository.0.0, Mode::Local, Gate::Fuzz);
+        let lock = format!("crates/{}/fuzz/Cargo.lock", fuzz_packages()[0]);
+        assert!(
+            matches!(&gate, Outcome::Fail(why) if why.contains(&lock)),
+            "{gate}"
+        );
     }
 
     #[test]

@@ -731,6 +731,42 @@ fn out_of_time_ends_the_walk() {
     assert_eq!(walk.next_step(), Step::End(NoHost::NoAddresses));
 }
 
+fn given(addresses: &[&str]) -> HostAnswer {
+    HostAnswer {
+        a: Answer::Records(addresses.iter().map(|t| t.parse().unwrap()).collect()),
+        aaaa: Answer::NoRecords,
+    }
+}
+
+#[test]
+fn a_late_answer_after_out_of_time_changes_nothing() {
+    let fake = Fake::new(vec![mx(1, &host(1)), mx(2, &host(2))]);
+    let mut walk = start(&fake, DOMAIN, None).unwrap();
+    assert_eq!(walk.next_step(), Step::LookUp(&host(1)));
+    walk.out_of_time();
+    // Our own address: without the check of the end this would be a bounce.
+    walk.looked_up(&given(&["198.41.0.4"]));
+    assert_eq!(walk.next_step(), Step::End(NoHost::NoneLeft));
+}
+
+#[test]
+fn an_answer_during_the_connects_changes_nothing() {
+    let fake = Fake::new(vec![mx(1, &host(1)), mx(2, &host(2))]);
+    let mut walk = start(&fake, DOMAIN, None).unwrap();
+    assert_eq!(walk.next_step(), Step::LookUp(&host(1)));
+    walk.looked_up(&given(&["198.41.1.1", "198.41.1.2"]));
+    assert_eq!(walk.next_step(), Step::Connect(ip("198.41.1.1")));
+    walk.looked_up(&given(&["198.41.9.9"]));
+    walk.looked_up(&given(&["198.41.0.4"]));
+    assert_eq!(walk.next_step(), Step::Connect(ip("198.41.1.1")));
+    walk.connecting();
+    walk.looked_up(&given(&["198.41.9.9"]));
+    assert_eq!(walk.next_step(), Step::Connect(ip("198.41.1.2")));
+    walk.connecting();
+    walk.looked_up(&given(&["198.41.9.9"]));
+    assert_eq!(walk.next_step(), Step::LookUp(&host(2)));
+}
+
 /// Test 9 of SCR-109: the fake's list of questions holds nothing but these. The trait has no other.
 #[test]
 fn no_other_question_is_asked() {

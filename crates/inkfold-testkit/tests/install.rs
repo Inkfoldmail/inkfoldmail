@@ -997,6 +997,7 @@ mod tests {
                     directory: install.keys.directory.clone(),
                     edge_link: install.keys.edge_link.clone(),
                     vault_link: install.keys.vault_link.clone(),
+                    port_25: install.keys.port_25.clone(),
                 };
                 // The edge waits longer after each attempt that fails, from the start of `edge-spool` on.
                 let spool_since;

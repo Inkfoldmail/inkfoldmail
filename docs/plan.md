@@ -121,7 +121,7 @@ card's own branch and arrives here when that card merges.
 | [T15d4](../plan/tasks/T15.md), first half | the first frames, the times and the version | `96-t15d4-first-frames` | 68 | merged (68) |
 | [T15d4](../plan/tasks/T15.md), second half | the start and the life of a link at the edge | `103-t15d4b-link-life` | 74 | merged (74) |
 | [T15d](../plan/tasks/T15.md) (the rest) | the link over the real spool port on a simulated network: partitions, a three-day outage, duplicates, reconnects | none | none | card written, not released: T15g3b, which it waited for (shared files only), is merged (284, in train 5); `turmoil` is not granted now, and gate G3 is decided when the card is next in line, against a deterministic fake over the seams `edge-spool` has |
-| [T15d5](../plan/tasks/T15.md) | the rest of T15d without a simulator: `keep_up` over the real port on a fake network, tests only | `554-t15d5` | none | in review; stands on pull request 373 ([status](../plan/status/T15d5.md)) |
+| [T15d5](../plan/tasks/T15.md) | the rest of T15d without a simulator: `keep_up` over the real spool port on a fake network that a seed draws | `554-t15d5` | none | in review; stands on pull request 373 ([status](../plan/status/T15d5.md)) |
 | [T15e](../plan/tasks/T15.md), first part | the frames between `edge-smtpd` and `edge-keyd` | `92-t15e1-ipc-frames` | 65 | merged (65) |
 | [T15e](../plan/tasks/T15.md), second part | the frames between `edge-smtpd` and `edge-spool` | `101-t15e2-spool-frames` | 77 | merged (77) |
 | [T15f](../plan/tasks/T15.md) | the listener in `edge-spool` | `111-t15f-spool-listener` | 82 | merged (82) |

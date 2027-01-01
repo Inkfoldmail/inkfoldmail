@@ -426,7 +426,10 @@ mod test_install {
             let log = fs::read_to_string(host.log()).unwrap();
             show(&log);
             // SCR-075, decision 7: `main` says what the sandbox enforces.
-            assert!(log.contains("message=\"landlock "), "no line of the sandbox");
+            assert!(
+                log.contains("message=\"landlock "),
+                "no line of the sandbox"
+            );
             let marker = format!(
                 "level=\"WARN\" program=\"vault-auth\" message=\"{}\"",
                 TEST_MARKER.unwrap()

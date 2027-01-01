@@ -432,7 +432,7 @@ here, so the heading stands for every split.
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4d. The card on `main` still
   has T22b and T22d as one row each. T22c was closed after T22c1: nothing was left for it.
-- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b and T26c2c by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
+- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b, T26c2c and T26c2d by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) is
   split into T27c1 to T27c3 by its card. T27d (the audit record) is named in T27b's card and has no card yet. T27e (a log on

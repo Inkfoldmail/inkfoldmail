@@ -30,6 +30,7 @@ fn a_good_request_gives_its_caller() {
     );
     let once = [(FindAccess, Some(NOW + 5)), (Asked::Device, None)];
     assert_eq!(vault.log_with_times(), [once, once].concat());
+    assert_eq!(caller.key(), key_of(PHONE).verifying_key().to_bytes());
 
     // The text that `door::Caller` takes is never empty and never `install`.
     let text = String::from_utf8(inkfold_wire::write(&caller.account()).unwrap()).unwrap();

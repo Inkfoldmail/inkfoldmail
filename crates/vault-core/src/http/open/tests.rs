@@ -796,6 +796,128 @@ fn a_login_start_tells_no_difference() {
     });
 }
 
+/// The answer to a proof whose `jti` was used (card T22d4e, *R*). Its tests send a new proof beside it, so that only
+/// the `jti` can be the cause.
+const USED: &str = "401 invalid_dpop_proof";
+
+/// Card T22d4e, test 1. A revoked device is refused before its `jti`, so the test sets the device back (D4-10, a) to
+/// see that its cache is gone.
+#[test]
+fn inv_4_a_reuse_forgets_the_cache_of_its_device() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce().await;
+        let body = refresh_body(REFRESH);
+        let used = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&used).await.said(), "200 - nonce");
+        assert_eq!(vault.send(&used).await.said(), USED);
+        let fresh = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&fresh).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Reused;
+        let reuse = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&reuse).await.said(), "403 deviceRevoked nonce");
+
+        vault.sql("UPDATE device_index SET revoked=0");
+        vault.state().token = Token::Live;
+        assert_eq!(vault.send(&used).await.said(), "200 - nonce");
+    });
+}
+
+/// Card T22d4e, test 2: the cache is dropped beside the revocation, and not instead of it.
+#[test]
+fn inv_4_a_forgotten_device_stays_revoked() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce().await;
+        let body = refresh_body(REFRESH);
+        let used = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&used).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Reused;
+        let reuse = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&reuse).await.said(), "403 deviceRevoked nonce");
+
+        // Not the reuse once more: the standing of the device alone refuses it.
+        vault.state().token = Token::Live;
+        assert_eq!(vault.send(&used).await.said(), "403 deviceRevoked");
+        assert_eq!(vault.revoked(), 1);
+    });
+}
+
+/// Card T22d4e, test 3.
+#[test]
+fn a_reuse_leaves_the_cache_of_another_device() {
+    run(async {
+        let vault = Vault::new().await;
+        vault.add_tablet();
+        let nonce = vault.nonce().await;
+        let body = tablet_refresh_body();
+        let used = vault.signed(TABLET_SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&used).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Reused;
+        let phone = refresh_body(REFRESH);
+        let reuse = vault.signed(SEED, REFRESHED, &phone, Some(&nonce));
+        assert_eq!(vault.send(&reuse).await.said(), "403 deviceRevoked nonce");
+
+        vault.state().token = Token::Live;
+        assert_eq!(vault.send(&used).await.said(), USED);
+        let fresh = vault.signed(TABLET_SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&fresh).await.said(), "200 - nonce");
+    });
+}
+
+/// Card T22d4e, test 4: a device that may still be registered keeps its cache.
+#[test]
+fn inv_4_a_revocation_that_failed_forgets_nothing() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce().await;
+        let body = refresh_body(REFRESH);
+        let used = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&used).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Reused;
+        vault.sql(
+            "CREATE TRIGGER t BEFORE UPDATE ON device_index BEGIN SELECT RAISE(ABORT,'no'); END",
+        );
+        let reuse = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&reuse).await.said(), "500 serverFail nonce");
+        assert_eq!(vault.revoked(), 0);
+
+        vault.state().token = Token::Live;
+        assert_eq!(vault.send(&used).await.said(), USED);
+        let fresh = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&fresh).await.said(), "200 - nonce");
+    });
+}
+
+/// Card T22d4e: a good refresh, a login and a refresh refused for another reason leave the used proof used.
+#[test]
+fn inv_4_only_a_reuse_forgets_the_cache_of_a_device() {
+    run(async {
+        let vault = Vault::new().await;
+        let nonce = vault.nonce().await;
+        let body = refresh_body(REFRESH);
+        let used = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&used).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Unknown;
+        let refused = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&refused).await.said(), "401 invalid_token");
+        let start = vault.signed(SEED, START, &start_body(PHONE), Some(&nonce));
+        assert_eq!(vault.send(&start).await.said(), "200 - nonce");
+        let finish = vault.signed(SEED, FINISH, &finish_body(PHONE), Some(&nonce));
+        assert_eq!(vault.send(&finish).await.said(), "200 - nonce");
+
+        vault.state().token = Token::Live;
+        assert_eq!(vault.send(&used).await.said(), USED);
+        let fresh = vault.signed(SEED, REFRESHED, &body, Some(&nonce));
+        assert_eq!(vault.send(&fresh).await.said(), "200 - nonce");
+    });
+}
+
 /// Test 16.
 #[test]
 fn one_file_calls_revoke_reused() {

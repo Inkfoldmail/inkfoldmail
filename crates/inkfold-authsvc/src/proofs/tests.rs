@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
-use inkfold_wire::{AccountId, Budget, Bytes, write};
+use inkfold_wire::{AccountId, Budget, Bytes, DeviceId, write};
 use rand_core::RngCore;
 use sha2::{Digest, Sha256};
 
@@ -14,6 +14,7 @@ use super::{AccountProofs, NoRandomness, Nonce, Proofs, Settings};
 use crate::dpop::Refusal::{self, *};
 use crate::dpop::{Error, Limits, Request, RequestWithoutToken, Standing};
 
+mod devices;
 mod nonces;
 mod shared;
 mod time;
@@ -25,6 +26,8 @@ const BODY: &[u8] = b"{}";
 const JKT: &str = "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";
 const ALICE: AccountId = AccountId([1; 16]);
 const BOB: AccountId = AccountId([2; 16]);
+const PHONE: DeviceId = DeviceId([3; 16]);
+const LAPTOP: DeviceId = DeviceId([4; 16]);
 /// *R* in these tests.
 const PERIOD: u64 = 300;
 
@@ -97,8 +100,21 @@ fn proof(entry: Entry, jti: &str, iat: u64, nonce: &Nonce) -> String {
     signed(entry, &published_key(), jti, iat, Some(nonce.as_str()))
 }
 
-/// Both steps. The time that the check gives out, or why it refuses.
+/// [`ask_on`] for the phone.
 fn ask_as(
+    standing: Standing,
+    account: &AccountProofs,
+    entry: Entry,
+    proof: &str,
+    now: u64,
+) -> Result<u64, Refusal> {
+    ask_on(Some(PHONE), standing, account, entry, proof, now)
+}
+
+/// Both steps. The time that the check gives out, or why it refuses. `None` is a caller without a device, which has no
+/// token.
+fn ask_on(
+    id: Option<DeviceId>,
     standing: Standing,
     account: &AccountProofs,
     entry: Entry,
@@ -120,7 +136,7 @@ fn ask_as(
                 token_jkt: JKT,
             };
             account
-                .check(proof, budget, standing, &request, now)
+                .check(id.unwrap(), proof, budget, standing, &request, now)
                 .map(|(checked, time)| (checked.finish(standing, &body).err(), time))
         }
         WithoutToken => {
@@ -129,7 +145,7 @@ fn ask_as(
                 url: URL,
             };
             account
-                .check_without_token(proof, budget, standing, &request, now)
+                .check_without_token(id, proof, budget, standing, &request, now)
                 .map(|(checked, time)| (checked.finish(standing, &body).err(), time))
         }
     };

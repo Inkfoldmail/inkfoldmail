@@ -1,5 +1,8 @@
 //! The calls without a token over the gate (card T22d4d; SCR-060, decision 5). **The one file that revokes a device for a
 //! reused refresh token** (SCR-063, change 2). Nothing here logs.
+//!
+//! It also drops the `jti` cache of that device (card T22d4e), and only when the revocation is stored: a device that may
+//! still be registered must keep its cache, or a copy of a used proof would pass again.
 
 use inkfold_authsvc::gate::{self, Signed};
 use inkfold_authsvc::tokens::Pair;
@@ -79,6 +82,10 @@ impl<C: Fn() -> u64 + Send + Sync + 'static> Strangers for Callers<C> {
             // The account's state does not matter here: the gate has looked at the reuse before it.
             Err(refused) if refused.why == gate::Refusal::Reused => {
                 let stored = self.devices.revoke_reused(device, (self.clock)()).await;
+                // No `.await` may stand between: the deadline can end the call there, with the revocation stored.
+                if stored.is_ok() {
+                    self.gate.forget_device(device);
+                }
                 let refusal = stored.map_or(Refusal::Fault, |()| Refusal::Revoked);
                 let nonce = refused.nonce.as_ref().and_then(nonce);
                 (Answer::Refused(refusal), nonce)

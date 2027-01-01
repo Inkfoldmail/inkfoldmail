@@ -34,6 +34,19 @@ impl SystemDb {
         Ok(newest)
     }
 
+    /// The bytes of every kept key, newest first. Their bytes are not looked into.
+    ///
+    /// # Errors
+    ///
+    /// A failure of `SQLite`.
+    pub fn submission_keys(&self) -> Result<Vec<Vec<u8>>, SystemError> {
+        let keys = lock(&self.reader)
+            .prepare("SELECT signed FROM main.submission_key ORDER BY seq DESC")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(keys)
+    }
+
     /// Deletes every key of which `ended` says that its end has passed, 21 days after issue. No lock is held while
     /// `ended` runs.
     ///

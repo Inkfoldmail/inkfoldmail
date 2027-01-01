@@ -392,6 +392,12 @@ jobs:
           "$binary" sandbox_tests:: 2>&1 | tee sandbox.txt
           grep --quiet '^test result: ok\. 24 passed; 0 failed; 1 ignored;' sandbox.txt
           "$binary" start::tests::with_keys::clients:: | tee /dev/stderr | grep --quiet '^test result: ok\. 15 passed; 0 failed; 0 ignored;'
+          test=start::tests::with_keys::measure_250_accounts
+          "$binary" --ignored --exact --nocapture "$test" 2>&1 | tee vault-budget.txt
+          grep --quiet '^test result: ok\. 1 passed; 0 failed; 0 ignored;' vault-budget.txt
+          grep --quiet --extended-regexp '^serving after [0-9][^ ]*; first sweep and reserve after [0-9][^ ]*$' vault-budget.txt
+          grep --quiet --extended-regexp '^resident: [0-9]+ KiB after the sweep, [0-9]+ KiB with the databases closed$' vault-budget.txt
+          grep --quiet --extended-regexp '^idle over [0-9][^ ]*: [0-9]+\.[0-9]+% of one logical CPU \([0-9]+ ticks at [0-9]+ Hz\); resident [0-9]+ -> [0-9]+ KiB$' vault-budget.txt
           test=sandbox_tests::login::the_login_folder_cannot_be_opened
           sudo "$binary" --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt

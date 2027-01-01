@@ -210,7 +210,7 @@ card's own branch and arrives here when that card merges.
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b1](../plan/tasks/T23.md) | the MTA-STS reader: TXT record, policy file, MX match | `430-t23b1` | 308 | merged (308) |
 | [T23b2](../plan/tasks/T23.md) | the TLSA reader and DANE checks | none | none | card written, not released; waits for SCR-109, G3 and T23b3; pull request 257 is merged |
-| [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | none | none | card written, not released; waits for SCR-109; T23b1 is merged (308, in train 5) |
+| [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | none | none | card released by the CTO, 2026-12-31; SCR-109 is accepted; T23b1 is merged (308, in train 5) |
 | [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | card written, not released; waits for SCR-109 and T23b3; T23b1 is merged (308, in train 5) |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |

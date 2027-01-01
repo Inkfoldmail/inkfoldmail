@@ -1,6 +1,6 @@
-# SCR-213 proposed — T17e2 first access on a live link
+# SCR-213 — T17e2 first access on a live link
 
-Status: **proposed for CTO review**. Clarifies occasion 2 of SCR-004 part b K2 against the actual routes at `50fd5903`. No new route, wire field, storage authority, or change to the cryptographic contract. Key/set stays off live startup until full T17e2 acceptance.
+Status: **accepted by the CTO under the CEO's delegation after Astra review of `1dd82da0` for test-only T17e2b**. Passwords are eligibility-only. The live route-ownership and password changes remain proposed. Clarifies occasion 2 of SCR-004 part b K2 against the actual routes at `50fd5903`. No new route, wire field, storage authority, or change to the cryptographic contract. Key/set stays off live startup until full T17e2 acceptance.
 
 ## Proposed route rulings
 
@@ -25,4 +25,4 @@ Keep account opening in `methods.rs` or `upload_store.rs` via their existing acc
 - Store failure, including a missing enrolment row: leave unserved and allow retry.
 - Valid bundle: leave unserved through read, offer, authorization and partial write. Mark served only on confirmed `written` for the matching bytes on the current generation. Test a partial write followed by link loss, a matching confirmation and a stale confirmation. The fixture simulates completion without sending any frames.
 
-No merged assertion, password-check signature or public interface edit is authorized by this proposal. Require the route eligibility matrix, password eligibility only, no read before a transfer's second proof, no read on Welcome alone, capacity, and exact-generation cleanup witnesses before review.
+The CTO also authorized additive test-only `Observer::discard_offered(generation)` and the read-only offer occupancy bit under the existing ticket-validity lock in `http/api/completion.rs`. Reservation does not consume or replace an existing offer. The fixture uses transition → observer → link mutex order for publication. Link changes release the link mutex before discarding an exact offer. No fixture lock is held over store I/O. No merged assertion, password-check signature or public interface edit is authorized. Require the route eligibility matrix, password eligibility only, no read before a transfer's second proof, no read on Welcome alone, capacity, and exact-generation cleanup witnesses before review.

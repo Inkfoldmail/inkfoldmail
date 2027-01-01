@@ -160,6 +160,18 @@ impl<C: Member> Observer<C> {
         self.fail_envelope.store(true, Ordering::SeqCst);
     }
 
+    /// Drops only the fixture offer that belonged to the ended link.
+    pub(crate) fn discard_offered(&self, generation: Generation) {
+        let mut state = self.state.lock().unwrap();
+        if state
+            .offers
+            .get(&generation.account)
+            .is_some_and(|offer| offer.generation == generation)
+        {
+            state.offers.remove(&generation.account);
+        }
+    }
+
     pub(crate) fn observe(&self, account: AccountId) -> Option<(C, Vec<u8>)> {
         let mut state = self.state.lock().unwrap();
         self.expire(&mut state);
@@ -190,13 +202,22 @@ impl<C: Member> Ticket<C> {
         caller: &C,
         action: impl FnOnce() -> T,
     ) -> Option<T> {
+        self.with_current_caller_and_occupancy(caller, |_| action())
+    }
+
+    /// Reads occupancy while reserving the first-read witness under the same validity lock.
+    pub(crate) fn with_current_caller_and_occupancy<T>(
+        &self,
+        caller: &C,
+        action: impl FnOnce(bool) -> T,
+    ) -> Option<T> {
         let mut state = self.observer.state.lock().unwrap();
         self.observer.expire(&mut state);
         state
             .pending
             .get(&self.generation)
             .is_some_and(|checked| checked.matches(caller, self.observer.ends))
-            .then(action)
+            .then(|| action(state.offers.contains_key(&self.generation.account)))
     }
 
     pub(crate) fn complete(self, caller: C, bundle: Option<Candidate>) -> bool {

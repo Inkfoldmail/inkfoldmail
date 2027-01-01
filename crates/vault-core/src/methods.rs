@@ -162,6 +162,17 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
     }
 }
 
+#[cfg(test)]
+impl<S: Standing, C: Member + Send + Sync + 'static> StoreMethods<S, C> {
+    pub(crate) fn read_first_bundle(&self, caller: &C) -> Result<Option<Vec<u8>>, MethodErrorType> {
+        self.of(caller)
+            .open(&caller.account().to_text())?
+            .keys()
+            .map(|keys| keys.key_bundle)
+            .map_err(store_failed)
+    }
+}
+
 /// The handlers of one request. Nothing of it is kept for the next: a handle does not notice that its user was
 /// signed out.
 pub struct OfOne<S> {

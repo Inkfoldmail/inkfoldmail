@@ -2,12 +2,16 @@
 //!
 //! Here is no name and no resolver: one address, one connect, and no second one.
 
+use std::fmt;
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use inkfold_mta::addresses::{Address, check};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
@@ -34,6 +38,51 @@ pub enum NoConnection {
     TimedOut,
 }
 
+/// A connection on port 25. Only `mail` and `mail_by` make one. It reads and writes as its socket does.
+pub struct MailStream<S = TcpStream>(S);
+
+#[cfg(test)]
+impl<S> MailStream<S> {
+    /// For the `Debug` test of the attempt.
+    pub(crate) const fn for_debug(stream: S) -> Self {
+        Self(stream)
+    }
+}
+
+impl<S> fmt::Debug for MailStream<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MailStream(..)")
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for MailStream<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buffer)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for MailStream<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
 /// Port 25. `address` is the one of `hosts::Step::Connect`.
 ///
 /// # Errors
@@ -42,9 +91,9 @@ pub enum NoConnection {
 pub async fn mail(
     address: IpAddr,
     own: &[IpAddr],
-    _settled: &impl Settled,
-) -> Result<TcpStream, NoConnection> {
-    mail_by(address, own, TcpStream::connect).await
+    settled: &impl Settled,
+) -> Result<MailStream, NoConnection> {
+    mail_by(address, own, settled, TcpStream::connect).await
 }
 
 /// Port 443, for the fetch alone.
@@ -57,12 +106,13 @@ pub async fn policy(address: IpAddr, own: &[IpAddr]) -> Result<PolicyStream, NoC
 }
 
 /// [`mail`] and [`policy`] with the opener of the socket as an argument: a test reads the port and counts the calls.
-async fn mail_by<S, F: Future<Output = io::Result<S>>>(
+pub(crate) async fn mail_by<S, F: Future<Output = io::Result<S>>>(
     address: IpAddr,
     own: &[IpAddr],
+    _settled: &impl Settled,
     open: impl Fn(SocketAddr) -> F,
-) -> Result<S, NoConnection> {
-    checked(address, own, MAIL, open).await
+) -> Result<MailStream<S>, NoConnection> {
+    checked(address, own, MAIL, open).await.map(MailStream)
 }
 
 async fn policy_by<S, F: Future<Output = io::Result<S>>>(

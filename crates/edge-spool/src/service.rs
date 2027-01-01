@@ -25,6 +25,7 @@ use tokio::{select, spawn};
 use crate::attempts::{self, Connect, keep_up};
 use crate::keys::{self, Keys};
 use crate::link::{self, Link, Times};
+use crate::out;
 use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
 use crate::routes::{self, Routes, Why};
@@ -80,6 +81,14 @@ pub struct Settings {
     pub config_version: u64,
 }
 
+/// The second listener, that of `edge-out` (card T15i).
+pub struct Out {
+    /// The only user that is served.
+    pub uid: u32,
+    /// Called once the lock of the spool is held, as `socket` is.
+    pub socket: Box<dyn FnOnce() -> io::Result<Socket>>,
+}
+
 /// How [`run`] ended. [`finish`] is what the process does with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
@@ -99,14 +108,16 @@ pub enum End {
 /// acknowledged is deleted.** A record that is on its way at the end goes again at the next start.
 ///
 /// A folder of the Directory or of the keys that is not as it must be is a failed start. `registry` gets the counters.
+/// Without `out` nobody takes outgoing mail, and each `Submit` is answered with `Later`.
 pub fn run(
     settings: Settings,
     registry: &Registry,
     socket: impl FnOnce() -> io::Result<Socket>,
+    out: Option<Out>,
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
-    run_with(settings, registry, Files, PACE, socket, connect, quit)
+    run_with(settings, registry, Files, PACE, socket, out, connect, quit)
 }
 
 /// Ends the process. The caller does not return from `main` instead.
@@ -124,6 +135,7 @@ fn run_with<S: Store>(
     store: impl FnOnce(&'static Spool) -> S,
     pace: Pace,
     socket: impl FnOnce() -> io::Result<Socket>,
+    out: Option<Out>,
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
@@ -140,6 +152,12 @@ fn run_with<S: Store>(
     let calls = Arc::<Calls>::default();
     let port = SpoolPort::new(spool, stop.clone(), Arc::clone(&calls), log_port);
     let port = Arc::new(port.with_keys(Arc::clone(&keys)));
+    // Behind the lock of the spool, as the first socket is.
+    let out = match out.map(|out| bound(out)).transpose() {
+        Ok(out) => out,
+        Err(error) => return end(Err(error)),
+    };
+    let pipe = port.pipe();
     let listed = Arc::clone(&port);
     let directories = port.directories();
     let work = async move {
@@ -148,6 +166,7 @@ fn run_with<S: Store>(
             _ = listed.work() => {}
             () = routes::work(routes, directories) => {}
             () = keys::work(keys) => {}
+            () = serve_out(out, pipe) => {}
         }
     };
     let stored = Arc::clone(&port);
@@ -169,6 +188,24 @@ fn run_with<S: Store>(
         socket,
         quit,
     ))
+}
+
+/// The socket of `edge-out`, ready for tokio.
+fn bound(out: Out) -> io::Result<(u32, Socket)> {
+    let socket = (out.socket)()?;
+    socket.set_nonblocking(true)?;
+    Ok((out.uid, socket))
+}
+
+/// Serves `edge-out` until the spool stops. It ends only if the runtime does not take the socket.
+async fn serve_out(out: Option<(u32, Socket)>, pipe: out::Pipe) {
+    let Some((uid, socket)) = out else {
+        return pending().await;
+    };
+    match UnixListener::from_std(socket) {
+        Ok(listener) => match out::serve(listener, pipe, uid, FRAME).await {},
+        Err(error) => error!("the listener does not start", os_error = os_error(&error)),
+    }
 }
 
 /// The check of the folder, and what stores a Directory into it.

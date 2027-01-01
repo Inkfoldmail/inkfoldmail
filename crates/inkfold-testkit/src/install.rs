@@ -65,7 +65,7 @@ pub const PROGRAMS: [(&str, u32); 9] = [
 ];
 
 /// Below [`PLACES`]: owner, group and mode (SCR-059, S1 and S2; SCR-064; SCR-102, decision 4; SCR-004, part b, K5).
-const FOLDERS: [(&str, u32, u32, u32); 13] = [
+const FOLDERS: [(&str, u32, u32, u32); 14] = [
     // The Directory: `edge-spool` writes it, `edge-smtpd` reads it (SCR-088, decision 7).
     ("/var/lib/inkfoldmail/routes", SPOOLER, SMTPD, 0o710),
     // The keys that `edge-spool` seals to (SCR-004, part b, K5).
@@ -74,6 +74,7 @@ const FOLDERS: [(&str, u32, u32, u32); 13] = [
     ("/run/inkfoldmail/keyd-smtpd", KEYD, SMTPD, 0o710),
     ("/run/inkfoldmail/keyd-out", KEYD, OUT, 0o710),
     ("/run/inkfoldmail/keyd-spool", KEYD, SPOOLER, 0o710),
+    ("/run/inkfoldmail/spool-out", SPOOLER, OUT, 0o710),
     ("/run/inkfoldmail/auth-core", AUTH, CORE, 0o710),
     ("/run/inkfoldmail/vault-health", CORE, OPERATOR, 0o710),
     // `edge-spool` makes none of the three (cards T31a2 and T15l2).

@@ -168,7 +168,7 @@ fn run_new(
     connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
-    run(settings, &Registry::default(), socket, connect, quit)
+    run(settings, &Registry::default(), socket, None, connect, quit)
 }
 
 /// [`run_with`] with a registry of its own.
@@ -186,6 +186,7 @@ fn run_with_new<S: Store>(
         store,
         pace,
         socket,
+        None,
         connect,
         quit,
     )

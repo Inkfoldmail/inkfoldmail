@@ -83,6 +83,7 @@ fn confine(place: &Place) -> Option<Abi> {
         keys: &place.keys(),
         socket: &place.socket(),
         keyd: env::var_os(KEYD).is_some().then_some(&*keyd),
+        out: None,
         vault_port: port(),
     };
     let mut spool = SPOOL;

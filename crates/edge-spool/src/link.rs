@@ -8,7 +8,7 @@ use std::mem;
 use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use inkfold_evp::{
@@ -21,6 +21,7 @@ use tokio::time::{Instant, timeout_at};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::attempts::Notice;
+use crate::out::OutFrame;
 
 /// The read buffer.
 const READ: usize = 4096;
@@ -77,6 +78,20 @@ pub trait Port: Sync {
     /// The `signed` of a `Directory`, which nobody has checked. It must not block either: what it takes to check and
     /// to store it happens elsewhere. **`dir_key` is in it.**
     fn directory(&self, signed: &[u8]);
+
+    /// A link is up from now on, or is down from now on. Each call closes the connection of `edge-out`.
+    fn out_link(&self, up: bool);
+
+    /// A whole frame of outgoing mail from the vault. `Err` is a fault of the vault: the link ends with it.
+    fn out_frame(&self, frame: &VaultToEdge<'_>) -> Result<(), FrameError>;
+
+    /// Ends when the pipe holds no frame for `edge-out`, and at once if it holds none. The link reads nothing while
+    /// it waits.
+    fn out_room(&self) -> impl Future<Output = ()> + Send;
+
+    /// The next whole frame for the vault: one of `edge-out`, or the pipe's own `Later`. Dropping the wait loses
+    /// nothing. The frame has its place in the pipe until it is dropped.
+    fn out_next(&self) -> impl Future<Output = OutFrame> + Send;
 }
 
 /// Why a record was not read.
@@ -178,6 +193,9 @@ impl Link {
         notice: &(impl Fn(Notice) + Sync),
     ) -> Ended {
         self.window.link_up();
+        port.out_link(true);
+        // Also when this future is dropped.
+        let _up = Up(port);
         let mut not_in_flight = 0;
         // In a box, because each future around it would hold its buffer twice.
         let run = Box::pin(self.run(stream, port, notice, &mut not_in_flight));
@@ -215,6 +233,10 @@ impl Link {
         let mut ping_owed = false;
         // At most one record is in `reading` or `read`. No byte of it is on this link.
         let mut reading = pin!(None);
+        // The rest of a read that waits behind a frame of outgoing mail: where it is in `buffer`.
+        let mut held: Option<(usize, usize)> = None;
+        // A frame for the vault that was taken from the pipe and not written yet.
+        let mut status = None;
         let mut read: Option<(Key, P::Record)> = None;
         let stop = AtomicBool::new(false);
         let mut sent = Sent::new(&stop, not_in_flight);
@@ -240,13 +262,17 @@ impl Link {
             let stuck = over(stuck_at, now);
             let mut wake = None;
             if let Some(output) = free.take() {
+                // Asked for here too, so that it goes before a record that is ready at the same time.
+                status = status.or_else(|| ready_now(port.out_next()));
                 if ping_owed {
                     ping_owed = false;
-                    writing.set(Some(write(port, None, &stop, output)));
+                    writing.set(Some(write(port, Next::Ping, &stop, output)));
+                } else if let Some(status) = status.take() {
+                    writing.set(Some(write(port, Next::Out(status), &stop, output)));
                 } else if let Some((key, record)) = read.take() {
                     sent.going = Some((key, false));
                     stop.store(false, Ordering::Relaxed);
-                    writing.set(Some(write(port, Some(record), &stop, output)));
+                    writing.set(Some(write(port, Next::Record(record), &stop, output)));
                 } else {
                     // The writer stays free, so that a `Ping` passes while the file is read.
                     free = Some(output);
@@ -270,7 +296,7 @@ impl Link {
                 .silent_at(heard, times.silent)
                 .min(stalled.unwrap_or(Duration::MAX));
             select! {
-                arrived = within(self.start, Some(late), input.read(&mut buffer[..])), if !stuck => {
+                arrived = within(self.start, Some(late), input.read(&mut buffer[..])), if !stuck && held.is_none() => {
                     let now = self.start.elapsed();
                     let length = match arrived {
                         Some(Ok(length @ 1..)) => length,
@@ -281,9 +307,26 @@ impl Link {
                         },
                     };
                     heard = now;
-                    let read = buffer.get_mut(..length).unwrap_or_default();
-                    self.arrived(read, now, &mut incoming, &mut sent, port, notice)?;
+                    let read = buffer.get(..length).unwrap_or_default();
+                    let taken = self.arrived(read, now, &mut incoming, &mut sent, port, notice)?;
+                    held = taken.map(|taken| (taken, length));
+                    if held.is_none() {
+                        buffer.get_mut(..length).unwrap_or_default().zeroize();
+                    }
                 }
+                () = port.out_room(), if held.is_some() && !stuck => {
+                    // The pause was ours: it counts neither as silence of the vault nor as time of a frame.
+                    let now = self.start.elapsed();
+                    heard = now;
+                    let (from, end) = held.take().unwrap_or_default();
+                    let read = buffer.get(from..end).unwrap_or_default();
+                    let taken = self.arrived(read, now, &mut incoming, &mut sent, port, notice)?;
+                    held = taken.map(|taken| (from + taken, end));
+                    if held.is_none() {
+                        buffer.get_mut(..end).unwrap_or_default().zeroize();
+                    }
+                }
+                frame = port.out_next(), if free.is_some() && status.is_none() && !stuck => status = Some(frame),
                 key = port.next(), if room && !stuck => self.offer(key),
                 (key, done) = turn(reading.as_mut()), if !stuck => {
                     reading.set(None);
@@ -313,25 +356,26 @@ impl Link {
         }
     }
 
-    /// What bytes do that arrived. They are wiped once handled.
+    /// What bytes do that arrived. It stops behind a frame of outgoing mail, and says how many bytes it took then.
     fn arrived<P: Port>(
         &mut self,
-        read: &mut [u8],
+        read: &[u8],
         now: Duration,
         incoming: &mut Incoming,
         sent: &mut Sent<'_, P::Sent>,
         port: &P,
         notice: &impl Fn(Notice),
-    ) -> Result<(), End> {
-        let mut unread: &[u8] = read;
+    ) -> Result<Option<usize>, End> {
+        let mut unread = read;
         while let Some(frame) = incoming
             .next(&mut unread, now, &mut Budget::new(LARGEST_FRAME))
             .map_err(End::Refused)?
         {
-            self.frame(frame, now, sent, port, notice)?;
+            if self.frame(frame, now, sent, port, notice)? {
+                return Ok(Some(read.len() - unread.len()));
+            }
         }
-        read.zeroize();
-        Ok(())
+        Ok(None)
     }
 
     /// The first read of a record is over. Gives the record, if it can go.
@@ -364,7 +408,7 @@ impl Link {
         }
     }
 
-    /// What a frame does.
+    /// What a frame does. `true` for one of outgoing mail, which the pipe may hold now.
     fn frame<P: Port>(
         &mut self,
         frame: VaultToEdge<'_>,
@@ -372,26 +416,28 @@ impl Link {
         sent: &mut Sent<'_, P::Sent>,
         port: &P,
         notice: &impl Fn(Notice),
-    ) -> Result<(), End> {
+    ) -> Result<bool, End> {
         // `code` has no meaning yet: every one is "try later" (SCR-043, sentence 7).
         let (delivery_id, account, refused) = match frame {
             VaultToEdge::Ack(ack) => (ack.delivery_id, ack.account.0, None),
             VaultToEdge::Nack(nack) => (nack.delivery_id, nack.account.0, Some(nack.retry_after_s)),
             VaultToEdge::KeyBundle(bundle) => {
                 port.key_bundle(bundle.signed);
-                return Ok(());
+                return Ok(false);
             }
             VaultToEdge::Directory(directory) => {
                 port.directory(directory.signed);
-                return Ok(());
+                return Ok(false);
             }
-            VaultToEdge::Pong => return Ok(()),
+            VaultToEdge::Pong => return Ok(false),
             VaultToEdge::Welcome(_) => return Err(End::SecondWelcome),
-            // Their way to `edge-out` is card T15i. Until then the link takes none, as before it knew them.
             VaultToEdge::Submit(_)
             | VaultToEdge::SubmitPiece(_)
             | VaultToEdge::SubmitStop
-            | VaultToEdge::OutDone(_) => return Err(End::Refused(FrameError::UnknownType)),
+            | VaultToEdge::OutDone(_) => {
+                port.out_frame(&frame).map_err(End::Refused)?;
+                return Ok(true);
+            }
         };
         let key = Key {
             delivery_id,
@@ -424,7 +470,7 @@ impl Link {
         if answer == Answer::NotInFlight {
             *sent.not_in_flight = sent.not_in_flight.saturating_add(1);
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -586,31 +632,69 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for Watched<'_, W> {
     }
 }
 
-/// Writes one record, or a `Ping` if there is none. Gives the writing half back, and what the port made of a
+/// What the writing half is lent for.
+enum Next<R> {
+    Ping,
+    /// A frame of outgoing mail: no progress of a record, as a `Ping`.
+    Out(OutFrame),
+    Record(R),
+}
+
+/// Writes one record, frame of outgoing mail or `Ping`. Gives the writing half back, and what the port made of a
 /// whole record.
 async fn write<'a, P: Port, W: AsyncWrite + Unpin + Send>(
     port: &P,
-    record: Option<P::Record>,
+    next: Next<P::Record>,
     stop: &AtomicBool,
     mut output: Watched<'a, W>,
 ) -> Result<(Watched<'a, W>, Option<P::Sent>), End> {
-    output.record = record.is_some();
-    let whole = if let Some(record) = record {
-        let written = port.deliver(record, stop, &mut output).await;
-        written.map_err(|not_whole| match not_whole {
-            NotWhole::Stream => End::Closed,
-            NotWhole::Record => End::Unfinished,
-            NotWhole::Spool => End::SpoolStopped,
-        })?
-    } else {
-        let mut ping = Vec::new();
-        // It has no fields, so it is never refused.
-        EdgeToVault::Ping.write(&mut ping).map_err(End::Refused)?;
-        output.write_all(&ping).await.map_err(|_| End::Closed)?;
-        None
-    };
+    output.record = matches!(next, Next::Record(_));
+    let mut whole = None;
+    // Dropped behind the flush, which frees its place in the pipe.
+    let mut out = None;
+    match next {
+        Next::Record(record) => {
+            let written = port.deliver(record, stop, &mut output).await;
+            whole = written.map_err(|not_whole| match not_whole {
+                NotWhole::Stream => End::Closed,
+                NotWhole::Record => End::Unfinished,
+                NotWhole::Spool => End::SpoolStopped,
+            })?;
+        }
+        Next::Out(frame) => {
+            let frame = out.insert(frame);
+            output
+                .write_all(frame.bytes())
+                .await
+                .map_err(|_| End::Closed)?;
+        }
+        Next::Ping => {
+            let mut ping = Vec::new();
+            // It has no fields, so it is never refused.
+            EdgeToVault::Ping.write(&mut ping).map_err(End::Refused)?;
+            output.write_all(&ping).await.map_err(|_| End::Closed)?;
+        }
+    }
     output.flush().await.map_err(|_| End::Closed)?;
+    drop(out);
     Ok((output, whole))
+}
+
+/// What `work` gives, if it does at once.
+fn ready_now<F: Future>(work: F) -> Option<F::Output> {
+    match pin!(work).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(output) => Some(output),
+        Poll::Pending => None,
+    }
+}
+
+/// Tells the port at the end that the link is down.
+struct Up<'a, P: Port>(&'a P);
+
+impl<P: Port> Drop for Up<'_, P> {
+    fn drop(&mut self) {
+        self.0.out_link(false);
+    }
 }
 
 /// Goes on with `work`, and leaves it where it is when this is dropped. Without any it waits for ever.

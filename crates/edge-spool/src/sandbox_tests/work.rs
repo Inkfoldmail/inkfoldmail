@@ -72,6 +72,7 @@ pub fn service(place: &Place) {
         settings,
         &registry,
         socket,
+        None,
         Tcp,
         std::future::pending(),
     ));

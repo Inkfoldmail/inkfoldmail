@@ -466,7 +466,7 @@ impl Client {
 #[derive(Clone, Copy)]
 pub struct Route<'a> {
     pub method: &'static str,
-    pub path: &'static str,
+    pub path: &'a str,
     pub kind: &'static str,
     pub body: &'a str,
 }

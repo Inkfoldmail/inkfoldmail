@@ -261,7 +261,7 @@ impl Served {
     }
 }
 
-fn upload(path: &'static str, body: &'static str) -> Route<'static> {
+fn upload<'a>(path: &'a str, body: &'a str) -> Route<'a> {
     Route {
         method: "POST",
         path,
@@ -270,7 +270,7 @@ fn upload(path: &'static str, body: &'static str) -> Route<'static> {
     }
 }
 
-fn get(path: &'static str) -> Route<'static> {
+fn get(path: &str) -> Route<'_> {
     Route {
         method: "GET",
         path,
@@ -279,15 +279,9 @@ fn get(path: &'static str) -> Route<'static> {
     }
 }
 
-/// A path that a test makes, for the life of the test.
-fn leaked(path: String) -> &'static str {
-    Box::leak(path.into_boxed_str())
-}
-
-fn download(account: &str, blob: &str) -> Route<'static> {
-    get(leaked(format!(
-        "/jmap/download/{account}/{blob}/application%2Foctet-stream/blob"
-    )))
+/// The path of a download.
+fn download(account: &str, blob: &str) -> String {
+    format!("/jmap/download/{account}/{blob}/application%2Foctet-stream/blob")
 }
 
 /// The first text of the member `name` in an answer.
@@ -338,13 +332,19 @@ fn a_delivered_message_is_downloaded_by_its_owner() {
     let (reply, _) = vault.api(ANNAS, &query);
     let email = reply.body.split(r#""ids":[""#).nth(1).expect("an id");
     let email = email.split('"').next().unwrap();
-    let get = format!(r#"["EncryptedEmail/get",{{"accountId":"{id}","ids":["{email}"]}},"g"]"#);
-    let (reply, _) = vault.api(ANNAS, &get);
+    let fetch = format!(r#"["EncryptedEmail/get",{{"accountId":"{id}","ids":["{email}"]}},"g"]"#);
+    let (reply, _) = vault.api(ANNAS, &fetch);
     let blob = member(&reply.body, "blobId");
-    let (reply, bytes) = vault.ask(ANNAS, download(&id, &blob));
+    let (reply, bytes) = vault.ask(ANNAS, get(&download(&id, &blob)));
     assert_eq!(reply.said(), "200 - nonce");
     assert!(bytes == record.body(), "{} bytes", bytes.len());
     vault.log_is_clean();
+}
+
+/// The status and the bytes that Anna gets.
+fn one(vault: &Served, route: Route<'_>) -> (String, Vec<u8>) {
+    let (reply, bytes) = vault.ask(ANNAS, route);
+    (reply.status, bytes)
 }
 
 #[test]
@@ -354,8 +354,8 @@ fn inv_11_the_matrix_on_the_running_server() {
     assert_eq!(Edge::up(vault.link).deliver(&record), Said::Ack(1));
     let (anna, owner) = (ANNAS.id(), OWNERS.id());
     let nobody = inkfold_wire::AccountId([0x99; 16]).to_text();
-    let get = format!(r#"["EncryptedEmail/get",{{"accountId":"{owner}","ids":["e1"]}},"g"]"#);
-    let (reply, _) = vault.api(OWNERS, &get);
+    let fetch = format!(r#"["EncryptedEmail/get",{{"accountId":"{owner}","ids":["e1"]}},"g"]"#);
+    let (reply, _) = vault.api(OWNERS, &fetch);
     let blob = member(&reply.body, "blobId");
 
     // The Session is that of the token.
@@ -375,28 +375,27 @@ fn inv_11_the_matrix_on_the_running_server() {
     }
     // Upload into, and download from, the other account's path.
     let used = vault.used(OWNERS);
-    let one = |route| {
-        let (reply, bytes) = vault.ask(ANNAS, route);
-        (reply.status, bytes)
-    };
-    let to = |id: &str| upload(leaked(format!("/jmap/upload/{id}")), "0123456789");
-    let (other, none) = (one(to(&owner)), one(to(&nobody)));
+    let to = |id: &str| one(&vault, upload(&format!("/jmap/upload/{id}"), "0123456789"));
+    let (other, none) = (to(&owner), to(&nobody));
     assert!(other == none, "{other:?}");
     assert!(!other.0.starts_with('2'), "{other:?}");
     assert_eq!(vault.used(OWNERS), used);
     let unknown = "b0".repeat(16);
     // Her own path: another account's blob and no blob are one answer.
-    let nothing = one(download(&anna, &unknown));
+    let nothing = one(&vault, get(&download(&anna, &unknown)));
     assert!(nothing.0.starts_with("404"), "{nothing:?}");
-    assert_eq!(one(download(&anna, &blob)), nothing);
+    assert_eq!(one(&vault, get(&download(&anna, &blob))), nothing);
     // Another account's path: its blob, no blob and no account are one answer.
-    let closed = one(download(&owner, &blob));
+    let closed = one(&vault, get(&download(&owner, &blob)));
     assert!(!closed.0.starts_with('2'), "{closed:?}");
     for (account, blob) in [(&owner, &unknown), (&nobody, &blob)] {
-        assert!(one(download(account, blob)) == closed, "{account} {blob}");
+        assert!(
+            one(&vault, get(&download(account, blob))) == closed,
+            "{account} {blob}"
+        );
     }
     // The owner has the message all the while.
-    let (reply, bytes) = vault.ask(OWNERS, download(&owner, &blob));
+    let (reply, bytes) = vault.ask(OWNERS, get(&download(&owner, &blob)));
     assert_eq!(reply.said(), "200 - nonce");
     assert!(bytes == record.body());
     vault.log_is_clean();
@@ -610,9 +609,9 @@ fn an_upload_that_a_kill_interrupts() {
     let mut vault = served(&[]);
     assert_eq!(vault.used(ANNAS), "0");
     // A whole upload is charged, so the charge is a number that can move.
-    let path = leaked(format!("/jmap/upload/{}", ANNAS.id()));
+    let path = format!("/jmap/upload/{}", ANNAS.id());
     assert_eq!(
-        vault.ask(ANNAS, upload(path, "0123456789")).0.said(),
+        vault.ask(ANNAS, upload(&path, "0123456789")).0.said(),
         "200 application/octet-stream nonce"
     );
     let charged = vault.used(ANNAS);
@@ -627,11 +626,11 @@ fn an_upload_that_a_kill_interrupts() {
         ANNAS, ANNAS.seed, SESSION, None, now, "jti-a",
     ));
     let nonce = first.nonce().unwrap().to_owned();
-    let body = leaked("x".repeat(200_000));
+    let body = "x".repeat(200_000);
     let request = Signer::signed_at(
         ANNAS,
         ANNAS.seed,
-        upload(path, body),
+        upload(&path, &body),
         Some(&nonce),
         now,
         "jti-b",

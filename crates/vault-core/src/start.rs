@@ -392,7 +392,10 @@ async fn link_task(
         },
     };
     #[cfg(test)]
-    assert!(socket.shares_lines(&own.0.lines), "the link and Directory must share Lines");
+    assert!(
+        socket.shares_lines(&own.0.lines),
+        "the link and Directory must share Lines"
+    );
     step("link");
     edge_link::serve(socket, insert, &own).await;
 }

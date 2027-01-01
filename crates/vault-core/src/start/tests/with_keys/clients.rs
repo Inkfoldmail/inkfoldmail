@@ -444,7 +444,8 @@ fn no_path_is_served_by_both_checks() {
             assert!(reply.status.starts_with("401"), "{path}: {}", reply.said());
             assert!(
                 reply.fields.iter().any(|(name, value)| {
-                    name.eq_ignore_ascii_case("www-authenticate") && value.contains("invalid_dpop_proof")
+                    name.eq_ignore_ascii_case("www-authenticate")
+                        && value.contains("invalid_dpop_proof")
                 }),
                 "{path}: {}",
                 reply.said()

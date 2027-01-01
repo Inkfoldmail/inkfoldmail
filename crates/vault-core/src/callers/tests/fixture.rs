@@ -613,7 +613,8 @@ pub fn plain_store(data: &std::path::Path) -> Arc<AccountStore> {
 }
 
 /// The joining paths already served by the vault's enrolment router.
-pub const ENROLMENT_PATHS: [&str; 3] = ["/enrol/password/start", "/enrol/account", "/enrol/activate"];
+pub const ENROLMENT_PATHS: [&str; 3] =
+    ["/enrol/password/start", "/enrol/account", "/enrol/activate"];
 
 /// The paths that `vault-auth` serves through the edge, as its gate lists them. A test of another crate may not
 /// name the private trait that holds them, so they are read from its source.

@@ -1615,6 +1615,8 @@ mod with_keys {
                 "level=\"WARN\" program=\"vault-core\" message=\"{}\"",
                 inkfold_config::TEST_MARKER.unwrap()
             ),
+            r#"level="WARN" program="vault-core" message="no signed descriptor is served""#
+                .to_owned(),
             format!(
                 "level=\"INFO\" program=\"vault-core\" message=\"a sweep of all accounts has ended\" {numbers}"
             ),

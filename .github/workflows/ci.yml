@@ -463,7 +463,7 @@ jobs:
           "$(program one_thread)" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 25 passed; 0 failed; 0 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 27 passed; 0 failed; 0 ignored;' sandbox.txt
           test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             "$(program start)" --ignored --exact --show-output "$test" | tee root.txt
@@ -477,6 +477,47 @@ jobs:
           test=check::tests::linux::the_measurement
           /tmp/edge-smtpd-tests --ignored --exact --nocapture "$test" | tee measure.txt
           grep --quiet '^test result: ok\. 1 passed; 0 failed;' measure.txt
+
+      # Card T12c5b1. The program that listens, in the form of a test install, with the real edge-keyd and edge-spool.
+      - name: Start the listening edge-smtpd as a test install (card T12c5b1)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          install --directory --mode 0755 /tmp/t12c5b1-programs
+          cargo build --profile test-install --features test-install --locked --package edge-keyd --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-keyd" /tmp/t12c5b1-programs/
+          for program in edge-spool edge-smtpd; do
+            cargo build --profile test-install --features inkfold-config/test-install --locked --package "$program" --target "$MUSL_TARGET"
+            install --mode 0755 "target/$MUSL_TARGET/test-install/$program" /tmp/t12c5b1-programs/
+          done
+          for program in edge-keyd edge-spool edge-smtpd; do
+            grep --quiet --text --fixed-strings "$marker" "/tmp/t12c5b1-programs/$program"
+          done
+          binary=$(cargo test --profile test-install --features inkfold-config/test-install --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "start") | .executable')
+          for test in inv_1_port_25_is_held_without_listening_and_the_capability_is_gone \
+            a_high_port_needs_no_capability_and_runs_the_same_code \
+            port_25_without_the_capability_is_a_refusal \
+            inv_8_a_configuration_that_is_refused_binds_nothing \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
+            inv_1_a_limit_below_what_the_accounts_need_or_no_accounts_is_no_start \
+            inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal \
+            inv_1_a_keys_folder_that_is_not_as_it_must_be_is_a_refusal \
+            a_certificate_put_in_place_after_a_refused_start_is_taken \
+            inv_8_a_bad_certificate_file_is_one_line_and_no_port \
+            inv_8_the_certificate_file_is_checked_with_real_uids \
+            inv_8_a_refused_configuration_comes_before_the_certificate \
+            install_tests::inv_1_no_directory_another_installs_or_an_expired_one_is_no_listener \
+            install_tests::the_postmaster_domain_must_be_in_the_directory_and_a_missing_row_is_a_warning \
+            install_tests::inv_1_a_message_is_answered_250_once_its_record_is_on_the_disk \
+            install_tests::inv_1_a_kill_at_any_moment_leaves_no_named_staging_file_and_no_250_without_a_record \
+            install_tests::a_handshake_takes_the_chain_of_the_start_also_after_the_file_is_replaced \
+            install_tests::inv_7_failed_handshakes_write_one_line \
+            install_tests::the_unspecified_ipv6_address_takes_no_ipv4; do
+            sudo env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t12c5b1-programs \
+              bash -c 'ulimit -l unlimited && exec "$0" "$@"' "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          done
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
       - name: Read the deepest configuration (card T27c1)

@@ -458,6 +458,21 @@ fn the_commands_walk_starts_at_the_root() {
     assert_eq!(scratch.tree(), before);
 }
 
+/// The folder above `<dir>` passes here, so only a folder higher up can refuse. As root there is none that would.
+#[test]
+fn the_commands_walk_goes_above_the_folder_directly_above() {
+    let scratch = Scratch::new();
+    scratch.folder("a", 0o755);
+    let owners = scratch.owners();
+    if owners.root.uid == 0 {
+        return;
+    }
+    let before = scratch.tree();
+    let refused = from_the_root(&scratch.path("a/vault"), owners, Some(owners.root.uid));
+    assert_eq!(refused.unwrap_err().to_string(), ABOVE);
+    assert_eq!(scratch.tree(), before);
+}
+
 #[test]
 fn a_path_that_is_not_below_the_top_is_refused() {
     let scratch = Scratch::new();
@@ -466,6 +481,8 @@ fn a_path_that_is_not_below_the_top_is_refused() {
     for (vault, top) in [
         (PathBuf::from("no-such/vault"), PathBuf::from("/")),
         (scratch.path("a/vault"), scratch.path("b")),
+        // The same letters at the front, and another folder.
+        (scratch.path("ax/vault"), scratch.path("a")),
     ] {
         assert!(!above_is_roots(&vault, &top, root).unwrap(), "{vault:?}");
     }

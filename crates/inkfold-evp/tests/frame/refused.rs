@@ -3,9 +3,9 @@
 use inkfold_evp::{Budget, EdgeToVault, FrameError, Hello, Nack, Uuid, VaultToEdge, Welcome};
 
 use crate::{
-    A, ACK, AUDIT_HEAD, D, DELIVER, DELIVER_PIECE, DELIVER_STOP, DIRECTORY, H, HELLO, KEY_BUNDLE,
-    NACK, OUT_DONE, OUT_STATUS, OUT_STORE, PING, PONG, SUBMISSION_KEY, SUBMIT, SUBMIT_PIECE,
-    SUBMIT_STOP, WELCOME, framed, from_edge, from_vault, header, plenty,
+    A, ACK, AUDIT_HEAD, D, DELIVER, DELIVER_PIECE, DELIVER_STOP, DEVICE_LIST, DIRECTORY, H, HELLO,
+    KEY_BUNDLE, NACK, OUT_DONE, OUT_STATUS, OUT_STORE, PING, PONG, SUBMISSION_KEY, SUBMIT,
+    SUBMIT_PIECE, SUBMIT_STOP, WELCOME, framed, from_edge, from_vault, header, plenty,
 };
 
 /// Each type with the smallest and the largest `len` of SCR-036, decision 8, of SCR-054, decision 2, of SCR-055,
@@ -21,7 +21,7 @@ const EDGE: [(u8, usize, usize); 9] = [
     (DELIVER_STOP, 1, 1),
     (OUT_STORE, 18, 27),
 ];
-const VAULT: [(u8, usize, usize); 10] = [
+const VAULT: [(u8, usize, usize); 11] = [
     (WELCOME, 2, 4),
     (ACK, 33, 33),
     (NACK, 35, 41),
@@ -32,6 +32,7 @@ const VAULT: [(u8, usize, usize); 10] = [
     (SUBMIT_PIECE, 3, 65_540),
     (SUBMIT_STOP, 1, 1),
     (OUT_DONE, 33, 33),
+    (DEVICE_LIST, 250, 7_849),
 ];
 
 fn edge_error(input: &[u8]) -> Option<FrameError> {

@@ -20,15 +20,17 @@ struct Nowhere;
 impl Store for Nowhere {
     type Message = Self;
 
-    async fn begin(&mut self, _: Envelope) -> Self {
+    async fn begin(&mut self, _: Envelope, _: IpAddr) -> Self {
         Self
     }
 }
 
 impl Stored for Nowhere {
-    async fn piece(&mut self, _: &[u8]) {}
+    async fn piece(&mut self, _: &[u8]) -> Option<Outcome> {
+        None
+    }
 
-    async fn end(self, authentication: Authentication) -> Outcome {
+    async fn end(self, authentication: Authentication, _: Instant) -> Outcome {
         let Authentication::Checked(results) = authentication else {
             panic!("not checked");
         };

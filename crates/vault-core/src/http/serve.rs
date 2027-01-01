@@ -4,12 +4,13 @@ use std::fmt;
 use std::future::poll_fn;
 use std::io::{self, ErrorKind};
 use std::mem;
-use std::pin::pin;
+use std::net::{IpAddr, SocketAddr};
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-use hyper::body::{Body, Incoming};
+use hyper::body::{Body, Bytes, Incoming};
 use hyper::header::{
     AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HOST, HeaderMap, HeaderName, HeaderValue,
     TRANSFER_ENCODING,
@@ -18,6 +19,7 @@ use hyper::http::request::Parts;
 use hyper::server::conn::http1::Builder;
 use hyper::service::service_fn;
 use hyper::{Request, Response, Version};
+use inkfold_authsvc::gate::joining::Head;
 use inkfold_authsvc::gate::{Purpose, Signed};
 use inkfold_jmap::{BaseAddress, MAX_CONCURRENT_REQUESTS, MAX_SIZE_REQUEST, MAX_SIZE_UPLOAD};
 use inkfold_obs::warn;
@@ -33,8 +35,8 @@ use super::answer::{Answer, Content, Nonce, Refusal, respond};
 use super::body::{Failure, gather};
 use super::ceiling::{AnswerShare, Ceiling, MOST_ANSWER, hold};
 use super::io::{Io, Timer};
-use super::open;
-use super::path::{self, Route, route};
+use super::path::{self, EnrolCall, Route, route};
+use super::{joining, open};
 use crate::places::Places;
 use crate::ports::{AccountId, Store};
 use crate::upload::PER_ACCOUNT;
@@ -167,14 +169,15 @@ impl Settings {
 pub trait Listener {
     type Stream: AsyncRead + AsyncWrite + Unpin + Send + 'static;
 
-    fn accept(&mut self) -> impl Future<Output = io::Result<Self::Stream>> + Send;
+    /// The stream and the address of its peer, which only the count of wrong tries reads and no line has (INV-7).
+    fn accept(&mut self) -> impl Future<Output = io::Result<(Self::Stream, SocketAddr)>> + Send;
 }
 
 impl Listener for TcpListener {
     type Stream = TcpStream;
 
-    async fn accept(&mut self) -> io::Result<TcpStream> {
-        Ok(TcpListener::accept(self).await?.0)
+    async fn accept(&mut self) -> io::Result<(TcpStream, SocketAddr)> {
+        TcpListener::accept(self).await
     }
 }
 
@@ -265,11 +268,47 @@ pub trait Strangers: Send + Sync + 'static {
     ) -> impl Future<Output = Told> + Send;
 }
 
+/// A call of an enrolment whose first step has passed, with the account to charge the body to.
+pub struct Begun<J> {
+    pub step: J,
+    pub account: AccountId,
+    pub nonce: Option<Nonce>,
+}
+
+/// What a call of an enrolment does once its proof has held. It runs to its end also if nobody waits.
+pub type Run = Pin<Box<dyn Future<Output = Answer> + Send>>;
+
+/// The three calls without a device (card T37e2), whose kind of key is fixed by the path. The deadline of each step is
+/// the server's.
+pub trait Joins: Send + Sync + 'static {
+    /// What the second step needs of the first.
+    type Joining: Send + 'static;
+
+    /// Before a byte of the body.
+    fn before_body(
+        &self,
+        call: EnrolCall,
+        head: Head<'_>,
+    ) -> impl Future<Output = Result<Begun<Self::Joining>, Told>> + Send;
+
+    /// After the last byte: the second step, and what is then to be run, or the answer of a refusal. `sha256` is that
+    /// of the body as sent.
+    fn after_body(
+        &self,
+        step: Self::Joining,
+        body: Zeroizing<Vec<u8>>,
+        sha256: [u8; 32],
+    ) -> impl Future<Output = (Result<Run, Answer>, Option<Nonce>)> + Send;
+
+    /// The signed descriptor of the install, as stored.
+    fn descriptor(&self) -> Option<Bytes>;
+}
+
 /// The check of the caller, and what a caller can do to its own tokens and password.
 ///
 /// Each call has a deadline, and is dropped where it waits when that passes or the client leaves. A logout and the two
 /// halves of a password change are not dropped with the client: they hold its place until they are answered.
-pub trait Checks: Strangers {
+pub trait Checks: Strangers + Joins {
     type Token: Send;
     /// What the second step needs of the first.
     type Step: Send;
@@ -386,6 +425,8 @@ pub struct Server<C, W, S> {
     pub(super) ceiling: Arc<Ceiling>,
     /// The calls without a token of the install.
     pub(super) strangers: Arc<Semaphore>,
+    /// One `/enrol/account` body of one account at once.
+    pub(super) enrolments: Places<AccountId>,
 }
 
 /// Accepts connections and serves each in a task of its own. If this is dropped, the open ones go on.
@@ -419,11 +460,12 @@ pub async fn listen<L: Listener, C: Checks>(
         downloading: Arc::new(Semaphore::new(limits.downloads)),
         ceiling: Ceiling::new(limits.ceiling),
         strangers: Arc::new(Semaphore::new(limits.strangers)),
+        enrolments: Places::new(1),
     });
     let mut said_full: Option<Instant> = None;
     loop {
-        let stream = match listener.accept().await {
-            Ok(stream) => stream,
+        let (stream, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
             // One connection has failed. A pause would let its peer hold up all the others.
             Err(error)
                 if matches!(
@@ -449,7 +491,7 @@ pub async fn listen<L: Listener, C: Checks>(
             continue;
         };
         let server = Arc::clone(&server);
-        let service = service_fn(move |request| serve(Arc::clone(&server), request));
+        let service = service_fn(move |request| serve(Arc::clone(&server), request, peer.ip()));
         let stream = Io::new(stream, limits.write, limits.answer);
         let connection = builder.serve_connection(stream, service);
         tokio::spawn(async move {
@@ -464,6 +506,7 @@ pub async fn listen<L: Listener, C: Checks>(
 async fn serve<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>(
     server: Arc<Server<C, W, S>>,
     request: Request<Incoming>,
+    peer: IpAddr,
 ) -> Result<Response<Content>, Closed> {
     let (head, body) = request.into_parts();
     let mut way = Way {
@@ -472,7 +515,7 @@ async fn serve<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>(
         // HTTP/1.0, and says neither.
         closes: head.version != Version::HTTP_11 || length(&body) != Some(0),
     };
-    let (answer, share) = match server.answer(&head, body, &mut way).await {
+    let (answer, share) = match server.answer(&head, body, &mut way, peer).await {
         Ok(answered) => answered,
         Err(Stop::Refused(refusal)) => (Answer::Refused(refusal), None),
         Err(Stop::Closed) => return Err("closed without an answer"),
@@ -490,8 +533,14 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         head: &Parts,
         body: Incoming,
         way: &mut Way,
+        peer: IpAddr,
     ) -> Result<(Answer, Option<AnswerShare>), Stop> {
         self.served(head).await?;
+        // The calls of an enrolment and its two files, and the calls without a token, each with an order of its own.
+        if let Some(target) = path::enrol(&head.method, &head.uri) {
+            let answer = joining::answer(self, target?, head, body, way, peer).await?;
+            return Ok((answer, None));
+        }
         // The three calls without a token have an order of their own from here on.
         if let Some(call) = path::open(&head.method, &head.uri) {
             let answer = open::answer(self, call?, head, body, way).await?;

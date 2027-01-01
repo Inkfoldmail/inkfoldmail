@@ -179,7 +179,7 @@ fn request_calls(
         body.as_bytes(),
         &mut budget,
         &[CORE, CRYPTO],
-        &mut methods.of(Checked(member)),
+        &mut methods.of(&Checked(member)),
     )
     .unwrap()
     .finish(&FixedBytes([0; 32]))

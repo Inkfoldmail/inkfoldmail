@@ -58,7 +58,7 @@ fn methods(fixture: &Fixture, standing: bool) -> Arc<KeyMethods> {
 
 fn submit<S: Standing, C: Member + Send + Sync + 'static>(
     methods: &StoreMethods<S, C>,
-    caller: C,
+    caller: &C,
     account: AccountId,
     id: &str,
     hashes: &str,
@@ -116,7 +116,7 @@ fn key_set_checks_origin_mailboxes_and_owner_before_an_atomic_patch() {
         let methods = Arc::clone(&methods);
         runtime.block_on(async {
             tokio::task::spawn_blocking(move || {
-                submit(&methods, caller, account, id, &hashes, &patch)
+                submit(&methods, &caller, account, id, &hashes, &patch)
             })
             .await
             .unwrap()
@@ -201,7 +201,7 @@ fn key_set_two_devices_with_the_same_state_have_one_winner() {
                 tokio::task::spawn_blocking(move || {
                     submit(
                         &methods,
-                        KeyCaller {
+                        &KeyCaller {
                             device: DeviceId([number; 16]),
                             from_login: false,
                         },
@@ -237,7 +237,7 @@ fn key_set_refuses_a_revoked_device_before_decoding_the_patch() {
         tokio::task::spawn_blocking(move || {
             submit(
                 &methods,
-                KeyCaller {
+                &KeyCaller {
                     device: DeviceId([1; 16]),
                     from_login: true,
                 },
@@ -322,7 +322,7 @@ fn checked_gate_callers_only_allow_openpgp_rotation_for_login_origin() {
                     let expected = format!(r#"{{"wrappedOpenpgp":"{}"}}"#, hash(&[1; 97]));
                     let patch =
                         format!(r#"{{"wrappedOpenpgp":"{}"}}"#, Bytes(vec![7; 97]).to_text());
-                    submit(&methods, caller, account, "singleton", &expected, &patch)
+                    submit(&methods, &caller, account, "singleton", &expected, &patch)
                 })
                 .await
                 .unwrap();
@@ -356,7 +356,7 @@ fn key_set_accepts_a_standalone_bundle_and_leaves_the_other_fields() {
         tokio::task::spawn_blocking(move || {
             submit(
                 &methods,
-                KeyCaller {
+                &KeyCaller {
                     device: DeviceId([1; 16]),
                     from_login: false,
                 },
@@ -431,7 +431,7 @@ fn key_set_waits_for_the_supplied_account_lock_before_checking_standing() {
             entering.send(()).unwrap();
             submit(
                 &methods,
-                KeyCaller {
+                &KeyCaller {
                     device: DeviceId([1; 16]),
                     from_login: true,
                 },

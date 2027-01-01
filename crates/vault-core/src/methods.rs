@@ -16,6 +16,8 @@ use inkfold_wire::{AccountId, Answer, Arguments, Budget, DeviceId, MethodErrorTy
 #[cfg(test)]
 use crate::account_locks::AccountLocks;
 use crate::administration::Administration;
+#[cfg(test)]
+use crate::http::api::completion::{Candidate, Observer, Ticket};
 use crate::http::api::{Member, Methods};
 
 #[cfg(test)]
@@ -49,6 +51,8 @@ pub struct StoreMethods<S, C> {
     device_set_enabled: bool,
     #[cfg(test)]
     key_set_locks: Option<Arc<AccountLocks>>,
+    #[cfg(test)]
+    completion: Option<Arc<Observer<C>>>,
     administration: Option<Administration>,
     #[cfg(test)]
     revoke_for_test: Option<Arc<revocation::Revoke>>,
@@ -71,6 +75,8 @@ impl<S, C> StoreMethods<S, C> {
             device_set_enabled: false,
             #[cfg(test)]
             key_set_locks: None,
+            #[cfg(test)]
+            completion: None,
             administration: None,
             #[cfg(test)]
             revoke_for_test: None,
@@ -114,7 +120,7 @@ impl<S, C> StoreMethods<S, C> {
     /// Enables Key/set for tests exercising the write without a live publication path.
     #[cfg(test)]
     #[must_use]
-    fn with_key_set_for_test(mut self, locks: Arc<AccountLocks>) -> Self {
+    pub(crate) fn with_key_set_for_test(mut self, locks: Arc<AccountLocks>) -> Self {
         self.key_set_locks = Some(locks);
         self
     }
@@ -123,6 +129,12 @@ impl<S, C> StoreMethods<S, C> {
     #[must_use]
     fn with_device_revoke_for_test(mut self, revoke: revocation::Revoke) -> Self {
         self.revoke_for_test = Some(Arc::new(revoke));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_completion(mut self, observer: Arc<Observer<C>>) -> Self {
+        self.completion = Some(observer);
         self
     }
 
@@ -139,7 +151,7 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
     type Caller = C;
     type OfOne = OfOne<S>;
 
-    fn of(&self, caller: C) -> OfOne<S> {
+    fn of(&self, caller: &C) -> OfOne<S> {
         let account = caller.account();
         OfOne {
             store: Arc::clone(&self.store),
@@ -153,6 +165,8 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             key_set_locks: self.key_set_locks.clone(),
             #[cfg(test)]
             from_login: caller.is_login_origin(),
+            #[cfg(test)]
+            committed: None,
             administration: self.administration.clone(),
             #[cfg(test)]
             revoke_for_test: self.revoke_for_test.clone(),
@@ -162,6 +176,16 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             auth: AuthContext::made_by_vault_core(AccountUuid(account.0)),
             handle: None,
         }
+    }
+
+    #[cfg(test)]
+    fn completion(&self, caller: &C) -> Option<Ticket<C>> {
+        self.completion.as_ref()?.start(caller)
+    }
+
+    #[cfg(test)]
+    fn committed(handlers: OfOne<S>) -> Option<Candidate> {
+        handlers.committed
     }
 }
 
@@ -184,6 +208,8 @@ pub struct OfOne<S> {
     device: DeviceId,
     #[cfg(test)]
     from_login: bool,
+    #[cfg(test)]
+    committed: Option<Candidate>,
     auth: AuthContext,
     /// Opened by the first call that needs it. After a failure the next one tries again.
     handle: Option<AccountHandle>,
@@ -318,9 +344,13 @@ impl<S: Standing> Handlers for OfOne<S> {
                 tokio::runtime::Handle::try_current().map_err(|_| MethodErrorType::ServerFail)?;
             let _guard = runtime.block_on(locks.lock(self.account));
             self.require_standing()?;
-            let ready = inkfold_jmap::key_set(arguments, self.from_login)?;
+            let ready = inkfold_jmap::key_set_with_completion(arguments, self.from_login)?;
             let handle = self.open(call.account())?;
-            return ready(&handle);
+            let completed = ready(&handle)?;
+            if let Some(bundle) = completed.bundle {
+                Candidate::keep(&mut self.committed, bundle);
+            }
+            return Ok(completed.reply);
         }
         #[cfg(test)]
         if method == Method::DeviceRevoke

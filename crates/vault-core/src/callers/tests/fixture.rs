@@ -297,10 +297,10 @@ impl Methods for Ran {
     type Caller = gate::Caller;
     type OfOne = NoCalls;
 
-    fn of(&self, caller: gate::Caller) -> NoCalls {
-        let role = Member::role(&caller);
-        let account = Member::account(&caller).to_text();
-        let device = Member::device(&caller).0[0];
+    fn of(&self, caller: &gate::Caller) -> NoCalls {
+        let role = Member::role(caller);
+        let account = Member::account(caller).to_text();
+        let device = Member::device(caller).0[0];
         let said = format!("{account} {role:?} {device:02x}");
         self.0.lock().unwrap().push(said);
         NoCalls
@@ -829,6 +829,29 @@ impl Vault {
             registry,
             _fake: fake,
         }
+    }
+
+    pub(super) async fn listen_for_publication<M>(&mut self, methods: M, limits: Limits)
+    where
+        M: Methods<Caller = gate::Caller>,
+    {
+        let base = BaseAddress::new(BASE).unwrap();
+        let api = Api::new(
+            base.clone(),
+            Served::new(&[inkfold_jmap::Capability::Crypto]),
+            self.ran.clone(),
+            methods,
+        );
+        let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        self.address = bound.local_addr().unwrap();
+        let server = ServerSettings::new(base, limits).unwrap();
+        let uploads = UploadStore::new(
+            Arc::clone(&self.callers.store),
+            || Some([1; 16]),
+            Duration::from_hours(24),
+        );
+        let checked = Shared(Arc::clone(&self.callers), Arc::clone(&self.marked));
+        tokio::spawn(listen(bound, server, checked, api, uploads));
     }
 
     pub fn now(&self) -> u64 {

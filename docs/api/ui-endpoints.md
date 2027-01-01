@@ -425,8 +425,10 @@ The body has exactly `using` and `methodCalls`. A call is `[name, arguments, cal
    "properties":["blobId","pkesk","envelope","routing","edgeSig","sealEpoch","mailboxIds","keywords","receivedHour","sizeBucket","threadHint"]},"c0"]]}
 ```
 
-- `using` names the capabilities that the calls need. `EmailSubmission/*` needs `urn:ietf:params:jmap:submission`, `PushSubscription/*` needs
-  `urn:ietf:params:jmap:core`, every other method here `urn:x-inkfoldmail:crypto`. A method without its capability is `unknownMethod`.
+- `using` lists the capabilities required by the calls. `EmailSubmission/*` uses `urn:ietf:params:jmap:submission`,
+  `PushSubscription/*` uses `urn:ietf:params:jmap:core`, and the other account-scoped methods use `urn:x-inkfoldmail:crypto`.
+  [`Invite/set`](#128-administration) is install-scoped. Send `urn:x-inkfoldmail:admin` in `using` and `accountId: "install"`
+  in its arguments. A method called without its required capability returns `unknownMethod`.
 - Calls run in order. **A refused call does not stop the next one.** So a request can be half done.
 - `createdIds` and references to earlier results (`#ids`, `#k1`) are refused. Send a second request instead.
 - When the answers so far are above 7,339,008 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request. A call that gets `requestTooLarge` as the first call of its request is itself too large: make it smaller.

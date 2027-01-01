@@ -172,6 +172,15 @@ struct Incoming {
 }
 
 impl Incoming {
+    fn new(refusal: Option<Reply>) -> Self {
+        Self {
+            refusal,
+            failed: None,
+            read: 0,
+            handed_on: 0,
+        }
+    }
+
     /// The bytes that were not handed on.
     // In `DATA`, the stuffed dots and the last line count.
     fn kept_back(&self) -> usize {
@@ -424,12 +433,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     }
                     // Its bytes come all the same, and the reply after them.
                     Command::Bdat { .. } => {
-                        self.incoming = Some(Incoming {
-                            refusal: Some(reply::OUT_OF_ORDER),
-                            failed: None,
-                            read: 0,
-                            handed_on: 0,
-                        });
+                        self.incoming = Some(Incoming::new(Some(reply::OUT_OF_ORDER)));
                     }
                     _ => self.say(reply::OUT_OF_ORDER),
                 }
@@ -490,12 +494,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Command::Data => {
                 self.state = next;
                 self.begin().await;
-                self.incoming = Some(Incoming {
-                    refusal: None,
-                    failed: None,
-                    read: 0,
-                    handed_on: 0,
-                });
+                self.incoming = Some(Incoming::new(None));
                 return Ok(Step::Data);
             }
             Command::Bdat { .. } => {
@@ -503,12 +502,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     self.begin().await;
                 }
                 self.state = next;
-                self.incoming = Some(Incoming {
-                    refusal: None,
-                    failed: None,
-                    read: 0,
-                    handed_on: 0,
-                });
+                self.incoming = Some(Incoming::new(None));
             }
         }
         Ok(Step::Next)

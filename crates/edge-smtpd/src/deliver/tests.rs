@@ -5,6 +5,8 @@
 //! The clock runs: a key is read and a message is checked on threads of their own. A test of a long time stops the clock
 //! where no thread is at work, moves it, and starts it again.
 
+#![expect(clippy::unused_async_trait_impl, reason = "the fakes answer at once")]
+
 use std::fs;
 use std::marker::PhantomData;
 use std::net::Ipv4Addr;
@@ -856,16 +858,27 @@ async fn a_message_that_is_stored_is_stored() {
     assert_eq!((had.hand_overs, had.commits, had.signed), (1, 1, 1));
 }
 
+/// The reason in the log, the stand-ins, the accounts, the points, the message and the outcome.
+type Row<'a> = (
+    &'static str,
+    Plan,
+    &'a [[u8; 16]],
+    fn(Reason) -> u32,
+    &'a [u8],
+    Outcome,
+);
+
 /// Test 1 and test 3: each row of R8 that the store decides, with its outcome, its line and nothing of the message.
 /// `inv_6`: no record is committed in any of them.
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one table of the rows")]
 async fn inv_6_inv_7_each_row_has_its_outcome_and_a_line_and_no_commit() {
     log::install();
     let long = [&b"X: "[..], &b"a".repeat(5_000), b"\r\n\r\nx"].concat();
     let blocked: &[u8] = b"Content-Type: application/octet-stream; name=name-marked.exe\r\n\r\nx";
     // Far more than a socket holds, so the session is still sending when the spool answers.
     let large = [MARKED, &b"a\r\n".repeat(20 * CHUNK)].concat();
-    let rows: [(&str, Plan, &[[u8; 16]], fn(Reason) -> u32, &[u8], Outcome); 12] = [
+    let rows: [Row<'_>; 12] = [
         (
             "staging: no room",
             Plan {
@@ -991,15 +1004,15 @@ async fn inv_6_inv_7_each_row_has_its_outcome_and_a_line_and_no_commit() {
         assert_eq!(got, outcome, "{reason}");
         rig.all_closed().await;
         assert_eq!(lock(&rig.had).commits, 0, "{reason}");
-        let log = log::output().split_off(before);
-        let line: Vec<_> = log
+        let written = log::output().split_off(before);
+        let line: Vec<_> = written
             .lines()
             .filter(|line| line.contains("message not stored"))
             .collect();
-        assert_eq!(line.len(), 1, "{reason}: {log}");
-        assert!(line[0].contains(reason), "{reason}: {log}");
+        assert_eq!(line.len(), 1, "{reason}: {written}");
+        assert!(line[0].contains(reason), "{reason}: {written}");
         for secret in ["marked", "example.", "a1a1a1a1", "192.0.2"] {
-            assert!(!log.contains(secret), "{reason} {secret}: {log}");
+            assert!(!written.contains(secret), "{reason} {secret}: {written}");
         }
     }
 }

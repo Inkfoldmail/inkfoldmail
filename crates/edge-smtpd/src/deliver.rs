@@ -4,6 +4,7 @@
 //! **Without the 5% of the spool for one network (B5.1): for test installs only. For disposable test keys only. Not
 //! reviewed by a cryptographer.**
 
+use std::future::{Future, ready};
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -67,13 +68,17 @@ pub(crate) struct Deliver<'a>(pub &'a Edge<'a>);
 impl<'a> Store for Deliver<'a> {
     type Message = Delivery<'a>;
 
-    async fn begin(&mut self, envelope: Envelope, peer: IpAddr) -> Delivery<'a> {
-        Delivery {
+    fn begin(
+        &mut self,
+        envelope: Envelope,
+        peer: IpAddr,
+    ) -> impl Future<Output = Delivery<'a>> + Send {
+        ready(Delivery {
             edge: self.0,
             envelope,
             peer,
             state: State::Empty,
-        }
+        })
     }
 }
 
@@ -88,7 +93,7 @@ pub(crate) struct Delivery<'a> {
 enum State<'a> {
     /// No byte yet, so no key.
     Empty,
-    Staging(Staging<'a>),
+    Staging(Box<Staging<'a>>),
     /// Nothing is left, and the line is written.
     Ended(Outcome),
 }
@@ -102,7 +107,7 @@ impl Stored for Delivery<'_> {
             let edge = self.edge;
             let deadlines = deadlines(None);
             match Staging::new(edge.spool(), edge.budgets, self.peer, deadlines) {
-                Ok(staging) => self.state = State::Staging(staging),
+                Ok(staging) => self.state = State::Staging(Box::new(staging)),
                 Err(why) => return Some(self.ended(not_staged(why))),
             }
         }

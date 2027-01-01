@@ -146,7 +146,11 @@ impl Limits {
 pub struct Freshness<'a> {
     /// The server's time, in seconds since 1970.
     pub now: u64,
-    /// The nonces that are valid now. None may be older than the [`ReplayCache`] given with them.
+    /// The nonces that are valid now. None may have been made before a cache of this account was lost or dropped to
+    /// save memory. The cache given with them may be younger than a nonce only when it is the first of its device or
+    /// of the account's callers without a device, or was made after the drop of a device that is refused before the
+    /// `jti`: no proof of that caller was forgotten (SCR-091, part 2). A cache that is thrown away, for a device that
+    /// is unknown or revoked, stores nothing.
     pub nonces: &'a [&'a str],
 }
 

@@ -644,7 +644,7 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         Ok(caller(&found, &device, before.token, time, before.proofs))
     }
 
-    /// Ends every token of the device.
+    /// Ends every live token of the device. The *spent* ones stay (SCR-091).
     ///
     /// # Errors
     /// `InvalidToken`, or a failure.

@@ -787,6 +787,22 @@ fn the_kept_token_goes_with_a_lost_logout_and_none_is_kept_after_it() {
     }
 }
 
+/// The device refreshes, uses the new pair and loses the answer, so it keeps the token that its own use has spent. The
+/// thief logs out with the stolen access token, and the device comes back 121 s later. The end that the thief's logout
+/// causes counts as an honest revocation in the model: no call of his made that token *spent*. This is the cost that
+/// SCR-091 accepts for an end from elsewhere, and why "no honest device is revoked" is claimed without a thief only.
+#[test]
+fn a_thiefs_logout_after_a_lost_use_counts_as_an_honest_revocation() {
+    let events = [
+        &LOST_USE[..],
+        &[Event::Thief(Theft::LogoutStolen), Event::Wait(121)],
+        &[Event::WholeUse, Event::WholeRefresh],
+    ]
+    .concat();
+    let world = outcome(120, 32, &events);
+    assert_eq!((world.caught, world.revoked), (0, 1));
+}
+
 /// A thief's logout hides nothing after the 120 s. One with what he stole, and no pair of his own, asks for the
 /// password.
 #[test]

@@ -53,7 +53,7 @@ impl LeaseCounts {
 
 /// With the flag set it lends no writer.
 struct Pool {
-    pool: AccountDbPool<AccountUuid>,
+    inner: AccountDbPool<AccountUuid>,
     broken: Arc<AtomicBool>,
     leases: Arc<LeaseCounts>,
 }
@@ -64,13 +64,13 @@ impl Databases for Pool {
         if self.broken.load(Ordering::SeqCst) {
             return Err(LeaseError::Failed);
         }
-        let lease = self.pool.writer(&a, Duration::from_secs(30));
+        let lease = self.inner.writer(&a, Duration::from_secs(30));
         lease.map(Lease::new).map_err(lease_error)
     }
 
     fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
         self.leases.readers.fetch_add(1, Ordering::SeqCst);
-        let lease = self.pool.reader(&a, Duration::from_secs(30));
+        let lease = self.inner.reader(&a, Duration::from_secs(30));
         lease.map(Lease::new).map_err(lease_error)
     }
 }
@@ -110,7 +110,7 @@ impl Vault {
         let broken = Arc::new(AtomicBool::new(false));
         let leases = Arc::new(LeaseCounts::default());
         let pool = Pool {
-            pool,
+            inner: pool,
             broken: Arc::clone(&broken),
             leases: Arc::clone(&leases),
         };

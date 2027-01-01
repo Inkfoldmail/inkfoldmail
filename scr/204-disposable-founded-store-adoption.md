@@ -1,6 +1,6 @@
 # SCR-204 proposed — start the real disposable daemons on the founded store
 
-**Status:** Proposed for independent review. Ordinary installed execution remains held. The first releasable candidate is the rootless T44e1a4 fixture below. No build release. Base T44e1a3 at `4e716aab`. The intended consumer is the existing T31 throwaway runner and marked daemons, including the startup and TLS fixture under SCR-196 (reviewed source `f79180f2`). Its privileged Linux witness remains separate from this design. Align the implementation base with the reviewed T31 source before coding. No production actions, accounts or credentials, operator command, feature expansion, sandbox change, auth protocol, edge authority or recovery decision.
+**Status:** The CTO accepts and releases the rootless T44e1a4 fixture under the CEO’s delegation after independent review of `afbaac9e`, 2027-01-01. Ordinary installed execution remains held. Base T44e1a3 at `4e716aab`. The intended consumer is the existing T31 throwaway runner and marked daemons, including the startup and TLS fixture under SCR-196 (reviewed source `f79180f2`). Its privileged Linux witness remains separate from this design. Align the implementation base with the reviewed T31 source before coding. No production actions, accounts or credentials, operator command, feature expansion, sandbox change, auth protocol, edge authority or recovery decision.
 
 ## T44e1a4 — rootless paired-directory adoption
 
@@ -28,7 +28,8 @@ It never invokes an external program, uses the installed paths, changes owners o
 3. Keep a record of the moved names inside this helper only. If auth cannot be moved, restore only
    the original data inode to its original now-empty name. If both moved and final verification
    fails, restore only verified moved names, auth then data. Each inverse also uses no-replace
-   and checks both parent inodes, the moved directory and the vacant original name. If those
+   and checks both parent inodes, the moved directory and the vacant original name. Verify
+   the restored device/inode and absence of the adopted name after each inverse. If those
    facts are unprovable, report unresolved rollback and leave that entry untouched. A fault in
    one inverse does not skip a separately safe inverse. No removal, recursion, chmod or chown
    on behalf of the adoption helper. A refusal never reports success based on a path alone.

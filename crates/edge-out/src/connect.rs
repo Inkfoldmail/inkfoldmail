@@ -41,14 +41,6 @@ pub enum NoConnection {
 /// A connection on port 25. Only `mail` and `mail_by` make one. It reads and writes as its socket does.
 pub struct MailStream<S = TcpStream>(S);
 
-#[cfg(test)]
-impl<S> MailStream<S> {
-    /// For the `Debug` test of the attempt.
-    pub(crate) const fn for_debug(stream: S) -> Self {
-        Self(stream)
-    }
-}
-
 impl<S> fmt::Debug for MailStream<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("MailStream(..)")

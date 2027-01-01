@@ -1,6 +1,7 @@
 //! Each test of card T24f2a. The lookups go to `FakeDns`, the mail servers are the fake of the client's tests, and
 //! the opener of the socket gives streams in memory: the public-range addresses here are keys of that opener and
-//! nothing else, and no test calls `attempt`, `connect::mail` or `TcpStream::connect`.
+//! nothing else. One test calls `attempt`, with its real opener, over a zone without a record, so that neither it nor
+//! the fetch is ever given an address.
 
 #[path = "../client/tests/fake.rs"]
 #[expect(dead_code, reason = "the client's tests use the rest")]
@@ -606,15 +607,15 @@ async fn the_three_states_at_a_host() {
         assert_eq!(case.outcomes(), [(3, Deferred(None))]);
         assert!(!case.net.said(0).concat().contains("MAIL"));
     }
-    for state in [State::NoEnforce, State::NotFetched] {
+    for state in [|| State::NoEnforce, || State::NotFetched] {
         let mut case = Case::new(hosts(&[10]), vec![(1, good())]);
-        case.state = Some(state);
+        case.state = Some(state());
         case.run().await;
         assert_eq!(case.outcomes(), [(3, Delivered(250))]);
         assert!(case.net.said(0)[0].contains("MAIL"));
 
         let mut case = Case::new(hosts(&[10]), vec![(1, starttls(Wire::default(), OTHER))]);
-        case.state = Some(State::NoEnforce);
+        case.state = Some(state());
         case.run().await;
         assert_eq!(case.outcomes(), [(3, Delivered(250))]);
         let [plain, tls] = case.net.said(0);
@@ -995,6 +996,24 @@ async fn no_connect_after_ten_minutes() {
     assert_eq!(case.outcomes(), [(3, Deferred(None))]);
 }
 
+/// A lookup after the first connect has the end of the 10 minutes, and that end is not the one of the 3 minutes.
+#[tokio::test(start_paused = true)]
+async fn a_lookup_after_the_first_connect_ends_at_ten_minutes() {
+    let first = smtp("greeting", "451 later\r\n");
+    let mut case = Case::new(hosts(&[10, 20]), vec![(1, first)]);
+    case.zone.hang = Some(host(2));
+    let began = Instant::now();
+    let ran = tokio::time::timeout(seconds(1_000), case.run()).await;
+    let (ended, tally) = ran.unwrap();
+    assert_eq!(ended, Ended::Done);
+    assert_eq!(began.elapsed(), seconds(600));
+    assert_eq!(
+        (tally.hosts_out_of_time, tally.lookups_out_of_time),
+        (true, false)
+    );
+    assert_eq!(case.outcomes(), [(3, Deferred(Some(451)))]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_waits_of_the_opening_are_cut_to_what_is_left() {
     let cut = cut(seconds(30));
@@ -1161,7 +1180,12 @@ async fn the_tally_counts_and_names_nothing() {
             ..Tally::default()
         }
     );
-    let stream = MailStream::<()>::for_debug(());
+    // A stream that holds the canary, made with an opener that makes no socket.
+    let open = |_| std::future::ready(Ok::<_, io::Error>("mx1.example.org 198.41.1.1"));
+    let stream = connect::mail_by(ip(1), &[], &State::NoEnforce, open)
+        .await
+        .unwrap();
+    assert_eq!(format!("{stream:?}"), "MailStream(..)");
     let text = format!("{tally:?}{ended:?}{stream:?}");
     for canary in ["example", "198.41", "10.0.0"] {
         assert!(!text.contains(canary), "{text}");
@@ -1224,6 +1248,12 @@ fn the_results_of_one_call() {
     let sent = [Sent::Refused(Stage::Mail, code(550))];
     let judged = results_of(&sent, &[0], false, 10, Some(10), places(1));
     assert_eq!(judged.finals, [(0, Failed(Some(550)))]);
+    let again = [
+        Sent::Later(Stage::Mail, None),
+        Sent::Lacks(Extension::SmtpUtf8, Cause::ThisRecipient),
+    ];
+    let judged = results_of(&again, &[0], false, 10, Some(10), places(2));
+    assert_eq!(judged.finals, [(0, Deferred(None))]);
     // The same answer without a line before the dot is an entry of the host.
     let judged = results_of(&sent, &[], false, 10, Some(10), places(1));
     assert_eq!(judged.open[0].tried, [(10, Permanent(Some(550)))]);

@@ -342,7 +342,11 @@ Linux verification. [T37e5](../../plan/status/T37e5.md) · [SCR-195](../../scr/1
 `GET /.well-known/inkfoldmail/install` returns the stored descriptor bytes when available and `404` otherwise.
 The server leaves signature verification to the client.
 Operators still need to supply the descriptor. T44e1a exercises first-owner founding only in a disposable fixture.
-The operator founding command (T44e1), device linking and recovery remain pending. The listener serves [`Invite/set` and `Account/query`](#128-administration) for authorized
+The operator founding command (T44e1), device linking and recovery remain pending. The shared HTTP
+`409 stateMismatch` response is implemented for future linking and recovery calls, separate from
+JMAP method errors. [Joining response contract](../../scr/205-joining-state-mismatch-response.md)
+
+The listener serves [`Invite/set` and `Account/query`](#128-administration) for authorized
 callers under the install scope.
 [Enrolment contract](../../scr/070-invites-and-enrolment.md) · [HTTP routes and checks](../../crates/vault-core/src/http/joining.rs) ·
 [Descriptor loading](../../crates/vault-core/src/callers/joining.rs) · [Enrolment HTTP tests](../../crates/vault-core/src/http/joining/tests.rs)

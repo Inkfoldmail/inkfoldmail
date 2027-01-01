@@ -45,6 +45,8 @@ const KEYD: u32 = 47_104;
 const SPOOLER: u32 = 47_105;
 const CORE: u32 = 47_201;
 const AUTH: u32 = 47_202;
+/// The group of the operator, without a user (ruled by the CTO, 2026-12-30; `vault-core` has the same number).
+const OPERATOR: u32 = 47_205;
 
 /// The name of each binary and its user, whose group has the same number (`plan/status/T15g2.md`; SCR-074, part 3), in
 /// the order of a start (B3.2).
@@ -61,7 +63,7 @@ pub const PROGRAMS: [(&str, u32); 9] = [
 ];
 
 /// Below [`PLACES`]: owner, group and mode (SCR-059, S1 and S2; SCR-064; SCR-102, decision 4; SCR-004, part b, K5).
-const FOLDERS: [(&str, u32, u32, u32); 10] = [
+const FOLDERS: [(&str, u32, u32, u32); 13] = [
     // The Directory: `edge-spool` writes it, `edge-smtpd` reads it (SCR-088, decision 7).
     ("/var/lib/inkfoldmail/routes", SPOOLER, SMTPD, 0o710),
     // The keys that `edge-spool` seals to (SCR-004, part b, K5).
@@ -71,8 +73,11 @@ const FOLDERS: [(&str, u32, u32, u32); 10] = [
     ("/run/inkfoldmail/keyd-out", KEYD, OUT, 0o710),
     ("/run/inkfoldmail/keyd-spool", KEYD, SPOOLER, 0o710),
     ("/run/inkfoldmail/auth-core", AUTH, CORE, 0o710),
-    // Its group is the operator's, and has no number yet.
-    ("/run/inkfoldmail/vault-health", CORE, CORE, 0o710),
+    ("/run/inkfoldmail/vault-health", CORE, OPERATOR, 0o710),
+    // `edge-spool` makes none of the three (cards T31a2 and T15l2).
+    ("/var/spool/inkfoldmail/tmp", SPOOLER, SPOOLER, 0o700),
+    ("/var/spool/inkfoldmail/ready", SPOOLER, SPOOLER, 0o700),
+    ("/var/spool/inkfoldmail/staging", SPOOLER, SPOOLER, 0o700),
     ("/data/accounts", CORE, CORE, 0o700),
     ("/data/snapshots", CORE, CORE, 0o700),
 ];

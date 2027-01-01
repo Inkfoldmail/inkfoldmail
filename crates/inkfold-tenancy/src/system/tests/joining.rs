@@ -1,5 +1,7 @@
 //! The install, invites and new devices (SCR-070, decisions 4, 7, 9 and 10; SCR-071, decisions 5 and 6).
 
+use inkfold_signed::directory::row_key;
+
 use super::*;
 
 const CARA: AccountId = AccountId([0xc3; 16]);
@@ -13,7 +15,9 @@ const BODY: [u8; 32] = [0xbb; 32];
 
 /// Anna, an owner with two devices; Cara, an administrator; and Ben, a member. All are active.
 fn people(dir: &Dir) -> SystemDb {
-    let db = dir.with_devices();
+    drop(emptied(dir));
+    let db = SystemDb::open(&dir.file()).unwrap();
+    add_people(&db);
     run(
         &db,
         "INSERT INTO account VALUES(unhex(replace(hex(zeroblob(16)),'00','c3')),'cara','admin','active',1,1,NULL,1); \
@@ -36,7 +40,7 @@ fn invite(n: u8, role: Role) -> NewInvite {
         account: id(n),
         has_folder: false,
         key: [n; 32],
-        login: format!("login-{n}"),
+        login: login(n),
         role,
         quota: QuotaLimit::new(5).unwrap(),
         outbound_per_day: QuotaLimit::new(6).unwrap(),
@@ -44,11 +48,24 @@ fn invite(n: u8, role: Role) -> NewInvite {
     }
 }
 
+fn login(n: u8) -> String {
+    format!("login-{n}@example.org")
+}
+
 /// Every row of every table that a call of this card may write.
 fn all(db: &SystemDb) -> Vec<(&'static str, Vec<Value>)> {
     let conn = lock(&db.writer);
     let mut found = Vec::new();
-    for table in ["account", "device_index", "invite", "install", "audit"] {
+    for table in [
+        "account",
+        "address",
+        "device_index",
+        "directory",
+        "domain",
+        "install",
+        "invite",
+        "audit",
+    ] {
         let mut statement = conn
             .prepare(&format!("SELECT * FROM {table} ORDER BY 1"))
             .unwrap();
@@ -87,7 +104,19 @@ fn stored(
 /// Actor, action, target and detail of an entry.
 type Told = (Option<Vec<u8>>, String, Vec<u8>, Vec<u8>);
 
+/// Without the three entries of [`emptied`], which every log here begins with.
 fn log(db: &SystemDb) -> Vec<Told> {
+    let mut found = whole_log(db);
+    let founding = [
+        told(None, "domainAdded", id(0), &1_i64.to_be_bytes()),
+        told(None, "inviteMade", id(0x01), &[3]),
+        told(None, "inviteWithdrawn", id(0x01), &[]),
+    ];
+    assert_eq!(found[..3], founding);
+    found.split_off(3)
+}
+
+fn whole_log(db: &SystemDb) -> Vec<Told> {
     assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))));
     lock(&db.writer)
         .prepare("SELECT actor, action, target, substr(entry,45) FROM audit ORDER BY seq")
@@ -195,6 +224,11 @@ fn a_version_2_file_with_rows_migrates_and_keeps_them() {
     drop(conn);
     let db = SystemDb::open(&dir.file()).unwrap();
     assert_eq!((count(&db, "install"), count(&db, "invite")), (0, 0));
+    // A file with accounts gets its key from no call: here it is put in by hand.
+    run(
+        &db,
+        "INSERT INTO directory(id, dir_key) VALUES(1,zeroblob(32))",
+    );
     invited(&db, 0x10, Role::Member);
 }
 
@@ -291,7 +325,7 @@ fn an_invite_is_made_with_its_account() {
     let text = |text: &str| Value::Text(text.into());
     let account = [
         ids.clone(),
-        text("login-16"),
+        text("login-16@example.org"),
         text("admin"),
         text("invited"),
         Value::Integer(5),
@@ -341,7 +375,9 @@ fn the_first_refusal_in_the_order_of_the_request_is_given() {
         new.has_folder = true;
     });
     check(InviteRefusal::Login, &|new| new.has_folder = false);
-    check(InviteRefusal::Key, &|new| new.login = "free".into());
+    check(InviteRefusal::Key, &|new| {
+        new.login = "free@example.org".into();
+    });
     new.key = [0x99; 32];
     assert_eq!(make(&cara, &new, NOW), Ok(Ok(OVER)));
 }
@@ -368,6 +404,10 @@ fn the_log_shows_the_role_of_an_invite() {
         ("inviteMade", Some(Role::Owner), None),
         ("inviteMade", Some(Role::Admin), None),
         ("inviteMade", Some(Role::Member), None),
+        // Those of [`emptied`].
+        ("inviteWithdrawn", None, None),
+        ("inviteMade", Some(Role::Owner), None),
+        ("domainAdded", None, None),
     ];
     assert_eq!(shown, expected);
 }
@@ -382,16 +422,16 @@ fn a_taken_key_is_told_after_a_taken_login() {
     assert_eq!(joined, Ok(Ok(())));
     let mut new = NewInvite {
         key: [0x10; 32],
-        login: "anna".into(),
+        login: login(0x10),
         ..invite(0x11, Role::Member)
     };
     // The key of a used invite stays taken, also when that is over.
     for now in [NOW, OVER] {
-        new.login = "anna".into();
+        new.login = login(0x10);
         refused(&db, &Ok(Err(InviteRefusal::Login)), || {
             make(&anna(&db), &new, now)
         });
-        new.login = "free".into();
+        new.login = "free@example.org".into();
         refused(&db, &Ok(Err(InviteRefusal::Key)), || {
             make(&anna(&db), &new, now)
         });
@@ -432,11 +472,16 @@ fn the_same_invite_again_is_refused() {
     }
 }
 
+/// The name is that of the first ends. Since SCR-003, decision 1, a login is an address: at most 254 bytes.
 #[test]
 fn a_login_is_1_to_299_bytes_and_free() {
     let dir = Dir::new();
     let db = people(&dir);
     run(&db, "UPDATE account SET state='deleted' WHERE login='ben'");
+    run(
+        &db,
+        "UPDATE account SET login=login||'@example.org' WHERE login IN('anna','ben')",
+    );
     let mut new = invite(0x10, Role::Member);
     for login in [
         String::new(),
@@ -444,13 +489,16 @@ fn a_login_is_1_to_299_bytes_and_free() {
         "\u{e9}".repeat(150),
         "anna".into(),
         "ben".into(),
+        "anna@example.org".into(),
+        "ben@example.org".into(),
     ] {
         new.login = login;
         refused(&db, &Ok(Err(InviteRefusal::Login)), || {
             make(&anna(&db), &new, NOW)
         });
     }
-    for (n, login) in [(0x10, "a".into()), (0x11, "a".repeat(299))] {
+    let longest = format!("{}@example.org", "a".repeat(254 - 12));
+    for (n, login) in [(0x10, "a@example.org".into()), (0x11, longest)] {
         let new = NewInvite {
             login,
             ..invite(n, Role::Member)
@@ -479,13 +527,13 @@ fn an_invite_that_ran_out_makes_room_for_the_next() {
     invited(&db, 0x90, Role::Member);
     let cara = InviteScope::new(&db, CARA, CARAS);
     let mut new = invite(0x91, Role::Member);
-    new.login = "login-16".into();
+    new.login = login(0x10);
     refused(&db, &Ok(Err(InviteRefusal::TooMany)), || {
         make(&cara, &new, OVER - 1)
     });
     // One that is refused for itself removes nothing.
     let taken = NewInvite {
-        login: "anna".into(),
+        login: login(0x20),
         ..new.clone()
     };
     refused(&db, &Ok(Err(InviteRefusal::Login)), || {
@@ -517,7 +565,7 @@ fn only_an_unused_invite_is_withdrawn() {
     run(
         &db,
         "INSERT INTO device_index SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '11%'; \
-         UPDATE account SET state='active' WHERE login='login-18'",
+         UPDATE account SET state='active' WHERE login='login-18@example.org'",
     );
     for (target, why) in [
         (id(0x99), InviteRefusal::NotFound),
@@ -540,7 +588,7 @@ fn a_call_does_each_in_order_and_one_refusal_holds_up_no_other() {
     let db = people(&dir);
     invited(&db, 0x10, Role::Member);
     let mut taken = invite(0x12, Role::Member);
-    taken.login = "login-17".into();
+    taken.login = login(0x11);
     let new = [
         invite(0x11, Role::Member),
         taken,
@@ -575,14 +623,17 @@ fn a_damaged_row_or_chain_changes_nothing() {
     refused(&db, &Err(damaged.into()), || {
         anna(&db).set_invites(&[], &[id(0x10)], NOW, |_, _| true)
     });
-    damage(&db, "UPDATE account SET role='x' WHERE login='login-16'");
+    damage(
+        &db,
+        "UPDATE account SET role='x' WHERE login='login-16@example.org'",
+    );
     refused(&db, &Err(damaged.into()), || {
         anna(&db).set_invites(&[], &[id(0x10)], NOW, |_, _| true)
     });
     // An unused invite whose account has a key already.
     damage(
         &db,
-        "UPDATE account SET aik_pub=x'01' WHERE login='login-16'",
+        "UPDATE account SET aik_pub=x'01' WHERE login='login-16@example.org'",
     );
     let joining = Joining::new(&db, id(0x10));
     refused(&db, &Err(damaged), || {
@@ -590,7 +641,7 @@ fn a_damaged_row_or_chain_changes_nothing() {
     });
     damage(
         &db,
-        "UPDATE invite SET used_at=1, used_sha256=x'01'; UPDATE account SET state='x' WHERE login='login-16'",
+        "UPDATE invite SET used_at=1, used_sha256=x'01'; UPDATE account SET state='x' WHERE login='login-16@example.org'",
     );
     refused(&db, &Err(damaged), || {
         joining.first_device(NEW, &AIK, &BODY, NOW)
@@ -705,7 +756,7 @@ fn an_account_is_activated_once_its_invite_is_used() {
     ] {
         run(
             &db,
-            &format!("UPDATE account SET state='{state}' WHERE login='login-16'"),
+            &format!("UPDATE account SET state='{state}' WHERE login='login-16@example.org'"),
         );
         refused(&db, &Ok(Err(why)), || joining.activate(NOW));
     }
@@ -884,7 +935,7 @@ fn the_install_is_written_once() {
 fn a_first_owner_who_was_never_activated_is_replaced() {
     for used in [false, true] {
         let dir = Dir::new();
-        let init = Founding::create(&dir.file(), 5).unwrap();
+        let init = emptied(&dir);
         let db = &init.0;
         refused(db, &Ok(Ok(OwnerRemoved::Nobody)), || init.remove_owner(NOW));
         let mut first = invite(0x10, Role::Member);
@@ -926,6 +977,7 @@ fn a_first_owner_who_was_never_activated_is_replaced() {
         assert_eq!(init.remove_owner(NOW), Ok(Ok(expected)));
         assert_eq!(rows(db), Vec::<Vec<Value>>::new());
         assert_eq!(count(db, "invite"), 0);
+        assert_eq!(count(db, "address"), 0);
         refused(db, &Ok(Err(JoinRefusal::Forbidden)), || {
             stranger.activate(NOW)
         });
@@ -957,7 +1009,7 @@ fn a_first_owner_who_was_never_activated_is_replaced() {
 fn an_install_that_lives_keeps_its_first_owner() {
     for state in ["active", "suspended", "offboarding", "deleted", "x"] {
         let dir = Dir::new();
-        let init = Founding::create(&dir.file(), 5).unwrap();
+        let init = emptied(&dir);
         assert_eq!(
             init.invite_owner(&invite(0x10, Role::Owner), NOW),
             Ok(Ok(OVER))
@@ -976,7 +1028,7 @@ fn an_install_that_lives_keeps_its_first_owner() {
 #[test]
 fn only_the_first_owner_is_removed() {
     let dir = Dir::new();
-    let init = Founding::create(&dir.file(), 5).unwrap();
+    let init = emptied(&dir);
     let made = init.invite_owner(&invite(0x10, Role::Owner), NOW);
     assert_eq!(made, Ok(Ok(OVER)));
     run(
@@ -990,25 +1042,45 @@ fn only_the_first_owner_is_removed() {
     assert!(all(&init.0) == before, "a row changed");
 }
 
+/// SCR-003, part a: `remove_owner` removes the primary address only. An alias, which no call makes, stops the call
+/// by its reference.
+#[test]
+fn a_first_owner_with_an_alias_is_not_removed() {
+    let dir = Dir::new();
+    let init = emptied(&dir);
+    let made = init.invite_owner(&invite(0x10, Role::Owner), NOW);
+    assert_eq!(made, Ok(Ok(OVER)));
+    alias(&init.0, 0x10);
+    assert_eq!(count(&init.0, "address"), 2);
+    let before = all(&init.0);
+    assert!(init.remove_owner(NOW).is_err());
+    assert!(all(&init.0) == before, "a row changed");
+}
+
 /// Which call a child makes and at which step it stops, as `<step>:<call>:<directory>`.
 const CHILD: &str = "SYSTEM_JOINING_CRASH";
 
 /// Each call, and how many steps it has.
-const CALLS: [(&str, usize); 8] = [
-    ("invites", 9),
+const CALLS: [(&str, usize); 9] = [
+    ("found", 9),
+    ("invites", 10),
     ("first", 5),
     ("activate", 3),
     ("further", 3),
     ("recover", 5),
     ("install", 3),
-    ("owner", 5),
-    ("replace", 6),
+    ("owner", 6),
+    ("replace", 7),
 ];
 
 /// What the call finds.
 fn before(dir: &Dir, call: &str) {
-    if matches!(call, "install" | "owner" | "replace") {
-        let init = Founding::create(&dir.file(), 5).unwrap();
+    if matches!(call, "found" | "install") {
+        drop(Founding::create(&dir.file(), 5).unwrap());
+        return;
+    }
+    if matches!(call, "owner" | "replace") {
+        let init = emptied(dir);
         if call == "replace" {
             init.invite_owner(&invite(0x10, Role::Owner), NOW)
                 .unwrap()
@@ -1049,6 +1121,11 @@ fn act(db: SystemDb, call: &str, step: &mut dyn FnMut()) -> SystemDb {
         _ => {
             let init = Founding(db);
             match call {
+                "found" => {
+                    let domains = names(&["example.org", "example.net"]);
+                    let made = init.found_in_steps(&dir_key(), &domains, &founder(), NOW, step);
+                    assert_eq!(made, Ok(Ok(OVER)));
+                }
                 "install" => {
                     assert_eq!(init.write_install_in_steps(&install(), step), Ok(Ok(())));
                 }
@@ -1167,4 +1244,476 @@ fn the_cost_of_joining() {
     assert_eq!(count(&db, "invite"), 2);
     drop(db);
     println!("{} bytes", fs::metadata(dir.file()).unwrap().len());
+}
+
+/// Numbers that look random and are the same in each run (`SplitMix64`).
+struct Drawn(u64);
+
+impl Drawn {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut n = self.0;
+        n = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        usize::try_from((n ^ (n >> 31)) % u64::try_from(end).unwrap()).unwrap()
+    }
+}
+
+/// The number of the domain and the HMAC of the primary address of an account.
+fn address_of(db: &SystemDb, AccountId(id): AccountId) -> (i64, Vec<u8>) {
+    lock(&db.writer)
+        .query_row(
+            "SELECT domain_id, hmac_addr FROM address WHERE account_uuid=?1 AND kind='primary' AND state='active' \
+             AND allowlist_hmac IS NULL",
+            [id],
+            |row| row.try_into(),
+        )
+        .unwrap()
+}
+
+/// SCR-003, part a, test 1.
+#[test]
+fn a_login_is_a_full_address_in_a_domain_of_the_install() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    run(
+        &db,
+        "INSERT INTO domain VALUES(2,'example.net','disabled','')",
+    );
+    let cara = InviteScope::new(&db, CARA, CARAS);
+    let long = format!("{}@example.org", "a".repeat(255 - 12));
+    let mut new = invite(0x10, Role::Member);
+    for login in [
+        "anna",
+        "Anna@example.org",
+        "anna@Example.org",
+        "anna+x@example.org",
+        "anna@other.example",
+        "anna@",
+        "@example.org",
+        ".anna@example.org",
+        "anna.@example.org",
+        "an..na@example.org",
+        "an@na@example.org",
+        "anna@@example.org",
+        "\u{e9}nna@example.org",
+        "an na@example.org",
+        long.as_str(),
+    ] {
+        new.login = login.to_owned();
+        refused(&db, &Ok(Err(InviteRefusal::Login)), || {
+            make(&cara, &new, NOW)
+        });
+    }
+    // Two domains, two accounts; and a domain in any state.
+    let mut drawn = Drawn(7);
+    let mut logins = names(&["anna@example.org", "anna@example.net", "an.na@example.org"]);
+    let letters = b"abcxyz019!#$%&'*-/=?^_`{|}~";
+    for n in 0..40 {
+        let mut local = format!("{n}.");
+        for _ in 0..=drawn.below(30) {
+            local.push(char::from(letters[drawn.below(letters.len())]));
+        }
+        logins.push(format!(
+            "{local}@example.{}",
+            ["org", "net"][drawn.below(2)]
+        ));
+    }
+    for (n, login) in (0x10..).zip(&logins) {
+        let new = NewInvite {
+            login: login.clone(),
+            ..invite(n, Role::Member)
+        };
+        assert_eq!(make(&cara, &new, NOW), Ok(Ok(OVER)), "{login}");
+        let (local, domain) = login.split_once('@').unwrap();
+        let domains = ["example.org", "example.net"];
+        let hmac = row_key(&DIR_KEY, &domains, local.as_bytes(), domain.as_bytes()).unwrap();
+        let number = if domain == "example.org" { 1 } else { 2 };
+        assert_eq!(address_of(&db, id(n)), (number, hmac.to_vec()), "{login}");
+    }
+}
+
+/// SCR-003, part a, test 2. That there is no half of the two after a crash is in the crash test below.
+#[test]
+fn an_address_goes_with_its_invite_and_its_login_can_be_invited_again() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let gone = |n: u8| {
+        for table in ["account", "address", "invite"] {
+            let column = if table == "account" {
+                "uuid"
+            } else {
+                "account_uuid"
+            };
+            let what = format!(
+                "{table} WHERE {column}=x'{}'",
+                format!("{n:02x}").repeat(16)
+            );
+            assert_eq!(count(&db, &what), 0, "{what}");
+        }
+    };
+    let again = |n: u8, login: String| NewInvite {
+        login,
+        ..invite(n, Role::Member)
+    };
+    // Withdrawn.
+    invited(&db, 0x10, Role::Member);
+    assert_eq!(withdraw(&anna(&db), id(0x10), NOW), Ok(()));
+    gone(0x10);
+    assert_eq!(
+        make(&anna(&db), &again(0x11, login(0x10)), NOW),
+        Ok(Ok(OVER))
+    );
+    // Run out: the next invite removes it.
+    assert_eq!(
+        make(&anna(&db), &again(0x12, "b@example.org".into()), OVER),
+        Ok(Ok(OVER + 100))
+    );
+    gone(0x11);
+    // An active account keeps its address.
+    let joining = Joining::new(&db, id(0x12));
+    assert_eq!(joining.first_device(NEW, &AIK, &BODY, OVER), Ok(Ok(())));
+    assert_eq!(joining.activate(OVER), Ok(Ok(())));
+    let address = address_of(&db, id(0x12));
+    assert_eq!(
+        make(&anna(&db), &again(0x13, login(0x10)), OVER + 500),
+        Ok(Ok(OVER + 600))
+    );
+    refused(&db, &Err(InviteRefusal::Forbidden), || {
+        withdraw(&anna(&db), id(0x12), OVER)
+    });
+    assert_eq!(address_of(&db, id(0x12)), address);
+}
+
+/// An address beside the primary one, which no call makes.
+fn alias(db: &SystemDb, n: u8) {
+    run(
+        db,
+        &format!(
+            "INSERT INTO address SELECT randomblob(32),1,uuid,'alias','active',NULL FROM account WHERE login='{}'",
+            login(n)
+        ),
+    );
+}
+
+/// SCR-003, part a: each account differs in one thing from one whose address the clean-up takes.
+#[test]
+fn the_clean_up_takes_the_address_of_no_account_that_stays() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    for n in [0x10, 0x11, 0x12, 0x13, 0x14] {
+        invited(&db, n, Role::Member);
+    }
+    let of = |n: u8| {
+        format!(
+            "account_uuid=(SELECT uuid FROM account WHERE login='{}')",
+            login(n)
+        )
+    };
+    // Used, without a device.
+    run(
+        &db,
+        &format!(
+            "UPDATE invite SET used_at=1, used_sha256=zeroblob(32) WHERE {}",
+            of(0x10)
+        ),
+    );
+    // Not invited.
+    run(
+        &db,
+        &format!(
+            "UPDATE account SET state='active' WHERE login='{}'",
+            login(0x11)
+        ),
+    );
+    // With a device.
+    run(
+        &db,
+        &format!(
+            "INSERT INTO device_index(device_id, account_uuid) SELECT zeroblob(16), uuid FROM account WHERE login='{}'",
+            login(0x12)
+        ),
+    );
+    alias(&db, 0x13);
+    assert_eq!(count(&db, "address"), 6);
+    invited_at(&db, 0x20, OVER);
+    for (n, addresses) in [(0x10, 1), (0x11, 1), (0x12, 1), (0x13, 2), (0x14, 0)] {
+        let what = format!(
+            "address WHERE account_uuid=x'{}'",
+            format!("{n:02x}").repeat(16)
+        );
+        assert_eq!(count(&db, &what), addresses, "{n}");
+    }
+}
+
+fn invited_at(db: &SystemDb, n: u8, now: i64) {
+    assert_eq!(
+        make(&anna(db), &invite(n, Role::Member), now),
+        Ok(Ok(now + 100))
+    );
+}
+
+/// SCR-003, part a: an invite goes only with exactly one row of each of the three.
+#[test]
+fn an_invite_without_its_one_address_or_with_two_is_not_withdrawn() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    invited(&db, 0x11, Role::Member);
+    alias(&db, 0x10);
+    run(
+        &db,
+        &format!(
+            "DELETE FROM address WHERE account_uuid=(SELECT uuid FROM account WHERE login='{}')",
+            login(0x11)
+        ),
+    );
+    for target in [id(0x10), id(0x11)] {
+        refused(&db, &Err(InviteRefusal::Forbidden), || {
+            withdraw(&anna(&db), target, NOW)
+        });
+    }
+}
+
+/// SCR-003, part a, decision 2.
+#[test]
+fn inv_11_a_reserved_name_is_for_an_owner_and_for_init() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let cara = InviteScope::new(&db, CARA, CARAS);
+    let names_of_control = [
+        "postmaster",
+        "abuse",
+        "admin",
+        "administrator",
+        "hostmaster",
+        "webmaster",
+        "root",
+        "security",
+        "mailer-daemon",
+    ];
+    let long = format!("administrator@{}", "a".repeat(300));
+    for (n, name) in (0x10..).zip(names_of_control) {
+        let new = NewInvite {
+            login: format!("{name}@example.org"),
+            ..invite(n, Role::Member)
+        };
+        for login in [&new.login, &long] {
+            let new = NewInvite {
+                login: login.clone(),
+                ..new.clone()
+            };
+            refused(&db, &Ok(Err(InviteRefusal::Forbidden)), || {
+                make(&cara, &new, NOW)
+            });
+        }
+        assert_eq!(make(&anna(&db), &new, NOW), Ok(Ok(OVER)), "{name}");
+
+        let dir = Dir::new();
+        let init = Founding::create(&dir.file(), 5).unwrap();
+        let owner = NewInvite {
+            login: new.login.clone(),
+            ..founder()
+        };
+        let made = init.found(&dir_key(), &names(&["example.org"]), &owner, NOW);
+        assert_eq!(made, Ok(Ok(OVER)), "{name}");
+    }
+}
+
+/// SCR-003, part a, test 11: the HMAC is taken and the login is free, which no call brings about.
+#[test]
+fn a_taken_address_with_a_free_login_is_refused_and_holds_up_no_other() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    run(
+        &db,
+        &format!(
+            "UPDATE account SET login='other@example.org' WHERE login='{}'",
+            login(0x10)
+        ),
+    );
+    let taken = NewInvite {
+        login: login(0x10),
+        ..invite(0x11, Role::Member)
+    };
+    let set = anna(&db).set_invites(&[taken, invite(0x12, Role::Member)], &[], NOW, |made, _| {
+        assert_eq!(made, [Err(InviteRefusal::Login), Ok(OVER)]);
+        true
+    });
+    assert_eq!(set, Ok(()));
+}
+
+/// SCR-003, part a, test 5, on `Founding`.
+#[test]
+fn founding_is_once_and_whole() {
+    for domains in [&["example.org"][..], &["example.org", "example.net"]] {
+        let dir = Dir::new();
+        let init = Founding::create(&dir.file(), 5).unwrap();
+        let domains = names(domains);
+        let found = |key: u8, domains: &[String], owner: &NewInvite| {
+            init.found(&Zeroizing::new([key; 32]), domains, owner, NOW)
+        };
+        let owner = founder();
+        for (bad, why) in [
+            (vec![], FoundRefusal::Domains),
+            (
+                (0..21).map(|n| format!("d{n}.example.org")).collect(),
+                FoundRefusal::Domains,
+            ),
+            (
+                names(&["example.org", "example.org"]),
+                FoundRefusal::Domains,
+            ),
+            (
+                names(&["example.org", "Example.net"]),
+                FoundRefusal::Domains,
+            ),
+            (names(&["example"]), FoundRefusal::Domains),
+        ] {
+            refused(&init.0, &Ok(Err(why)), || found(1, &bad, &owner));
+        }
+        for (owner, why) in [
+            (
+                NewInvite {
+                    login: "owner@other.example".into(),
+                    ..founder()
+                },
+                InviteRefusal::Login,
+            ),
+            (
+                NewInvite {
+                    has_folder: true,
+                    ..founder()
+                },
+                InviteRefusal::Account,
+            ),
+        ] {
+            refused(&init.0, &Ok(Err(FoundRefusal::Owner(why))), || {
+                found(1, &domains, &owner)
+            });
+        }
+        assert_eq!(found(DIR_KEY[0], &domains, &owner), Ok(Ok(OVER)));
+        assert_eq!(count(&init.0, "directory"), 1);
+        let stored: i64 = count(
+            &init.0,
+            "domain WHERE state='pending' AND dkim_selectors=''",
+        );
+        assert_eq!(stored, i64::try_from(domains.len()).unwrap());
+
+        let other = NewInvite {
+            account: id(0x22),
+            key: [0x22; 32],
+            login: "other@example.org".into(),
+            ..founder()
+        };
+        let longer = names(&["example.org", "example.net", "third.example.org"]);
+        let another = names(&["example.net"]);
+        for (key, domains, owner) in [
+            (DIR_KEY[0], &domains, &owner),
+            (DIR_KEY[0], &longer, &owner),
+            (DIR_KEY[0], &another, &owner),
+            (DIR_KEY[0], &domains, &other),
+            (2, &domains, &owner),
+            (2, &Vec::new(), &owner),
+        ] {
+            refused(&init.0, &Ok(Err(FoundRefusal::Again)), || {
+                found(key, domains, owner)
+            });
+        }
+
+        // For `--new-owner-invite`: no domain is made, and the domain of the login must be there.
+        assert_eq!(init.remove_owner(NOW), Ok(Ok(OwnerRemoved::Unused)));
+        let elsewhere = NewInvite {
+            login: "owner@third.example.org".into(),
+            ..founder()
+        };
+        refused(&init.0, &Ok(Err(InviteRefusal::Login)), || {
+            init.invite_owner(&elsewhere, NOW)
+        });
+        assert_eq!(init.invite_owner(&founder(), NOW), Ok(Ok(OVER)));
+        assert_eq!(
+            count(&init.0, "domain"),
+            i64::try_from(domains.len()).unwrap()
+        );
+    }
+    // Any of the three alone is enough.
+    for sql in [
+        "INSERT INTO directory(id, dir_key) VALUES(1,zeroblob(32))",
+        "INSERT INTO domain VALUES(1,'example.net','pending','')",
+        "INSERT INTO account VALUES(x'01','other','member','active',1,1,NULL,1)",
+    ] {
+        let dir = Dir::new();
+        let init = Founding::create(&dir.file(), 5).unwrap();
+        run(&init.0, sql);
+        refused(&init.0, &Ok(Err(FoundRefusal::Again)), || {
+            init.found(&dir_key(), &names(&["example.org"]), &founder(), NOW)
+        });
+    }
+}
+
+/// SCR-003, part a, decision 5: without the key nothing is made, and no key is made for it.
+#[test]
+fn without_the_key_an_invite_is_the_failure_of_the_server() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    run(&db, "DELETE FROM directory");
+    let no_key = Err(AdminError::System(SystemError::NoDirectory));
+    let new = invite(0x11, Role::Member);
+    refused(&db, &no_key, || make(&anna(&db), &new, NOW));
+    // Also when the clean-up would have had something to remove.
+    refused(&db, &no_key, || make(&anna(&db), &new, OVER));
+    // Who may not make this invite is still told that.
+    let cara = InviteScope::new(&db, CARA, CARAS);
+    for new in [
+        invite(0x11, Role::Owner),
+        NewInvite {
+            login: "root@example.org".into(),
+            ..invite(0x11, Role::Member)
+        },
+    ] {
+        refused(&db, &Ok(Err(InviteRefusal::Forbidden)), || {
+            make(&cara, &new, NOW)
+        });
+    }
+    let member = InviteScope::new(&db, BEN, BENS);
+    refused(&db, &Err(AdminError::Forbidden), || {
+        make(&member, &new, NOW)
+    });
+    // A withdrawal needs no key.
+    assert_eq!(withdraw(&anna(&db), id(0x10), NOW), Ok(()));
+    assert_eq!(count(&db, "directory"), 0);
+
+    let dir = Dir::new();
+    let init = emptied(&dir);
+    run(&init.0, "DELETE FROM directory");
+    refused(&init.0, &Err(SystemError::NoDirectory), || {
+        init.invite_owner(&founder(), NOW)
+    });
+}
+
+/// SCR-003, part a, test 11 (INV-7): no error tells a login, an address, the key or an HMAC. That the types which
+/// hold them have no `Debug` is held by the compiler.
+#[test]
+fn inv_7_no_refusal_or_error_holds_a_login_or_the_key() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let new = NewInvite {
+        login: "canary@example.org".into(),
+        ..invite(0x10, Role::Member)
+    };
+    assert_eq!(make(&anna(&db), &new, NOW), Ok(Ok(OVER)));
+    let taken = NewInvite {
+        account: id(0x11),
+        ..new.clone()
+    };
+    let refusal = make(&anna(&db), &taken, NOW);
+    run(&db, "DELETE FROM directory");
+    let failed = make(&anna(&db), &taken, NOW);
+    let error = SystemError::NoDirectory;
+    let told = format!("{refusal:?} {failed:?} {error:?} {error}");
+    for secret in ["canary", "example", "17, 17"] {
+        assert!(!told.contains(secret), "{told}");
+    }
 }

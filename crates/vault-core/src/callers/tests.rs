@@ -70,7 +70,7 @@ fn a_caller_is_let_in_at_every_route_with_a_token() {
             format!("{} Owner 0d", OWNERS.id()),
         ];
         assert_eq!(vault.ran(), heard);
-        vault.sql("UPDATE account SET role='admin' WHERE login='a'");
+        vault.sql("UPDATE account SET role='admin' WHERE login='a@example.org'");
         assert_eq!(vault.request(ANNAS, API).await.said(), "200 - nonce");
         assert_eq!(vault.ran(), [format!("{} Admin d0", ANNAS.id())]);
     });
@@ -191,10 +191,10 @@ fn each_refusal_of_the_gate_has_its_answer() {
             v.sql("UPDATE device_index SET revoked=1");
         }),
         ("403 accountSuspended nonce", API, |v| {
-            v.sql("UPDATE account SET state='suspended' WHERE login='a'");
+            v.sql("UPDATE account SET state='suspended' WHERE login='a@example.org'");
         }),
         ("403 forbidden nonce", API, |v| {
-            v.sql("UPDATE account SET state='offboarding' WHERE login='a'");
+            v.sql("UPDATE account SET state='offboarding' WHERE login='a@example.org'");
         }),
         ("403 passwordLoginNeeded nonce", START, |v| {
             v.state().token(ANNAS).from_login = false;
@@ -364,7 +364,7 @@ fn what_ends_between_the_proof_and_the_last_byte_takes_no_effect() {
             v.sql("UPDATE device_index SET revoked=1");
         }),
         ("403 accountSuspended nonce", |v| {
-            v.sql("UPDATE account SET state='suspended' WHERE login='a'");
+            v.sql("UPDATE account SET state='suspended' WHERE login='a@example.org'");
         }),
         ("401 invalid_token nonce", |v| v.advance(900)),
     ];
@@ -440,7 +440,7 @@ fn inv_4_the_nonce_is_the_one_of_the_deciding_step() {
                 until(&vault, "FindDevice").await;
                 vault.advance(301);
                 if refused {
-                    vault.sql("UPDATE account SET state='suspended' WHERE login='a'");
+                    vault.sql("UPDATE account SET state='suspended' WHERE login='a@example.org'");
                 }
                 client.send(last).await;
                 let reply = client.reply().await.unwrap();
@@ -702,7 +702,7 @@ fn inv_11_the_key_of_vault_auth_is_the_one_in_the_members_database() {
                     })
                     .await;
                     if role == "admin" {
-                        vault.sql("UPDATE account SET role='admin' WHERE login='a'");
+                        vault.sql("UPDATE account SET role='admin' WHERE login='a@example.org'");
                     }
                     let seed = if enrolled {
                         let key = public(other.seed);

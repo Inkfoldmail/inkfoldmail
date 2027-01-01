@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::process::Command;
 
 use super::super::admin::*;
 use super::intents::states;
@@ -964,7 +965,8 @@ fn the_log_comes_in_pages_with_what_each_entry_tells() {
         at,
         actor,
         action,
-        account,
+        account: Some(account),
+        domain: None,
         role: None,
         quota: None,
     };
@@ -1282,4 +1284,282 @@ fn the_cost_of_administration() {
     .unwrap();
     drop(db);
     println!("file: {} bytes", fs::metadata(dir.file()).unwrap().len());
+}
+
+/// The install of [`emptied`] with these people: the key, `example.org` as domain 1, and three entries.
+fn with_a_domain(dir: &Dir) -> SystemDb {
+    drop(emptied(dir));
+    let db = SystemDb::open(&dir.file()).unwrap();
+    add_people(&db);
+    let conn = lock(&db.writer);
+    conn.execute_batch(
+        "INSERT INTO account VALUES(x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3','canary-cara','admin','active',1,1,NULL,1); \
+         INSERT INTO account VALUES(x'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4','canary-dora','owner','suspended',1,1,NULL,1); \
+         INSERT INTO device_index(device_id, account_uuid) VALUES(x'04040404040404040404040404040404', x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3'); \
+         INSERT INTO device_index(device_id, account_uuid) VALUES(x'05050505050505050505050505050505', x'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4');",
+    )
+    .unwrap();
+    drop(conn);
+    db
+}
+
+type Made = Vec<Result<i64, DomainRefusal>>;
+type Changed = Vec<Result<(), DomainRefusal>>;
+
+fn domains(
+    scope: &AdminScope<'_>,
+    create: &[&str],
+    update: &[(i64, DomainState)],
+) -> Result<(Made, Changed), AdminError> {
+    let mut found = (Vec::new(), Vec::new());
+    scope.set_domains(&names(create), update, 8, |made, changed| {
+        found = (made.to_vec(), changed.to_vec());
+        true
+    })?;
+    Ok(found)
+}
+
+/// Every row of `domain` and `audit`.
+fn domain_rows(db: &SystemDb) -> Vec<Vec<Value>> {
+    let mut found = table(&lock(&db.writer), "domain");
+    found.extend(table(&lock(&db.writer), "audit"));
+    found
+}
+
+#[test]
+fn inv_11_only_an_owner_sets_domains() {
+    let dir = Dir::new();
+    let db = with_a_domain(&dir);
+    let before = domain_rows(&db);
+    for (actor, device) in [(CARA, CARAS), (BEN, BENS)] {
+        let scope = AdminScope::new(&db, actor, device);
+        let refused = domains(&scope, &["example.net"], &[(1, DomainState::Active)]);
+        assert_eq!(refused, Err(AdminError::Forbidden));
+    }
+    assert_eq!(domain_rows(&db), before);
+}
+
+#[test]
+fn inv_4_an_owner_who_may_no_longer_call_sets_no_domain() {
+    let dir = Dir::new();
+    let db = with_a_domain(&dir);
+    lock(&db.writer)
+        .execute_batch(
+            "UPDATE device_index SET revoked=1 WHERE device_id=x'02020202020202020202020202020202'",
+        )
+        .unwrap();
+    let before = domain_rows(&db);
+    for (actor, device) in [
+        (DORA, DORAS),
+        (ANNA, ANNAS_OTHER),
+        (ANNA, UNKNOWN),
+        (ANNA, BENS),
+    ] {
+        let scope = AdminScope::new(&db, actor, device);
+        let refused = domains(&scope, &["example.net"], &[(1, DomainState::Active)]);
+        assert_eq!(refused, Err(AdminError::Forbidden));
+    }
+    assert_eq!(domain_rows(&db), before);
+}
+
+/// SCR-003, part a, test 4.
+#[test]
+fn domains_are_made_and_set_active_with_their_entries() {
+    let dir = Dir::new();
+    let db = with_a_domain(&dir);
+    let scope = AdminScope::new(&db, ANNA, ANNAS);
+    lock(&db.writer)
+        .execute_batch("INSERT INTO domain VALUES(2,'off.example.org','disabled','')")
+        .unwrap();
+    let active = DomainState::Active;
+    let before = domain_rows(&db);
+    // `answer` fails: nothing is changed.
+    let failed = scope.set_domains(&names(&["example.net"]), &[(1, active)], 8, |_, _| false);
+    assert_eq!(failed, Err(AdminError::NoAnswer));
+    assert_eq!(domain_rows(&db), before);
+
+    let found = domains(
+        &scope,
+        &["example.org", "Example.net", "example", "example.net"],
+        &[
+            (9, active),
+            (2, active),
+            (1, DomainState::Pending),
+            (1, DomainState::Disabled),
+            (1, active),
+            (1, active),
+        ],
+    );
+    let taken = Err(DomainRefusal::Name);
+    let state = Err(DomainRefusal::State);
+    let expected = (
+        vec![taken, taken, taken, Ok(3)],
+        vec![
+            Err(DomainRefusal::NotFound),
+            state,
+            state,
+            state,
+            Ok(()),
+            Ok(()),
+        ],
+    );
+    assert_eq!(found, Ok(expected));
+    let shown = scope.domains().unwrap();
+    let shown: Vec<_> = shown
+        .iter()
+        .map(|domain| (domain.id, domain.name.as_str(), domain.state))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (1, "example.org", active),
+            (2, "off.example.org", DomainState::Disabled),
+            (3, "example.net", DomainState::Pending),
+        ]
+    );
+    let selectors: String = lock(&db.writer)
+        .query_row("SELECT dkim_selectors FROM domain WHERE id=3", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(selectors, "");
+    // Each entry once, and by the caller.
+    let told: Vec<_> = scope.log(None, 3, None).unwrap().list;
+    let told: Vec<_> = told
+        .iter()
+        .map(|entry| (entry.action, entry.actor == Some(ANNA), entry.domain))
+        .collect();
+    assert_eq!(
+        told[..2],
+        [
+            ("domainActivated", true, Some(1)),
+            ("domainAdded", true, Some(3)),
+        ]
+    );
+    assert_eq!(told[2].0, "inviteWithdrawn");
+    assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))));
+}
+
+#[test]
+fn a_twenty_first_domain_is_too_many() {
+    let dir = Dir::new();
+    let db = with_a_domain(&dir);
+    lock(&db.writer)
+        .execute_batch("INSERT INTO domain VALUES(2,'off.example.org','disabled','')")
+        .unwrap();
+    let scope = AdminScope::new(&db, ANNA, ANNAS);
+    let more: Vec<String> = (3..=21).map(|n| format!("d{n}.example.org")).collect();
+    let more: Vec<&str> = more.iter().map(String::as_str).collect();
+    let (made, _) = domains(&scope, &more, &[]).unwrap();
+    assert_eq!(made[..18], (3..=20).map(Ok).collect::<Vec<_>>());
+    assert_eq!(made[18..], [Err(DomainRefusal::TooMany)]);
+    // The limit comes before the name.
+    let (made, _) = domains(&scope, &["example.org"], &[]).unwrap();
+    assert_eq!(made, [Err(DomainRefusal::TooMany)]);
+}
+
+#[test]
+fn of_two_owners_who_add_the_twentieth_domain_one_wins() {
+    let dir = Dir::new();
+    let db = with_a_domain(&dir);
+    let other = SystemDb::open(&dir.file()).unwrap();
+    let conn = lock(&db.writer);
+    for n in 2..=19 {
+        conn.execute(
+            "INSERT INTO domain VALUES(?1, ?2, 'pending', '')",
+            (n, format!("d{n}.example.org")),
+        )
+        .unwrap();
+    }
+    drop(conn);
+    for round in 0..1000 {
+        lock(&db.writer)
+            .execute_batch("DELETE FROM domain WHERE id>19")
+            .unwrap();
+        let start = Barrier::new(2);
+        let add = |db, name: &str| {
+            start.wait();
+            let scope = AdminScope::new(db, ANNA, ANNAS);
+            domains(&scope, &[name], &[]).unwrap().0[0].is_ok()
+        };
+        let second = [&db, &other][round % 2];
+        let won = std::thread::scope(|scope| {
+            let first = scope.spawn(|| add(&db, "a.example.net"));
+            let second = add(second, "b.example.net");
+            [first.join().unwrap(), second]
+        });
+        assert_eq!(won.iter().filter(|won| **won).count(), 1, "round {round}");
+    }
+}
+
+#[test]
+fn without_the_key_no_domain_is_set() {
+    let dir = Dir::new();
+    let db = with_a_domain(&dir);
+    lock(&db.writer)
+        .execute_batch("DELETE FROM directory")
+        .unwrap();
+    let before = domain_rows(&db);
+    let owner = AdminScope::new(&db, ANNA, ANNAS);
+    let no_key = Err(AdminError::System(SystemError::NoDirectory));
+    for (create, update) in [
+        (&["example.net"][..], &[][..]),
+        (&[], &[(1, DomainState::Active)]),
+    ] {
+        assert_eq!(domains(&owner, create, update), no_key);
+    }
+    let cara = AdminScope::new(&db, CARA, CARAS);
+    assert_eq!(
+        domains(&cara, &["example.net"], &[]),
+        Err(AdminError::Forbidden)
+    );
+    assert_eq!(domain_rows(&db), before);
+}
+
+/// Stops a process after every step of a `set_domains`: it is there whole or not at all. A stopped process is not a
+/// power cut.
+#[test]
+fn a_crash_at_any_step_leaves_all_domains_or_none() {
+    const SETTER: &str = "SYSTEM_DOMAINS_CRASH";
+    let call = |db: &SystemDb, step: &mut dyn FnMut()| {
+        let update = [(1, DomainState::Active)];
+        let create = names(&["example.net"]);
+        AdminScope::new(db, ANNA, ANNAS)
+            .set_domains_in_steps(&create, &update, 8, |_, _| true, step)
+            .unwrap();
+    };
+    if let Ok(value) = std::env::var(SETTER) {
+        let (step, dir) = value.split_once(':').unwrap();
+        let mut left: usize = step.parse().unwrap();
+        let db = SystemDb::open(&PathBuf::from(dir).join("system.db")).unwrap();
+        call(&db, &mut || {
+            if left == 0 {
+                std::process::abort();
+            }
+            left -= 1;
+        });
+        return;
+    }
+    // Begin, one made, one changed, before the commit, after it.
+    for step in 0..=5 {
+        let dir = Dir::new();
+        let db = with_a_domain(&dir);
+        let old = domain_rows(&db);
+        drop(db);
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "system::tests::admin::a_crash_at_any_step_leaves_all_domains_or_none",
+                "--exact",
+            ])
+            .env(SETTER, format!("{step}:{}", dir.0.to_str().unwrap()))
+            .output()
+            .unwrap();
+        assert_eq!(child.status.success(), step == 5, "step {step}: {child:?}");
+        let db = SystemDb::open(&dir.file()).unwrap();
+        let found = domain_rows(&db);
+        // Two rows of `domain` and two more entries.
+        let expected = if step >= 4 { old.len() + 3 } else { old.len() };
+        assert_eq!(found.len(), expected, "step {step}");
+        assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))));
+    }
 }

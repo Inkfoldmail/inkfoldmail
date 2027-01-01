@@ -577,12 +577,21 @@ fn join(db: &SystemDb, account: [u8; 16], device: [u8; 16]) {
 /// The owner and Anna, a member, each with one device.
 fn system_db(path: &std::path::Path) -> SystemDb {
     let founding = Founding::create(path, FOUNDED).unwrap();
-    let owner = invite(OWNER, "o", tenancy::Role::Owner);
-    founding.invite_owner(&owner, FOUNDED).unwrap().unwrap();
+    let owner = invite(OWNER, "o@example.org", tenancy::Role::Owner);
+    // A fixed test key of 32 zero bytes: this module has no need to name its type.
+    founding
+        .found(
+            &<_>::default(),
+            &["example.org".to_owned()],
+            &owner,
+            FOUNDED,
+        )
+        .unwrap()
+        .unwrap();
     drop(founding);
     let db = SystemDb::open(path).unwrap();
     join(&db, OWNER, OWNERS_PHONE);
-    let anna = invite(ANNA, "a", tenancy::Role::Member);
+    let anna = invite(ANNA, "a@example.org", tenancy::Role::Member);
     InviteScope::new(
         &db,
         tenancy::AccountId(OWNER),

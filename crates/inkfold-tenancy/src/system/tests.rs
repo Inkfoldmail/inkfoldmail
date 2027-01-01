@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use rusqlite::types::Value;
+use zeroize::Zeroizing;
 
 use super::*;
 
@@ -21,6 +22,7 @@ mod joining;
 mod lookup;
 mod member;
 mod outbound;
+mod routes;
 mod submission_keys;
 mod version;
 
@@ -31,6 +33,41 @@ const ANNAS_OTHER: DeviceId = DeviceId([2; 16]);
 /// Differs from Anna's in the last byte only.
 const BENS: DeviceId = DeviceId([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3]);
 const UNKNOWN: DeviceId = DeviceId([9; 16]);
+
+/// The key of the Directory in these tests.
+const DIR_KEY: [u8; 32] = [0x11; 32];
+
+fn dir_key() -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(DIR_KEY)
+}
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// The owner with whom an install is founded here.
+fn founder() -> NewInvite {
+    NewInvite {
+        account: AccountId([0x01; 16]),
+        has_folder: false,
+        key: [0x01; 32],
+        login: "owner@example.org".into(),
+        role: Role::Owner,
+        quota: QuotaLimit::new(5).unwrap(),
+        outbound_per_day: QuotaLimit::new(6).unwrap(),
+        lifetime: Lifetime::new(100).unwrap(),
+    }
+}
+
+/// `init` with `example.org`, the domain 1, `pending`, and then without its owner: the install has its key and its
+/// domain and no account. Its log holds three entries.
+fn emptied(dir: &Dir) -> Founding {
+    let init = Founding::create(&dir.file(), 5).unwrap();
+    let made = init.found(&dir_key(), &names(&["example.org"]), &founder(), 1_000);
+    assert_eq!(made, Ok(Ok(1_100)));
+    assert_eq!(init.remove_owner(1_000), Ok(Ok(OwnerRemoved::Unused)));
+    init
+}
 
 /// A directory of its own for one test, removed at the end.
 struct Dir(PathBuf);
@@ -58,25 +95,27 @@ impl Dir {
     /// The same in the version that this list ends at.
     fn with_devices_in(&self, list: &[Migration<'_>]) -> SystemDb {
         let db = SystemDb::create_with(&self.file(), 5, list).unwrap();
-        let conn = lock(&db.writer);
-        for (AccountId(id), login, role) in [(ANNA, "anna", "owner"), (BEN, "ben", "member")] {
-            conn.execute(
-                "INSERT INTO account VALUES(?1, ?2, ?3, 'active', 1, 1, NULL, 1)",
-                (id, login, role),
-            )
-            .unwrap();
-        }
-        for (DeviceId(device), AccountId(account)) in
-            [(ANNAS, ANNA), (ANNAS_OTHER, ANNA), (BENS, BEN)]
-        {
-            conn.execute(
-                "INSERT INTO device_index(device_id, account_uuid) VALUES(?1, ?2)",
-                [device, account],
-            )
-            .unwrap();
-        }
-        drop(conn);
+        add_people(&db);
         db
+    }
+}
+
+fn add_people(db: &SystemDb) {
+    let conn = lock(&db.writer);
+    for (AccountId(id), login, role) in [(ANNA, "anna", "owner"), (BEN, "ben", "member")] {
+        conn.execute(
+            "INSERT INTO account VALUES(?1, ?2, ?3, 'active', 1, 1, NULL, 1)",
+            (id, login, role),
+        )
+        .unwrap();
+    }
+    for (DeviceId(device), AccountId(account)) in [(ANNAS, ANNA), (ANNAS_OTHER, ANNA), (BENS, BEN)]
+    {
+        conn.execute(
+            "INSERT INTO device_index(device_id, account_uuid) VALUES(?1, ?2)",
+            [device, account],
+        )
+        .unwrap();
     }
 }
 
@@ -126,16 +165,16 @@ fn the_migration_is_the_contract() {
     let second = contract.find("-- system.db, version 2").unwrap();
     let third = contract.find("-- system.db, version 3").unwrap();
     let fourth = contract.find("-- system.db, version 4").unwrap();
-    // Version 5 is in the contract before its migration is (card T32c8 brings it).
     let fifth = contract.find("-- system.db, version 5").unwrap();
-    assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2, 3, 4]);
+    assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2, 3, 4, 5]);
     assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
     assert_eq!(MIGRATIONS[1].sql, &contract[second..third]);
     assert_eq!(MIGRATIONS[2].sql, &contract[third..fourth]);
     assert_eq!(MIGRATIONS[3].sql, &contract[fourth..fifth]);
+    assert_eq!(MIGRATIONS[4].sql, &contract[fifth..]);
 }
 
-/// As each of the versions 1 to 4, one row each.
+/// As each of the versions 1 to 5, one row each.
 #[test]
 fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() {
     let dir = Dir::new();
@@ -152,7 +191,7 @@ fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() 
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(log, "system1:5,system2:5,system3:5,system4:5");
+        assert_eq!(log, "system1:5,system2:5,system3:5,system4:5,system5:5");
     }
 }
 
@@ -192,11 +231,11 @@ fn a_file_that_is_no_system_database_is_refused_and_gets_no_tables() {
 fn a_file_of_another_version_is_refused_and_not_changed() {
     for (sql, error) in [
         (
-            "INSERT INTO migration VALUES('system',5,5)",
+            "INSERT INTO migration VALUES('system',6,5)",
             Error::DatabaseNewer,
         ),
         (
-            "UPDATE migration SET version=5 WHERE version=2",
+            "UPDATE migration SET version=6 WHERE version=2",
             Error::MigrationLog,
         ),
         ("DELETE FROM migration WHERE version=1", Error::MigrationLog),
@@ -798,7 +837,7 @@ fn a_look_at_a_closed_database_gives_its_version_and_damage() {
     let db = dir.with_devices();
     drop(db);
     let healthy = Look {
-        version: 4,
+        version: 5,
         damaged_ids: 0,
     };
     assert_eq!(look_and_compare(&dir), Ok(healthy));
@@ -859,7 +898,7 @@ fn a_look_beside_a_running_or_killed_writer_reads_the_log_and_changes_nothing() 
     child.kill().unwrap();
     child.wait().unwrap();
     let damaged = Look {
-        version: 4,
+        version: 5,
         damaged_ids: 1,
     };
     assert_eq!(running, Some(Ok(damaged)));
@@ -914,7 +953,7 @@ fn a_look_while_the_vault_commits_answers_at_the_first_try() {
         assert!(log_length(&dir) > before, "the files changed");
     });
     let healthy = Look {
-        version: 4,
+        version: 5,
         damaged_ids: 0,
     };
     assert_eq!((found, tries), (Ok(healthy), 1));
@@ -952,7 +991,7 @@ fn a_look_at_what_is_no_whole_system_database_says_why() {
             SystemError::OtherDatabase,
         ),
         (
-            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 2), ('system', 3), ('system', 4), ('system', 5)",
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 2), ('system', 3), ('system', 4), ('system', 5), ('system', 6)",
             Error::DatabaseNewer.into(),
         ),
         (
@@ -1002,7 +1041,7 @@ fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
         return;
     }
     // For each version: before the transaction, after its SQL, after its row in the log, after the commit.
-    for step in 0..16 {
+    for step in 0..20 {
         let dir = Dir::new();
         let child = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -1024,7 +1063,8 @@ fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
             3..7 => made(1),
             7..11 => made(2),
             11..15 => made(3),
-            _ => made(4),
+            15..19 => made(4),
+            _ => made(5),
         };
         assert_eq!(look_and_compare(&dir), expected, "step {step}");
     }
@@ -1095,16 +1135,27 @@ fn version_3_with_rows(dir: &Dir) -> Tables {
     found
 }
 
-/// Checks that a file has the old rows, the empty table of version 4 and nothing else, and gives its log.
-fn check_version_4(conn: &Connection, before: &Tables) -> Vec<Vec<Value>> {
+/// Checks that a file has the old rows, the empty new tables and nothing else, and gives its log.
+fn check_new_tables(conn: &Connection, before: &Tables, added: &[&str]) -> Vec<Vec<Value>> {
     let mut after = tables(conn);
-    let added = after
-        .iter()
-        .position(|(name, ..)| name == "outbound_store")
-        .unwrap();
-    assert_eq!(after.remove(added).2.len(), 0);
+    for new in added {
+        let at = after.iter().position(|(name, ..)| name == new).unwrap();
+        assert_eq!(after.remove(at).2.len(), 0, "{new}");
+    }
     assert!(after == *before, "a row or a table changed");
     table(conn, "migration")
+}
+
+const NEW_TABLES: [&str; 2] = ["outbound_store", "directory"];
+
+/// Every row of `sqlite_schema` that has a text: tables and indexes.
+fn schema(conn: &Connection) -> Vec<(String, String)> {
+    conn.prepare("SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.try_into())
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
 }
 
 fn log_row(version: i64, applied: i64) -> Vec<Value> {
@@ -1128,24 +1179,26 @@ fn a_version_3_file_with_rows_migrates_and_keeps_them() {
     // The time of the second run is another one, and is written nowhere.
     for now in [6, 7] {
         migrate_system(&conn, now).unwrap();
-        let log = check_version_4(&conn, &before);
-        let expected = [log_row(1, 5), log_row(2, 5), log_row(3, 5), log_row(4, 6)];
+        let log = check_new_tables(&conn, &before, &NEW_TABLES);
+        let expected = [
+            log_row(1, 5),
+            log_row(2, 5),
+            log_row(3, 5),
+            log_row(4, 6),
+            log_row(5, 6),
+        ];
         assert_eq!(log, expected);
     }
-    // The tables are those of the contract, run up to version 5, which has no migration yet (card T32c8).
-    let text = include_str!("../../../../spec/system.sql");
-    let fifth = text.find("-- system.db, version 5").unwrap();
+    // Every table and index is that of the contract, run as it stands.
     let contract = Connection::open_in_memory().unwrap();
-    contract.execute_batch(&text[..fifth]).unwrap();
-    let texts = |conn| -> Vec<_> {
-        let found = tables(conn).into_iter();
-        found.map(|(name, sql, _)| (name, sql)).collect()
-    };
-    assert_eq!(texts(&conn), texts(&contract));
+    contract
+        .execute_batch(include_str!("../../../../spec/system.sql"))
+        .unwrap();
+    assert_eq!(schema(&conn), schema(&contract));
     drop(conn);
 
     let db = SystemDb::open(&dir.file()).unwrap();
-    check_version_4(&lock(&db.writer), &before);
+    check_new_tables(&lock(&db.writer), &before, &NEW_TABLES);
     assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))));
     assert_eq!(revoke(&db, ANNAS), Revoked::Now);
 }
@@ -1185,13 +1238,14 @@ fn a_crash_while_migrating_to_version_4_leaves_version_3_or_4_whole() {
             assert_eq!(child.status.signal(), Some(6), "{child:?}");
         }
 
+        // Version 4 is not the newest one, so `open` takes neither.
         let opened = SystemDb::open(&dir.file()).err();
-        let expected = (!migrated).then_some(SystemError::NotMigrated);
-        assert_eq!(opened, expected, "step {step}");
+        assert_eq!(opened, Some(SystemError::NotMigrated), "step {step}");
         let conn = crate::open_database(&dir.file()).unwrap();
         let old = [log_row(1, 5), log_row(2, 5), log_row(3, 5)];
         if migrated {
-            assert_eq!(check_version_4(&conn, &before).len(), 4, "step {step}");
+            let log = check_new_tables(&conn, &before, &["outbound_store"]);
+            assert_eq!(log.len(), 4, "step {step}");
         } else {
             assert!(tables(&conn) == before, "step {step}");
             assert_eq!(table(&conn, "migration"), old, "step {step}");
@@ -1200,9 +1254,9 @@ fn a_crash_while_migrating_to_version_4_leaves_version_3_or_4_whole() {
         let time = if migrated { 6 } else { 7 };
         for now in [7, 8] {
             migrate_system(&conn, now).unwrap();
-            let log = check_version_4(&conn, &before);
+            let log = check_new_tables(&conn, &before, &NEW_TABLES);
             assert_eq!(log[..3], old, "step {step}");
-            assert_eq!(log[3..], [log_row(4, time)], "step {step}");
+            assert_eq!(log[3..], [log_row(4, time), log_row(5, 7)], "step {step}");
         }
         drop(conn);
         SystemDb::open(&dir.file()).unwrap();
@@ -1263,4 +1317,152 @@ fn the_table_of_the_edges_store_refuses_what_it_should() {
         row(3, Value::Text("sixteen letters!".into()), 1, 0),
     ];
     assert_eq!(table(&lock(&db.reader), "outbound_store"), expected);
+}
+
+/// A closed file of version 4 with a row or more in every table, and what is in it.
+fn version_4_with_rows(dir: &Dir) -> Tables {
+    version_3_with_rows(dir);
+    let conn = crate::open_database(&dir.file()).unwrap();
+    crate::migrate(&conn, DB, 5, &MIGRATIONS[..4]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO outbound_store VALUES(1,zeroblob(16),3,0);
+         INSERT INTO address SELECT randomblob(32),1,uuid,'primary','active',NULL FROM account WHERE login='ben';",
+    )
+    .unwrap();
+    tables(&conn)
+}
+
+#[test]
+fn a_version_4_file_with_rows_migrates_and_keeps_them() {
+    let dir = Dir::new();
+    let before = version_4_with_rows(&dir);
+    let refused = SystemDb::open(&dir.file()).err();
+    assert_eq!(refused, Some(SystemError::NotMigrated));
+    let conn = crate::open_database(&dir.file()).unwrap();
+    for now in [6, 7] {
+        migrate_system(&conn, now).unwrap();
+        let log = check_new_tables(&conn, &before, &["directory"]);
+        assert_eq!(log[4..], [log_row(5, 6)]);
+    }
+    drop(conn);
+    SystemDb::open(&dir.file()).unwrap();
+}
+
+#[test]
+fn a_file_with_two_primary_addresses_of_one_account_stays_at_version_4() {
+    let dir = Dir::new();
+    version_4_with_rows(&dir);
+    let conn = crate::open_database(&dir.file()).unwrap();
+    conn.execute_batch(
+        "INSERT INTO address SELECT randomblob(32),1,uuid,'primary','killed',NULL FROM account WHERE login='ben';",
+    )
+    .unwrap();
+    let before = tables(&conn);
+    let schema_before = schema(&conn);
+    assert!(migrate_system(&conn, 6).is_err());
+    assert_eq!(tables(&conn), before);
+    assert_eq!(schema(&conn), schema_before);
+    assert_eq!(table(&conn, "migration").len(), 4);
+}
+
+/// Stops a process inside the migration from version 4. A stopped process is not a power cut.
+#[test]
+fn a_crash_while_migrating_to_version_5_leaves_version_4_or_5_whole() {
+    const MIGRATOR: &str = "SYSTEM_MIGRATE_TO_5";
+    if let Ok(value) = std::env::var(MIGRATOR) {
+        let (step, dir) = value.split_once(':').unwrap();
+        let mut left: usize = step.parse().unwrap();
+        let conn = crate::open_database(&PathBuf::from(dir).join("system.db")).unwrap();
+        crate::migrate::migrate_in_steps(&conn, DB, 6, &MIGRATIONS[..5], &mut || {
+            if left == 0 {
+                std::process::abort();
+            }
+            left -= 1;
+        })
+        .unwrap();
+        return;
+    }
+    for (step, migrated) in [false, false, false, true, true].into_iter().enumerate() {
+        let dir = Dir::new();
+        let before = version_4_with_rows(&dir);
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "system::tests::a_crash_while_migrating_to_version_5_leaves_version_4_or_5_whole",
+                "--exact",
+            ])
+            .env(MIGRATOR, format!("{step}:{}", dir.0.to_str().unwrap()))
+            .output()
+            .unwrap();
+        let signal = (step < 4).then_some(6);
+        assert_eq!(child.status.signal(), signal, "{child:?}");
+        assert_eq!(child.status.success(), step == 4, "{child:?}");
+
+        let opened = SystemDb::open(&dir.file()).err();
+        let expected = (!migrated).then_some(SystemError::NotMigrated);
+        assert_eq!(opened, expected, "step {step}");
+        let conn = crate::open_database(&dir.file()).unwrap();
+        if migrated {
+            let log = check_new_tables(&conn, &before, &["directory"]);
+            assert_eq!(log.len(), 5, "step {step}");
+        } else {
+            assert!(tables(&conn) == before, "step {step}");
+            assert_eq!(table(&conn, "migration").len(), 4, "step {step}");
+        }
+        migrate_system(&conn, 7).unwrap();
+        check_new_tables(&conn, &before, &["directory"]);
+    }
+}
+
+#[test]
+fn the_directory_and_the_primary_address_refuse_what_they_should() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let conn = lock(&db.writer);
+    conn.execute_batch(
+        "INSERT INTO domain VALUES(1,'example.org','active','');
+         INSERT INTO directory(id, dir_key) VALUES(1,zeroblob(32));
+         INSERT INTO address SELECT zeroblob(32),1,uuid,'primary','active',NULL FROM account WHERE login='ben';
+         INSERT INTO address SELECT randomblob(32),1,uuid,'alias','active',NULL FROM account WHERE login='ben';",
+    )
+    .unwrap();
+    let started: (i64, String, Vec<u8>) = conn
+        .query_row(
+            "SELECT last_version, typeof(last_version), signer FROM directory",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(started, (0, "integer".to_owned(), Vec::new()));
+    for taken in ["zeroblob(32)", "x''"] {
+        conn.execute(&format!("UPDATE directory SET signer={taken}"), [])
+            .unwrap();
+    }
+    for sql in [
+        "INSERT INTO directory(id, dir_key) VALUES(2,zeroblob(32))",
+        "UPDATE directory SET dir_key=zeroblob(31)",
+        "UPDATE directory SET dir_key='abcdefghijklmnopqrstuvwxyz012345'",
+        "UPDATE directory SET dir_key=NULL",
+        "UPDATE directory SET last_version=-1",
+        "UPDATE directory SET last_version=NULL",
+        "UPDATE directory SET last_version='x'",
+        "UPDATE directory SET last_version=1.5",
+        "UPDATE directory SET signer=zeroblob(31)",
+        "UPDATE directory SET signer=zeroblob(33)",
+        "UPDATE directory SET signer='abcdefghijklmnopqrstuvwxyz012345'",
+        "UPDATE directory SET signer=NULL",
+        "INSERT INTO address SELECT randomblob(32),1,uuid,'primary','active',NULL FROM account WHERE login='ben'",
+    ] {
+        let refused = conn.execute(sql, []).unwrap_err().sqlite_error_code();
+        let expected = Some(rusqlite::ErrorCode::ConstraintViolation);
+        assert_eq!(refused, expected, "{sql}");
+    }
+    // The id is the rowid: a row made without one is row 1.
+    conn.execute_batch(
+        "DELETE FROM directory; INSERT INTO directory(dir_key) VALUES(zeroblob(32))",
+    )
+    .unwrap();
+    let id: Option<i64> = conn
+        .query_row("SELECT id FROM directory", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(id, Some(1));
 }

@@ -12,6 +12,8 @@ sha2 = { version = "0.11.3", default-features = false }
 [dev-dependencies]
 inkfold-authsvc = { path = "../inkfold-authsvc" }
 inkfold-config = { path = "../inkfold-config" }
+inkfold-evp = { path = "../inkfold-evp" }
+inkfold-store = { path = "../inkfold-store" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 

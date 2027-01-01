@@ -1,9 +1,13 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use std::time::Duration;
+
+use rusqlite::OpenFlags;
+
 use super::*;
-use crate::open::{in_force, open_reader};
-use crate::{Error, Setting};
+use crate::open::{connect_unsettled, in_force, open_reader};
+use crate::{AccountDbPool, Error, Setting};
 
 #[test]
 fn the_bundled_sqlite_is_linked() {
@@ -21,6 +25,31 @@ fn a_new_database_has_the_five_settings_and_keeps_them_when_it_opens_again() {
     let writer = open_database(&path).unwrap();
     assert_five(&writer);
     assert_five(&open_reader(&path).unwrap());
+}
+
+/// D-1 (card T28e1): `SQLite`'s temporary tables and sorts stay in memory, because the sandbox of `vault-core` has no
+/// folder for them. A setting of each connection, so it is read on each way to open one.
+#[test]
+fn every_connection_keeps_temporary_tables_in_memory() {
+    let dir = Dir::new();
+    let path = dir.file("a.db");
+    let in_memory = |conn: &Connection| {
+        let found: i64 = conn
+            .query_row("PRAGMA temp_store", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(found, 2); // MEMORY
+    };
+    in_memory(&create_database(&path).unwrap());
+    in_memory(&open_database(&path).unwrap());
+    in_memory(&open_reader(&path).unwrap());
+    in_memory(&crate::upgrade::writer(&path).unwrap());
+    // What `system.db` is looked at with opens by a URI, through this.
+    let uri = format!("file://{}?mode=ro", path.to_str().unwrap());
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+    in_memory(&connect_unsettled(&uri, flags).unwrap());
+    let pool = AccountDbPool::new(8192, move |(): &()| path.clone(), || Duration::ZERO).unwrap();
+    in_memory(&pool.writer(&(), Duration::ZERO).unwrap());
+    in_memory(&pool.reader(&(), Duration::ZERO).unwrap());
 }
 
 /// Reads the settings with SQL of its own, not with the check of the product.

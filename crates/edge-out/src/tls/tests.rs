@@ -195,6 +195,21 @@ async fn pkix_takes_a_good_certificate_and_refuses_the_others() {
     }
 }
 
+/// The test certificate passes by its signature: with one byte of it changed, rustls' verifier refuses it.
+#[tokio::test]
+async fn pkix_refuses_a_certificate_whose_signature_has_one_byte_changed() {
+    let mut shown = certificate(GOOD).to_vec();
+    *shown.last_mut().unwrap() ^= 1;
+    let shown = CertifiedKey::new(vec![shown.into()], key(LEAF));
+    let config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+        .with_protocol_versions(&BOTH)
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(SingleCertAndKey::from(shown)));
+    let server = TlsAcceptor::from(Arc::new(config));
+    assert!(shaken(Pkix, HOST, &server).await.is_none());
+}
+
 #[tokio::test]
 async fn a_star_is_the_whole_first_label() {
     const STAR: Leaf = Leaf {

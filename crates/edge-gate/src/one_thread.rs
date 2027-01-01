@@ -6,7 +6,8 @@
 use std::error::Error;
 use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, Output};
+use std::process::{Command, ExitStatus, Output};
+use std::time::{Duration, Instant};
 use std::{env, thread};
 
 mod sandbox;
@@ -52,6 +53,18 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
     if does == "make a unix datagram socket" {
         UnixDatagram::unbound()?;
     }
+    if does == "in a second thread" {
+        thread::spawn(|| {})
+            .join()
+            .map_err(|_| "the second thread did not end")?;
+    }
+    if does == "in a second thread with a unix datagram" {
+        thread::spawn(|| UnixDatagram::unbound().map(drop));
+        // Stay alive if only the worker ends. The supervisor bounds the wait.
+        loop {
+            thread::park();
+        }
+    }
     let _again = (does == "panic in a panic").then_some(PanicsAgain);
     assert!(!does.starts_with("panic"), "the panic that was asked for");
     Ok(())
@@ -66,10 +79,13 @@ impl Drop for PanicsAgain {
 }
 
 fn cases() -> Result<(), Box<dyn Error>> {
-    let run = |does: &str, backtrace: &str| -> Result<Output, Box<dyn Error>> {
+    let program = |does: &str, backtrace: &str| -> Result<Command, Box<dyn Error>> {
         let mut command = Command::new(env::current_exe()?);
-        let command = command.env(DOES, does);
-        Ok(command.env("RUST_BACKTRACE", backtrace).output()?)
+        command.env(DOES, does).env("RUST_BACKTRACE", backtrace);
+        Ok(command)
+    };
+    let run = |does: &str, backtrace: &str| -> Result<Output, Box<dyn Error>> {
+        Ok(program(does, backtrace)?.output()?)
     };
 
     let one = run("nothing", "0")?;
@@ -90,6 +106,12 @@ fn cases() -> Result<(), Box<dyn Error>> {
     let ended = run("make a unix datagram socket", "0")?;
     assert_eq!(ended.status.signal(), Some(SIGSYS), "{ended:?}");
     println!("a unix datagram socket after confine ends with signal {SIGSYS} ... ok");
+
+    // The worker can start after confinement. The ordinary disallowed socket case ends the whole child.
+    let finished = within(program("in a second thread", "0")?)?;
+    assert_eq!(finished.code(), Some(0), "{finished:?}");
+    let ended = within(program("in a second thread with a unix datagram", "0")?)?;
+    assert_eq!(ended.signal(), Some(SIGSYS), "{ended:?}");
 
     // It ends as it would without the sandbox. It says where, and not the message (INV-7).
     let panic = run("panic", "0")?;
@@ -114,4 +136,19 @@ fn cases() -> Result<(), Box<dyn Error>> {
 
     println!("test one_thread ... ok");
     Ok(())
+}
+
+/// The sandbox cases run in children. Stop and reap a child if it cannot finish.
+fn within(mut program: Command) -> Result<ExitStatus, Box<dyn Error>> {
+    let mut child = program.spawn()?;
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    child.kill()?;
+    child.wait()?;
+    Err("the program did not end in time".into())
 }

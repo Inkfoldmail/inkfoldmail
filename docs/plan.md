@@ -262,7 +262,7 @@ card's own branch and arrives here when that card merges.
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | `264-t28a2` | 200 | merged (200) |
 | [T28b](../plan/tasks/T28.md) | the sandbox of `edge-keyd` | `298-t28b` | 216 | merged (216) |
-| [T28c2](../plan/tasks/T28.md) | tests that hold the whole sandbox of `edge-keyd` and `edge-smtpd`: the list of calls, a later thread, the flags of `sendto`, the view | none | none | card written; released by the CTO when its pull request merges. T28f, whose sandbox tests of `edge-gate` it takes over, is merged (305); it waits for nothing else |
+| [T28c2](../plan/tasks/T28.md) | sandbox coverage for `edge-keyd`, `edge-smtpd` and `edge-gate` | `419-t28c2` | 294 | draft refreshed against `b1e6bce4`; [SCR-186](../scr/186-t28c2-sandbox-coverage.md) accepted. Prerequisites 281, 287 and 305 are merged. Linux regression evidence on both architectures is required before merge |
 | [T28c](../plan/tasks/T28.md) | the sandbox of `edge-smtpd` | `339-t28c` | 237 | merged (237) |
 | [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | `492-t28d` | 368 | merged (368, in train 21) ([status](../plan/status/T28d.md)). Its view is `/auth` (SCR-104). |
 | [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | `504-t28e1` | 370 | merged (370, in train 20) ([status](../plan/status/T28e1.md)); built with T28e2 |

@@ -109,6 +109,87 @@ fn landlock_1_is_enough_and_none_is_not() {
     assert_eq!(linux::version(&LandlockStatus::NotImplemented), None);
 }
 
+/// An independent allowlist for both Linux processors. The kernel numbers come from the same
+/// architecture tables as the edge-keyd and edge-smtpd sandbox tests.
+#[test]
+fn the_list_is_this_one_and_no_other() {
+    // Name, x86-64 number, aarch64 number, restricted arguments.
+    #[rustfmt::skip]
+    let mut expected = vec![
+        ("accept4",         288, 242, false),
+        ("brk",              12, 214, false),
+        ("clock_gettime",   228, 113, false),
+        ("clone",            56, 220, true),
+        ("close",             3,  57, false),
+        ("connect",          42, 203, false),
+        ("epoll_create1",   291,  20, false),
+        ("epoll_ctl",       233,  21, false),
+        ("epoll_pwait",     281,  22, false),
+        ("eventfd2",        290,  19, false),
+        ("exit",             60,  93, false),
+        ("exit_group",      231,  94, false),
+        ("fcntl",            72,  25, true),
+        ("futex",           202,  98, false),
+        ("getrandom",       318, 278, false),
+        ("getsockopt",       55, 209, false),
+        ("gettid",          186, 178, false),
+        ("listen",           50, 201, false),
+        ("madvise",          28, 233, false),
+        ("mmap",              9, 222, true),
+        ("mprotect",         10, 226, true),
+        ("mremap",           25, 216, false),
+        ("munmap",           11, 215, false),
+        ("prctl",           157, 167, true),
+        ("recvfrom",         45, 207, false),
+        ("restart_syscall", 219, 128, false),
+        ("rt_sigprocmask",   14, 135, false),
+        ("sched_yield",      24, 124, false),
+        ("sendto",           44, 206, true),
+        ("shutdown",         48, 210, false),
+        ("sigaltstack",     131, 132, false),
+        ("socket",           41, 198, true),
+        ("write",             1,  64, false),
+    ];
+    if cfg!(target_env = "gnu") {
+        expected.extend([
+            ("rseq", 334, 293, false),
+            ("sched_getaffinity", 204, 123, false),
+            ("set_robust_list", 273, 99, false),
+        ]);
+        if cfg!(target_arch = "x86_64") {
+            expected.push(("epoll_wait", 232, 0, false));
+        }
+    }
+    let listed: BTreeSet<_> = linux::CALLS
+        .iter()
+        .map(|(call, ways)| (*call, !ways.is_empty()))
+        .collect();
+    let expected: BTreeMap<_, _> = expected
+        .into_iter()
+        .map(|(name, x86_64, aarch64, restricted)| {
+            let number = if cfg!(target_arch = "x86_64") {
+                x86_64
+            } else {
+                aarch64
+            };
+            ((number, restricted), name)
+        })
+        .collect();
+    let missing: Vec<_> = expected
+        .iter()
+        .filter(|(entry, _)| !listed.contains(entry))
+        .collect();
+    let extra: Vec<_> = listed
+        .iter()
+        .filter(|entry| !expected.contains_key(entry))
+        .collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing: {missing:?}; extra (number, restricted): {extra:?}"
+    );
+    assert_eq!(linux::CALLS.len(), expected.len(), "one twice");
+}
+
 #[test]
 fn the_list_has_no_call_twice_and_no_way_out() {
     #[cfg(target_arch = "x86_64")]
@@ -263,6 +344,8 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         // PROT_EXEC
         (libc::SYS_mmap, vec![vec![(2, 4, 0)]]),
         (libc::SYS_mprotect, vec![vec![(2, 4, 0)]]),
+        // MSG_NOSIGNAL
+        (libc::SYS_sendto, vec![vec![(3, -1, 0x4000)]]),
         // PR_SET_NAME
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
         (

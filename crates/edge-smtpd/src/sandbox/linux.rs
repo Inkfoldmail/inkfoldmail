@@ -227,8 +227,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_sched_getaffinity, ANY),
     // A channel of `std` that is waited for.
     (libc::SYS_sched_yield, ANY),
-    // Every socket.
-    (libc::SYS_sendto, ANY),
+    // Every socket. `std` sends every piece of a stream and every datagram with this one flag.
+    (libc::SYS_sendto, &[&[(3, WHOLE, libc::MSG_NOSIGNAL)]]),
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),

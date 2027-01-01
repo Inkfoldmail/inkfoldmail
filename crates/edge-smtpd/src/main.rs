@@ -160,12 +160,7 @@ fn main() -> ExitCode {
         Err(line) => return refuse(NAME, line),
     };
     // Step 4. From here on the process makes no file and reaches only these places (INV-1).
-    let view = sandbox::View {
-        read_only: &[Path::new(ROUTES), Path::new(KEYS)],
-        calls: [Path::new(SPOOL), Path::new(KEYD)],
-        dns_port: resolver.port(),
-    };
-    let abi = match sandbox::confine(&view) {
+    let abi = match with_view(resolver, sandbox::confine) {
         Ok(abi) => abi,
         Err(refused) => return refuse(NAME, refused.line()),
     };
@@ -181,6 +176,15 @@ fn main() -> ExitCode {
     // Nobody is left who could be told that the time was over.
     let _in_time = log_written_within(LAST_LINES);
     ExitCode::FAILURE
+}
+
+/// Gives `act` the view of step 4. `resolver` is the local DNS of the configuration.
+fn with_view<R>(resolver: SocketAddr, act: impl FnOnce(&sandbox::View<'_>) -> R) -> R {
+    act(&sandbox::View {
+        read_only: &[Path::new(ROUTES), Path::new(KEYS)],
+        calls: [Path::new(SPOOL), Path::new(KEYD)],
+        dns_port: resolver.port(),
+    })
 }
 
 /// What [`start`] gives: the name, the port, the address of the local DNS, the keys and the chain.
@@ -244,4 +248,32 @@ fn own_group() -> u32 {
 #[cfg(not(target_os = "linux"))]
 fn own_group() -> u32 {
     u32::MAX
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Card T28c2, test 5. A new field of the view does not compile here until somebody looks at it.
+    #[test]
+    fn the_view_is_these_places() {
+        for port in [53, 5353] {
+            with_view(SocketAddr::from(([127, 0, 0, 1], port)), |view| {
+                let &sandbox::View {
+                    read_only,
+                    calls,
+                    dns_port,
+                } = view;
+                let expected_read_only =
+                    ["/var/lib/inkfoldmail/routes", "/var/lib/inkfoldmail/keys"];
+                assert_eq!(read_only, expected_read_only.map(Path::new));
+                let expected = [
+                    "/run/inkfoldmail/spool-smtpd",
+                    "/run/inkfoldmail/keyd-smtpd",
+                ];
+                assert_eq!(calls, expected.map(Path::new));
+                assert_eq!(dns_port, port);
+            });
+        }
+    }
 }

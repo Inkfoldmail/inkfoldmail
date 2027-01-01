@@ -178,7 +178,7 @@ jobs:
           "$binary" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-keyd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 23 passed; 0 failed; 1 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 24 passed; 0 failed; 1 ignored;' sandbox.txt
           test=sandbox_tests::work::inv_1_a_full_load_is_signed_and_new_memory_is_still_locked
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
@@ -424,7 +424,7 @@ jobs:
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           binary=$(program edge-gate)
           "$binary" sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 15 passed; 0 failed; 1 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 16 passed; 0 failed; 1 ignored;' sandbox.txt
           test=sandbox_tests::work::inv_5_the_limits_hold_at_their_full_numbers
           bash -c 'ulimit -n 8192 && exec "$0" "$@"' "$binary" --ignored --exact --nocapture "$test" 2>&1 | tee full.txt
           grep --quiet '^test result: ok\. 1 passed; 0 failed;' full.txt
@@ -476,7 +476,7 @@ jobs:
           "$(program one_thread)" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 25 passed; 0 failed; 0 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 26 passed; 0 failed; 0 ignored;' sandbox.txt
           test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             "$(program start)" --ignored --exact --show-output "$test" | tee root.txt

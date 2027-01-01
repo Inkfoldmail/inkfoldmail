@@ -631,6 +631,14 @@ fn device_get_fails_closed_on_damaged_rows_and_read_failures() {
         f.get(r#","ids":null,"properties":[]"#),
         failure("serverFail")
     );
+    f.inner.account_sql(
+        ANNA,
+        &format!("UPDATE device SET id=x'{id}', created=0, name_enc=NULL;"),
+    );
+    assert_eq!(
+        f.get(r#","ids":null,"properties":[]"#),
+        device_answer(ANNA, &format!(r#"{{"id":"{id}"}}"#), "")
+    );
     f.system_sql("DROP TABLE device_index;");
     assert_eq!(
         f.get(r#","ids":null,"properties":[]"#),

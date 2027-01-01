@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use inkfold_jmap::{
-    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, push_get, push_set, store_failed,
+    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, key_get, push_get, push_set,
+    store_failed,
 };
 use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
 use inkfold_tenancy::system::{self, AdminError, MemberScope, SystemDb};
@@ -37,6 +38,7 @@ pub struct StoreMethods<S, C> {
     /// [`HANDLERS`](inkfold_jmap::HANDLERS) in the program.
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
+    key_system: Option<Arc<SystemDb>>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -51,6 +53,7 @@ impl<S, C> StoreMethods<S, C> {
             standing,
             table,
             system: None,
+            key_system: None,
             callers: PhantomData,
         }
     }
@@ -61,6 +64,14 @@ impl<S, C> StoreMethods<S, C> {
     #[must_use]
     pub fn with_push(mut self, system: Arc<SystemDb>, wall: fn() -> SystemTime) -> Self {
         self.system = Some((system, wall));
+        self
+    }
+
+    /// Enables read-only `Key/get` with the submission key from `system.db`.
+    /// Without this opt-in, the method answers `unknownMethod` with the standard table.
+    #[must_use]
+    pub fn with_key_get(mut self, system: Arc<SystemDb>) -> Self {
+        self.key_system = Some(system);
         self
     }
 }
@@ -76,6 +87,7 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             standing: Arc::clone(&self.standing),
             table: self.table,
             system: self.system.clone(),
+            key_system: self.key_system.clone(),
             account,
             device: caller.device(),
             // `account` comes from a checked token only.
@@ -92,6 +104,7 @@ pub struct OfOne<S> {
     standing: Arc<S>,
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
+    key_system: Option<Arc<SystemDb>>,
     account: AccountId,
     device: DeviceId,
     auth: AuthContext,
@@ -180,7 +193,11 @@ impl<S: Standing> Handlers for OfOne<S> {
                 method,
                 Method::PushSubscriptionGet | Method::PushSubscriptionSet
             );
-        if row.is_none() && !push {
+        let key_system = self
+            .key_system
+            .as_ref()
+            .filter(|_| method == Method::KeyGet);
+        if row.is_none() && !push && key_system.is_none() {
             return Err(MethodErrorType::UnknownMethod);
         }
         // Before each call, and before its arguments (SCR-060, decision 3): a call before it may have revoked.
@@ -191,9 +208,17 @@ impl<S: Standing> Handlers for OfOne<S> {
                 Err(NotKnown) => return Err(MethodErrorType::ServerFail),
             }
         }
-        let ready = match row {
-            Some((_, handler)) => handler(arguments)?,
-            None => self.push(method, arguments)?,
+        let ready = if let Some((_, handler)) = row {
+            handler(arguments)?
+        } else if let Some(system) = key_system {
+            let system = Arc::clone(system);
+            key_get(arguments, move || {
+                system
+                    .newest_submission_key()
+                    .map_err(|_| MethodErrorType::ServerFail)
+            })?
+        } else {
+            self.push(method, arguments)?
         };
         let handle = match self.handle.take() {
             Some(handle) => handle,
@@ -202,3 +227,6 @@ impl<S: Standing> Handlers for OfOne<S> {
         ready(self.handle.insert(handle))
     }
 }
+
+#[cfg(test)]
+mod tests;

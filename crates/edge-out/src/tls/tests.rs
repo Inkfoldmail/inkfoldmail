@@ -7,9 +7,12 @@ use std::path::PathBuf;
 use inkfold_testkit::{Signed, signed_certificate};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::sign::{CertifiedKey, SigningKey, SingleCertAndKey};
-use rustls::{NamedGroup, ProtocolVersion, ServerConfig, SupportedProtocolVersion};
+use rustls::{
+    HandshakeKind, NamedGroup, ProtocolVersion, ServerConfig, SupportedProtocolVersion,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::time::{Duration, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use super::*;
@@ -245,14 +248,22 @@ async fn a_bad_handshake_signature_fails_everywhere() {
     }
 }
 
-#[tokio::test]
+/// The bytes of a handshake that is refused before a peer answers.
+async fn unanswered(client: &Client, requirement: TlsRequirement, host: &str) -> Vec<u8> {
+    let (ours, mut theirs) = duplex(16 * 1024);
+    // The wait is the test's: `shake` has none.
+    let shaken = timeout(Duration::from_secs(5), client.shake(requirement, host, ours));
+    assert!(shaken.await.unwrap().is_none(), "{requirement:?} {host}");
+    let mut said = Vec::new();
+    theirs.read_to_end(&mut said).await.unwrap();
+    said
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_dane_results_are_refused_without_a_byte() {
     let client = client();
     for requirement in [Dane, DaneAndPkix] {
-        let (ours, mut theirs) = duplex(16 * 1024);
-        assert!(client.shake(requirement, HOST, ours).await.is_none());
-        let mut said = Vec::new();
-        theirs.read_to_end(&mut said).await.unwrap();
+        let said = unanswered(&client, requirement, HOST).await;
         assert_eq!(said, b"", "{requirement:?}");
     }
 }
@@ -272,7 +283,7 @@ async fn every_requirement_has_its_arm() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_host_name_with_a_final_dot_and_one_that_is_no_name() {
     let server = server(GOOD, LEAF, &BOTH);
     let went = shaken(Pkix, "mx.example.org.", &server).await;
@@ -287,13 +298,7 @@ async fn a_host_name_with_a_final_dot_and_one_that_is_no_name() {
         "a..example.org",
     ] {
         for requirement in [Pkix, Opportunistic] {
-            let (ours, mut theirs) = duplex(16 * 1024);
-            assert!(
-                client.shake(requirement, host, ours).await.is_none(),
-                "{host}"
-            );
-            let mut said = Vec::new();
-            theirs.read_to_end(&mut said).await.unwrap();
+            let said = unanswered(&client, requirement, host).await;
             assert_eq!(said, b"", "{host}");
         }
     }
@@ -515,5 +520,27 @@ fn inv_7_no_debug_text_shows_a_name_an_address_or_a_certificate() {
         (RootsRefused::NoCertificate, "NoCertificate"),
     ] {
         assert_eq!(format!("{refused:?}"), text);
+    }
+}
+
+/// Every connection shows a certificate: none is taken on an older check (`Resumption`, the card's OP-3).
+#[tokio::test]
+async fn a_second_connection_is_a_whole_handshake_again() {
+    for version in [&TLS13, &TLS12] {
+        let server = server(GOOD, LEAF, &[version]);
+        let client = client();
+        for _ in 0..2 {
+            let (ours, theirs) = duplex(16 * 1024);
+            let (ours, theirs) =
+                tokio::join!(client.shake(Pkix, HOST, ours), server.accept(theirs));
+            let (mut ours, mut theirs) = (ours.unwrap(), theirs.unwrap());
+            // A ticket of TLS 1.3 comes behind the handshake, and is taken with the next read.
+            theirs.write_all(b"220").await.unwrap();
+            theirs.flush().await.unwrap();
+            let mut said = [0; 3];
+            ours.read_exact(&mut said).await.unwrap();
+            let kind = ours.get_ref().1.handshake_kind();
+            assert_eq!(kind, Some(HandshakeKind::Full), "{:?}", version.version);
+        }
     }
 }

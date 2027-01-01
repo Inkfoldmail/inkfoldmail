@@ -29,7 +29,7 @@ card's own branch and arrives here when that card merges.
 | [T01g](../plan/tasks/T01.md) | four programs that start nothing say so and fail | `224-t01g` | 179 | merged (179) |
 | [T01h](../plan/tasks/T01.md) | the guard on the feature `test-install`: the compile error, the marker, a gate | `225-t01h` | 181 | merged (181) |
 | [T01h2](../plan/tasks/T01.md) | the release build refuses a test build and searches every program for the marker | `254-t01h2` | 196 | merged (196) |
-| [T01h3](../plan/tasks/T01.md) | every shipped image is searched layer by layer for the test marker and for foreign programs; a test holds that nothing leaves CI | `493-t01h3` | 359 | in review (pull request 359) |
+| [T01h3](../plan/tasks/T01.md) | every shipped image is searched layer by layer for the test marker and for foreign programs; a test holds that nothing leaves CI | `493-t01h3` | 359 | merged (359, in train 18) |
 | [T02a](../plan/tasks/T02.md) | the strict JSON reader and the seven error names | `23-t02a-strict-json` | 19 | merged (19) |
 | [T02b](../plan/tasks/T02.md) | the text forms of ids, states and bytes, and the integers of the API | `97-t02b-text-forms` | 70 | merged (70) |
 | [T02c1](../plan/tasks/T02.md) | the envelope, the common forms and the errors | `115-t02c1-envelope` | 87 | merged (87) |
@@ -52,7 +52,7 @@ card's own branch and arrives here when that card merges.
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |
-| [T05c](../plan/tasks/T05.md) | the padding and the two-step sealer | `497-t05c` | 372 | in review (pull request 372) |
+| [T05c](../plan/tasks/T05.md) | the padding and the two-step sealer | `497-t05c` | 372 | merged (372, in train 18) |
 | [T05d](../plan/tasks/T05.md) | the envelope's plaintext | `371-t05d` | 269 | merged (269) |
 | [T06](../plan/tasks/T06.md) | OpenPGP facade and the PKESK split | `11-t06-pgp` | 10 | merged (10) |
 | [T06b](../plan/tasks/T06.md) | the writer and the reader for staging, in `inkfold-pgp` (SCR-107) | `407-t06b` | 288 | merged (288) |
@@ -261,7 +261,7 @@ card's own branch and arrives here when that card merges.
 | [T30d](../plan/tasks/T30.md) | the edge remembers how far the vault had come (outline) | none | none | written, not released; waits for SCR-087 (proposed), T15g3b (merged, 284) and T20d2 (merged, 343, in train 15) |
 | [T30e](../plan/tasks/T30.md) | the restore drill, `support-bundle`, `fsck` (outline) | none | none | written, not released; the drill waits for T30a, T30b (T30c is merged, 345), T30g, T20d3, T37g and a client; `support-bundle` for no other card; `fsck` for its own request (not numbered) and the CEO's INV-11 sentence |
 | [T30f](../plan/tasks/T30.md) | the admin socket of `vault-core` (outline) | none | none | written, not released; waits for SCR-093 (reserved, not written) |
-| [T30g](../plan/tasks/T30.md) | the closing at the start of `vault-core` and `vault-auth` | `503-t30g` | 364 | released by the CTO on 2026-12-31, in review (pull request 364); T30c is merged (345, in train 13). On `main` before T30b reaches an operator, the drill and the first install, and before T17d2 and T25c3 (ruled by the CTO, 2026-12-31: T20d2 merged first, in train 15; until T30g is merged `vault-core` refuses to start beside the marks `restoring` and `closing`) |
+| [T30g](../plan/tasks/T30.md) | the closing at the start of `vault-core` and `vault-auth` | `503-t30g` | 364 | merged (364, in train 18); T30c is merged (345, in train 13). On `main` before T30b reaches an operator, the drill and the first install, and before T17d2 and T25c3 (ruled by the CTO, 2026-12-31: T20d2 merged first, in train 15; until T30g is merged `vault-core` refuses to start beside the marks `restoring` and `closing`) |
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1: the harness, with stand-ins | `316-t31a1`, `360-t31a1-race` | 227, 246 | merged (227), and a program that ended alone is always noticed (246); no real daemon started: `edge-smtpd` (T12c5a, merged) is owed next |
 | [T31a1, follow-up](../plan/tasks/T31.md) (T31a1c) | the harness of a test install makes `/auth` and not `/data/auth` (SCR-104), and the folder `keys` (SCR-004, part b, K5) | `459-t31a1c` | 322 | merged (322, in train 8) |
 | [T31a1b](../plan/tasks/T31.md) | the harness of a test install starts `edge-keyd` and `edge-smtpd`; the way down when daemons depend on each other | `405-t31a1b` | 283 | merged (283) |

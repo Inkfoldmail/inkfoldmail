@@ -228,6 +228,8 @@ impl Got {
 #[derive(Default)]
 struct Spooled {
     connections: usize,
+    /// Connections that the stand-in has read to their end.
+    ended: usize,
     records: Vec<Got>,
     commits: usize,
     /// Whether the staging connection was closed when `Commit` came.
@@ -241,6 +243,9 @@ struct Reading {
     read_backs: usize,
     /// The last frame of a record's read waits until the spool has a sealed byte of that record.
     gated: bool,
+    /// The key service waits for the staging connection to close before it answers, and notes whether it did.
+    watched: bool,
+    gone_at_signature: Vec<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -315,15 +320,20 @@ impl Rig {
                 lock(&spooled).connections += 1;
                 let stall = *lock(&stall);
                 let (spooled, read) = (Arc::clone(&spooled), Arc::clone(&read));
-                tokio::spawn(spool_serve(stream, spooled, read, stall));
+                let serving = spool_serve(stream, Arc::clone(&spooled), read, stall);
+                tokio::spawn(async move {
+                    serving.await;
+                    lock(&spooled).ended += 1;
+                });
             }
         });
         let listener = UnixListener::bind(rig.keyd.path()).unwrap();
-        let signed = Arc::clone(&rig.signed);
+        let (signed, read) = (Arc::clone(&rig.signed), Arc::clone(&rig.read));
         tokio::spawn(async move {
             loop {
                 let (stream, _) = listener.accept().await.unwrap();
-                tokio::spawn(keyd_serve(stream, keyd, Arc::clone(&signed)));
+                let (signed, read) = (Arc::clone(&signed), Arc::clone(&read));
+                tokio::spawn(keyd_serve(stream, keyd, signed, read));
             }
         });
         rig
@@ -370,7 +380,29 @@ impl Rig {
         self.deliver(received, staged).await
     }
 
-    fn assert_nothing_went_out(&self) {
+    /// Waits until the spool's stand-in has read every connection to its end, and gives their number. A connection of
+    /// our own comes after all others in the listener's queue: when it has ended, all of them are counted.
+    async fn settled(&self) -> usize {
+        let wait = async {
+            let mut probe = UnixStream::connect(self.spool.path()).await.unwrap();
+            probe.shutdown().await.unwrap();
+            assert_eq!(probe.read(&mut [0]).await.unwrap(), 0);
+            loop {
+                let spooled = lock(&self.spooled);
+                if spooled.ended == spooled.connections {
+                    return spooled.connections - 1;
+                }
+                drop(spooled);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), wait)
+            .await
+            .unwrap()
+    }
+
+    async fn assert_nothing_went_out(&self, connections: usize) {
+        assert_eq!(self.settled().await, connections);
         let spooled = lock(&self.spooled);
         assert_eq!(spooled.commits, 0);
         assert!(spooled.records.iter().all(|record| record.sig.is_none()));
@@ -521,7 +553,12 @@ async fn spool_serve(
     }
 }
 
-async fn keyd_serve(mut stream: UnixStream, mode: Keyd0, signed: Arc<AtomicUsize>) {
+async fn keyd_serve(
+    mut stream: UnixStream,
+    mode: Keyd0,
+    signed: Arc<AtomicUsize>,
+    read: Arc<Mutex<Reading>>,
+) {
     let mut held = Vec::new();
     loop {
         let mut budget = Frames::new(usize::MAX);
@@ -529,6 +566,17 @@ async fn keyd_serve(mut stream: UnixStream, mode: Keyd0, signed: Arc<AtomicUsize
             SessionToKeyd::read(&held, &mut budget).unwrap()
         {
             signed.fetch_add(1, SeqCst);
+            if lock(&read).watched {
+                for _ in 0..200 {
+                    if lock(&read).closed > 0 {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let mut read = lock(&read);
+                let gone = read.closed > 0;
+                read.gone_at_signature.push(gone);
+            }
             let install = match mode {
                 Keyd0::OtherInstall => [0x08; 16],
                 _ => INSTALL,
@@ -687,7 +735,7 @@ async fn inv_1_a_chunk_or_a_final_tag_that_fails_gives_no_signature_and_no_commi
             .deliver(received(&envelope, &authentication, &checked), staged)
             .await;
         assert_eq!(delivered, Delivered::HandedOver(HandedOver::NotStored));
-        rig.assert_nothing_went_out();
+        rig.assert_nothing_went_out(1).await;
         assert_eq!(rig.signed.load(SeqCst), 0, "chunk {chunk}");
         let spooled = lock(&rig.spooled);
         let record = &spooled.records[0];
@@ -726,7 +774,7 @@ async fn inv_6_a_bad_key_of_the_last_account_stops_everything_before_it_is_seale
     three.recipients.push(b"carol@example.com".to_vec());
     three.accounts.push(Some(Account(CAROL)));
     assert_eq!(rig.run(&three, &message(100)).await, Delivered::NoKey);
-    assert_eq!(lock(&rig.spooled).connections, 0);
+    assert_eq!(rig.settled().await, 0);
     assert_eq!(rig.signed.load(SeqCst), 0);
     // Only the staging itself was read.
     assert_eq!(lock(&rig.read).read_backs, 0);
@@ -738,7 +786,7 @@ async fn a_recipient_without_an_account_is_no_key() {
     let rig = Rig::new();
     let envelope = envelope(&[("alice@example.com", Some(ALICE)), ("Postmaster", None)]);
     assert_eq!(rig.run(&envelope, &message(100)).await, Delivered::NoKey);
-    assert_eq!(lock(&rig.spooled).connections, 0);
+    assert_eq!(rig.settled().await, 0);
 }
 
 /// Test 5 (`inv_16_`): the second key goes bad between the look and the seal. The clock is asked once for each look: two
@@ -750,8 +798,8 @@ async fn inv_16_a_key_that_goes_bad_after_the_first_look_is_no_key_and_nothing_i
         .run(&two_of_alice_and_one_of_bob(), &message(CHUNK))
         .await;
     assert_eq!(delivered, Delivered::NoKey);
+    assert_eq!(rig.settled().await, 1);
     assert_eq!(lock(&rig.spooled).commits, 0);
-    assert_eq!(lock(&rig.spooled).connections, 1);
 }
 
 /// Test 6: a signature that the edge cannot verify reaches no record.
@@ -763,13 +811,12 @@ async fn a_signature_that_does_not_verify_commits_nothing() {
         let delivered = rig.run(&envelope, &message(100)).await;
         assert_eq!(delivered, Delivered::HandedOver(HandedOver::NotStored));
         assert_eq!(rig.signed.load(SeqCst), 1);
-        rig.assert_nothing_went_out();
+        rig.assert_nothing_went_out(1).await;
     }
     let mut rig = Rig::new();
     rig.seal_keys = SealKeys::new(&[]).unwrap();
     assert_eq!(rig.run(&envelope, &message(100)).await, Delivered::Failed);
-    rig.assert_nothing_went_out();
-    assert_eq!(lock(&rig.spooled).connections, 0);
+    rig.assert_nothing_went_out(0).await;
 }
 
 /// Test 7 (T12, deliverable 28): a member opens the record and finds the message byte for byte.
@@ -777,16 +824,31 @@ async fn a_signature_that_does_not_verify_commits_nothing() {
 async fn a_member_opens_the_record_and_the_seal_holds() {
     let rig = Rig::new();
     let text = message(2 * CHUNK + 7);
-    let envelope = two_of_alice_and_one_of_bob();
+    let mut envelope = two_of_alice_and_one_of_bob();
+    envelope
+        .recipients
+        .push(b"dave-marked@example.com".to_vec());
+    envelope.accounts.push(Some(Account(DAVE)));
     let delivered = rig.run(&envelope, &text).await;
     assert_eq!(delivered, Delivered::HandedOver(HandedOver::Stored));
     let spooled = lock(&rig.spooled);
     assert_eq!(spooled.commits, 1);
-    assert_eq!(spooled.records.len(), 2);
-    assert_ne!(
-        spooled.records[0].delivery_id,
-        spooled.records[1].delivery_id
+    let [alice, bob, dave] = &spooled.records[..] else {
+        panic!("three records");
+    };
+    assert_eq!(
+        [alice.account, bob.account, dave.account],
+        [ALICE, BOB, DAVE]
     );
+    assert_ne!(alice.delivery_id, bob.delivery_id);
+    assert_ne!(alice.delivery_id, dave.delivery_id);
+    assert_ne!(bob.delivery_id, dave.delivery_id);
+    // Dave has Alice's certificate: his record is his own, not a copy of hers.
+    assert_ne!(dave.parts()[0], alice.parts()[0]);
+    assert_ne!(dave.parts()[2], alice.parts()[2]);
+    opened(&rig, dave, |read| {
+        assert_eq!(read.rcpt_to, ["dave-marked@example.com"]);
+    });
     let secret = secret_key();
     for record in &spooled.records {
         let [pkesk, container, seipd] = record.parts();
@@ -794,7 +856,7 @@ async fn a_member_opens_the_record_and_the_seal_holds() {
         assert_eq!(record.epoch, EPOCH);
         let mut out = Vec::new();
         let body = open_message(pkesk, seipd, &secret, &mut out, &mut budget());
-        if record.account == ALICE {
+        if record.account != BOB {
             body.unwrap();
             assert_eq!(out, text);
         } else {
@@ -842,6 +904,27 @@ async fn a_member_opens_the_record_and_the_seal_holds() {
     }
 }
 
+/// An id as hexadecimal (its head, which the form with hyphens has too), as numbers of its widths, and as the head
+/// of a list of its bytes.
+fn forms(id: [u8; 16]) -> [String; 8] {
+    let whole = u128::from_be_bytes(id);
+    let [a, b, c, d, ..] = id;
+    let head = u32::from_be_bytes([a, b, c, d]);
+    let high = u64::try_from(whole >> 64).unwrap();
+    [
+        format!("{head:08x}"),
+        format!("{head:08X}"),
+        head.to_string(),
+        high.to_string(),
+        u64::try_from(whole & u128::from(u64::MAX))
+            .unwrap()
+            .to_string(),
+        whole.to_string(),
+        format!("{a}, {b}, {c}"),
+        format!("{a:x}, {b:x}, {c:x}"),
+    ]
+}
+
 /// Test 8 (`inv_7_`): no id, address or key in a log line.
 #[tokio::test]
 async fn inv_7_no_id_address_or_key_in_the_log() {
@@ -854,15 +937,15 @@ async fn inv_7_no_id_address_or_key_in_the_log() {
     rig.run(&bad, &message(100)).await;
     let shown = log::output();
     let mut secrets = vec!["-marked".to_owned(), "name-marked".to_owned()];
-    for id in [ALICE, BOB, CAROL] {
-        // The id as hexadecimal (also the head of the form with hyphens), as a number, and as a list of bytes.
-        secrets.push(format!("{:08x}", u32::from_be_bytes([id[0]; 4])));
-        secrets.push(format!("{:08X}", u32::from_be_bytes([id[0]; 4])));
-        secrets.push(u128::from_be_bytes(id).to_string());
-        secrets.push(u64::from_be_bytes([id[0]; 8]).to_string());
-        secrets.push(u32::from_be_bytes([id[0]; 4]).to_string());
-        secrets.push(format!("{0}, {0}", id[0]));
-        secrets.push(format!("{0:x}, {0:x}", id[0]));
+    assert_eq!(rig.settled().await, 1);
+    let delivery_ids: Vec<_> = lock(&rig.spooled)
+        .records
+        .iter()
+        .map(|record| record.delivery_id)
+        .collect();
+    assert_eq!(delivery_ids.len(), 2);
+    for id in [ALICE, BOB, CAROL].into_iter().chain(delivery_ids) {
+        secrets.extend(forms(id));
     }
     for secret in &secrets {
         assert!(!shown.contains(secret), "{secret}");
@@ -904,6 +987,77 @@ async fn the_staged_message_is_gone_before_the_commit() {
     let delivered = rig.run(&envelope, &message(100)).await;
     assert_eq!(delivered, Delivered::HandedOver(HandedOver::Stored));
     assert_eq!(lock(&rig.spooled).staging_gone_at_commit, Some(true));
+}
+
+/// SCR-107, R5, step 10: the staged message is not held while the last signature is asked for.
+#[tokio::test]
+async fn the_staged_message_is_gone_before_the_last_signature() {
+    let rig = Rig::new();
+    lock(&rig.read).watched = true;
+    let envelope = envelope(&[("alice@example.com", Some(ALICE))]);
+    let delivered = rig.run(&envelope, &message(100)).await;
+    assert_eq!(delivered, Delivered::HandedOver(HandedOver::Stored));
+    assert_eq!(lock(&rig.read).gone_at_signature, [true]);
+}
+
+/// A full place in the channel needs a body that fits the pipe whole, and then a send that blocks the thread or a
+/// second record ahead. No body does.
+#[test]
+fn the_pipe_is_smaller_than_the_smallest_body() {
+    assert!(PIPE < usize::try_from(BUCKET_SIZES[0]).unwrap());
+}
+
+/// One record ahead and no more: the first record is taken whole, with its signature, and then nothing is taken. The
+/// producer makes the second record, waits in its body and has asked for one signature.
+#[tokio::test]
+async fn the_producer_is_one_record_ahead_and_no_more() {
+    let rig = Rig::new();
+    let envelope = two_of_alice_and_one_of_bob();
+    let text = message(100);
+    let budgets = Budgets::new(0);
+    let staged = rig.staged(&budgets, &text).await;
+    let checked = checked(&text);
+    let authentication = Authentication::NotChecked;
+    let (spool, keyd) = (rig.spool.path(), rig.keyd.path());
+    let with = Sealing {
+        spool: rig.spool.spool(&spool),
+        keyd: &keyd,
+        keyd_uid: rig.keyd.spool(&keyd).uid,
+        seal_limit: Duration::from_secs(20),
+        seal_keys: &rig.seal_keys,
+        install_id: INSTALL,
+        keys: &rig.keys.store,
+        spawn: crate::check::Seams::REAL.spawn,
+    };
+    let recipients = recipients(&envelope).ok().unwrap();
+    let length = staged.length();
+    let message = Message {
+        received: received(&envelope, &authentication, &checked),
+        length,
+        bucket: smallest_body(length).and_then(smallest_bucket).unwrap(),
+        seipd_len: 4_096,
+        epoch: EPOCH,
+    };
+    let (first, job) = recipients[0].prepare(&with, &message).await.ok().unwrap();
+    let (ready, mut records) = mpsc::channel(1);
+    ready.try_send(first).ok().unwrap();
+    let producing = produce(&with, &message, staged, &recipients, job, &ready);
+    tokio::pin!(producing);
+    let consuming = async {
+        let mut record = records.try_recv().ok().unwrap();
+        let mut bytes = Vec::new();
+        for part in [Part::Pkesk, Part::Envelope, Part::Seipd] {
+            record.part(part).read_to_end(&mut bytes).await.unwrap();
+        }
+        assert!(record.edge_sig().await.is_some());
+    };
+    tokio::select! {
+        _ = &mut producing => panic!("the producer ended"),
+        () = consuming => {}
+    }
+    let waited = tokio::time::timeout(Duration::from_millis(500), &mut producing).await;
+    assert!(waited.is_err());
+    assert_eq!(rig.signed.load(SeqCst), 1);
 }
 
 /// The body is sealed as it is read: the stand-in keeps the last piece of the staged message until the spool has
@@ -1037,7 +1191,7 @@ async fn a_thread_that_is_refused_is_a_failure_and_nothing_goes_out() {
         })
         .await;
     assert_eq!(delivered, Delivered::Failed);
-    assert_eq!(lock(&rig.spooled).connections, 0);
+    assert_eq!(rig.settled().await, 0);
     assert_eq!(rig.signed.load(SeqCst), 0);
     assert_eq!(lock(&rig.read).read_backs, 0);
 }

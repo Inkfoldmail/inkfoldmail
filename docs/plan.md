@@ -35,12 +35,16 @@ for the scope of the delegation.
 with #413, #417, #419, #422, #424, #425 and #427 after all four required checks passed. The
 post-merge run on `main` was still in progress at the last check.
 
-[Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) at `79672e39` includes
-#429, #430, #432, #433 and #434. Its hosted checks were still in progress at the last check.
+[Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) merged as `2ed9d035`
+with #429, #430, #432, #433 and #434 after all four hosted checks passed. The hosted workspace
+run passed 6,023 tests with 120 configured skips. Mutation checks reported 393 caught,
+two timeouts and six missed out of 401 mutations. The six missed in `key_get` and
+`key_bytes_or_null` need follow-up regression coverage.
 
 The first six changes in Train 27 are #426 (kept submission keys), #436 (T24e decisions), #437
 (push subscription transaction), #438 (private test-install endpoint documentation), #439
-(founding preflight) and #440 (pinned DSN references). The local branch is `629-train-27`. It waits for Train 26 to merge to `main`.
+(founding preflight) and #440 (pinned DSN references). The local branch `629-train-27` includes
+the actual Train 26 merge commit. Its own hosted checks remain pending.
 
 Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM parser split),
 #442 (disposable founder fixture), #443 (private `Invite/set`), #444 (private `Device/get`)
@@ -216,7 +220,7 @@ for combined verification.
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | `474-t20d2` | 343 | merged (343, in train 15); T20d1b is merged (330, in train 10); T32b2 (merged, 273) and T32f (merged, 297) are done; SCR-110 is accepted (T20, OP-34) |
 | [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | `562-t20d3` | 413 | merged (413, in train 25) ([status](../plan/status/T20d3.md)); it calls `with_push` only after the store call of SCR-159, point 2, has merged (SCR-159, point 3); T26c2f owns the later push route join |
 | [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | `470-t20d3a` | 336 | merged (336, in train 11); released by the CTO on 2026-12-31 ([status](../plan/status/T20d3a.md)) |
-| [T20d3c](../plan/tasks/T20.md#t20d3c-measure-the-idle-vault-at-250-accounts) | server-side startup, RSS and idle CPU at 250 accounts (B1.3, T20d3 test 12) | `598-t20d3c` | 434 | open ([status](../plan/status/T20d3c.md)); in train 26, train checks pending; 250-account hosted Linux fixture passed on x86-64 and arm64 |
+| [T20d3c](../plan/tasks/T20.md#t20d3c-measure-the-idle-vault-at-250-accounts) | server-side startup, RSS and idle CPU at 250 accounts (B1.3, T20d3 test 12) | `598-t20d3c` | 434 | merged (434, in train 26) ([status](../plan/status/T20d3c.md)); 250-account hosted Linux fixture passed on x86-64 and arm64 |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
 | [T22b1](../plan/tasks/T22.md) | a proof without a token | `113-t22b1-proof-without-token` | 86 | merged (86) |
@@ -323,7 +327,7 @@ for combined verification.
 | [T32c6](../plan/tasks/T32.md) | version 4 of `system.db`: the table `outbound_store` | `358-t32c6` | 247 | merged (247) |
 | [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (proposed, pull request 236) and for the CEO's answer on its sentence for INV-11 |
 | [T32c8](../plan/tasks/T32.md) | version 5 of `system.db`, domains, and the address of every account (SCR-003, part a) | `499-t32c8` | 373 | merged (373, in train 20), with the column `signer` of SCR-122 (accepted 2026-12-31) and its contract commit in the same train |
-| [T32c9](../plan/tasks/T32.md#t32c9-read-the-committed-install-on-restart) | read the committed install for a restart (SCR-003, part a, decision 3) | `594-t32c9` | 430 | open ([status](../plan/status/T32c9.md)); in train 26, train checks pending |
+| [T32c9](../plan/tasks/T32.md#t32c9-read-the-committed-install-on-restart) | read the committed install for a restart (SCR-003, part a, decision 3) | `594-t32c9` | 430 | merged (430, in train 26) ([status](../plan/status/T32c9.md)) |
 | [T32c10](../plan/tasks/T32.md#t32c10-check-whether-ordinary-founding-can-proceed) | check whether ordinary founding can proceed before writing setup files | `604-t32c10` | 439 | open at `fda1881a` and staged in train 27 on top of T32c9 (#430); complete init restart remains unverified ([status](../plan/status/T32c10.md)) |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | `411-t32e` | 290 | merged (290) |
@@ -377,7 +381,7 @@ for combined verification.
 | [T44d4e](../plan/tasks/T44.md) | `doctor`: the certificate of port 25 (outline) | none | none | waits for SCR-111 (proposed) and a reader of a certificate's end |
 | [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208). Restart requires T32c9 and T32c10. T44e1a covers disposable founding only. The operator command and SCR-070 test 8 remain open. |
 | [T44e1a](../plan/tasks/T44.md#t44e1a--disposable-first-foundation) | Disposable first-owner foundation fixture | `610-t44e1a` | 442 | staged locally in train 27 at `b12a45de` under SCR-184, after T32c9 and T32c10 ([status](../plan/status/T44e1a.md)) |
-| [T44e2a](../plan/tasks/T44.md) | `init`, round 1: the questions and the first DNS records | `596-t44e2a` | 433 | open ([status](../plan/status/T44e2a.md)); in train 26, train checks pending; offline DNS planning |
+| [T44e2a](../plan/tasks/T44.md) | `init`, round 1: the questions and the first DNS records | `596-t44e2a` | 433 | merged (433, in train 26) ([status](../plan/status/T44e2a.md)); offline DNS planning |
 | [T44e2b](../plan/tasks/T44.md) | `init`, the rest (outline) | none | none | waits for T44e2a, T44e1, T13d2a, T13d2b, T48a2, T45b, the request of T13, D-9, and the CEO (H6, WB-09); T44e3 is merged (378, in train 21) |
 | [T44e3](../plan/tasks/T44.md) | `init vault`: the folders `data`, `auth`, `backup` and the two databases | `508-t44e3` | 378 | merged (378, in train 21) ([status](../plan/status/T44e3.md)) |
 | [T45a](../plan/tasks/T45.md) | the release build, checked | `155-t45a-release-build` | 120 | merged (120) |
@@ -387,8 +391,8 @@ for combined verification.
 | [T45e](../plan/tasks/T45.md) | update metadata and client (outline) | none | none | after the first install; a TUF crate at G3; the root keys (G5) |
 | [T45f](../plan/tasks/T45.md) | measured: subfolders of one folder as mounts, and a lock seen through two of them (SCR-104) | `501-t45f` | 354 | merged (354, in train 16); released by the CTO on 2026-12-31; the answers come from the CI run ([status](../plan/status/T45f.md)) |
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | `511-t47a` | 376 | merged (376, in train 19) ([status](../plan/status/T47a.md)) |
-| [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | open ([status](../plan/status/T47b1.md)); in train 26, train checks pending; disposable data only |
-| [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | open ([status](../plan/status/T47b1a.md)); in train 26, train checks pending; private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
+| [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | merged (429, in train 26) ([status](../plan/status/T47b1.md)); disposable data only |
+| [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | merged (432, in train 26) ([status](../plan/status/T47b1a.md)); private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
 | [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | staged locally in train 27 at `13932d97` for disposable data ([status](../plan/status/T47b4a.md)); hosted checks pending |
 | [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set`, `Device/set`, `Device/revoke`, and doctor diagnostics | none | none | unreleased; writes wait for T47b1 and the account lock in T37 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |

@@ -36,20 +36,41 @@ const _: fn() = || {
     <PushHandle as AmbiguousIfDebug<_>>::f();
 };
 
+#[derive(Default)]
+struct LeaseCounts {
+    writers: AtomicUsize,
+    readers: AtomicUsize,
+}
+
+impl LeaseCounts {
+    fn read(&self) -> (usize, usize) {
+        (
+            self.writers.load(Ordering::SeqCst),
+            self.readers.load(Ordering::SeqCst),
+        )
+    }
+}
+
 /// With the flag set it lends no writer.
-struct Pool(AccountDbPool<AccountUuid>, Arc<AtomicBool>);
+struct Pool {
+    pool: AccountDbPool<AccountUuid>,
+    broken: Arc<AtomicBool>,
+    leases: Arc<LeaseCounts>,
+}
 
 impl Databases for Pool {
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        if self.1.load(Ordering::SeqCst) {
+        self.leases.writers.fetch_add(1, Ordering::SeqCst);
+        if self.broken.load(Ordering::SeqCst) {
             return Err(LeaseError::Failed);
         }
-        let lease = self.0.writer(&a, Duration::from_secs(30));
+        let lease = self.pool.writer(&a, Duration::from_secs(30));
         lease.map(Lease::new).map_err(lease_error)
     }
 
     fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        let lease = self.0.reader(&a, Duration::from_secs(30));
+        self.leases.readers.fetch_add(1, Ordering::SeqCst);
+        let lease = self.pool.reader(&a, Duration::from_secs(30));
         lease.map(Lease::new).map_err(lease_error)
     }
 }
@@ -66,6 +87,7 @@ struct Vault {
     data: PathBuf,
     store: Arc<AccountStore>,
     broken: Arc<AtomicBool>,
+    leases: Arc<LeaseCounts>,
 }
 
 impl Drop for Vault {
@@ -86,7 +108,13 @@ impl Vault {
         let path = move |a: &AccountUuid| database_path(Path::new(&root), *a);
         let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
         let broken = Arc::new(AtomicBool::new(false));
-        let store = AccountStore::new(&data, Pool(pool, Arc::clone(&broken))).unwrap();
+        let leases = Arc::new(LeaseCounts::default());
+        let pool = Pool {
+            pool,
+            broken: Arc::clone(&broken),
+            leases: Arc::clone(&leases),
+        };
+        let store = AccountStore::new(&data, pool).unwrap();
         for &account in accounts {
             let a = AccountUuid(account);
             fs::create_dir_all(database_path(&data, a).parent().unwrap()).unwrap();
@@ -97,6 +125,7 @@ impl Vault {
             data,
             store,
             broken,
+            leases,
         }
     }
 
@@ -152,8 +181,9 @@ enum Saw {
     Forget([u8; 16]),
 }
 
+#[derive(Default)]
 struct Port {
-    store: Arc<AccountStore>,
+    store: Option<Arc<AccountStore>>,
     saw: Mutex<Vec<Saw>>,
     gone: Mutex<BTreeSet<[u8; 16]>>,
     full: AtomicBool,
@@ -162,10 +192,8 @@ struct Port {
 impl Port {
     fn new(vault: &Vault) -> Self {
         Self {
-            store: Arc::clone(&vault.store),
-            saw: Mutex::default(),
-            gone: Mutex::default(),
-            full: AtomicBool::new(false),
+            store: Some(Arc::clone(&vault.store)),
+            ..Self::default()
         }
     }
 
@@ -176,7 +204,10 @@ impl Port {
 
 impl PushPort for Port {
     fn bind(&self, device: [u8; 16], handle: &[u8; 32], now: i64) -> Result<(), Full> {
-        let row = row(&handle_of(&self.store, ME), device);
+        let row = self
+            .store
+            .as_ref()
+            .and_then(|store| row(&handle_of(store, ME), device));
         self.saw.lock().unwrap().push(Saw::Bind {
             device,
             handle: *handle,
@@ -483,6 +514,81 @@ fn a_store_that_cannot_write_is_server_fail_and_binds_nothing() {
 }
 
 #[test]
+fn failed_combined_change_preserves_the_old_row_and_skips_the_port() {
+    let vault = Vault::new(&[ME]);
+    let port = Port::new(&vault);
+    vault.put(ME, PHONE, OTHER_HANDLE, &[PHONE]);
+    vault.broken.store(true, Ordering::SeqCst);
+
+    let answer = change(&vault, &port, Some(HANDLE), &[PHONE]);
+    assert_eq!(answer, Err(MethodErrorType::ServerFail));
+    assert_eq!(vault.row(ME, PHONE), Some(OTHER_HANDLE));
+    assert_eq!(port.saw(), []);
+}
+
+#[test]
+fn combined_change_uses_one_writer_and_forgets_even_if_the_queue_is_full() {
+    let vault = Vault::new(&[ME]);
+    let port = Port::default();
+    port.full.store(true, Ordering::SeqCst);
+    vault.put(ME, PHONE, OTHER_HANDLE, &[PHONE]);
+    let handle = vault.handle(ME);
+    let (writers, readers) = vault.leases.read();
+
+    let call = arguments(ME, "k1", Some(HANDLE), &[PHONE, PHONE]);
+    let answer = set(call, &handle, PHONE, &port, NOW, &[PHONE, LAPTOP]).unwrap();
+    assert_eq!(vault.leases.read(), (writers + 1, readers));
+    let written = text(&answer);
+    let account = AccountId(ME).to_text();
+    let phone = id(PHONE);
+    assert_eq!(
+        written,
+        format!(
+            r#"{{"accountId":"{account}","created":{{"k1":{{"id":"{phone}"}}}},"notCreated":{{}},"destroyed":["{phone}"],"notDestroyed":{{}}}}"#
+        )
+    );
+    let bound = Saw::Bind {
+        device: PHONE,
+        handle: HANDLE,
+        now: NOW,
+        row: None,
+    };
+    assert_eq!(port.saw(), [bound, Saw::Forget(PHONE)]);
+    assert_eq!(vault.row(ME, PHONE), None);
+}
+
+#[test]
+fn empty_and_foreign_destroy_only_calls_take_no_lease() {
+    let vault = Vault::new(&[ME]);
+    let port = Port::default();
+    vault.put(ME, LAPTOP, OTHER_HANDLE, &[LAPTOP]);
+    let handle = vault.handle(ME);
+    let counts = vault.leases.read();
+    let account = AccountId(ME).to_text();
+    let laptop = id(LAPTOP);
+    for (destroy, refused) in [
+        (
+            [LAPTOP, LAPTOP].as_slice(),
+            format!(r#"{{"{laptop}":{{"type":"notFound"}}}}"#),
+        ),
+        ([].as_slice(), "{}".to_owned()),
+    ] {
+        let call = arguments(ME, "k1", None, destroy);
+        let written =
+            set(call, &handle, PHONE, &port, NOW, &[PHONE, LAPTOP]).map(|answer| text(&answer));
+        assert_eq!(
+            written,
+            Ok(format!(
+                r#"{{"accountId":"{account}","created":{{}},"notCreated":{{}},"destroyed":[],"notDestroyed":{refused}}}"#
+            ))
+        );
+        assert_eq!(vault.leases.read(), counts);
+        assert_eq!(port.saw(), []);
+    }
+    assert_eq!(vault.row(ME, LAPTOP), Some(OTHER_HANDLE));
+}
+
+#[test]
 fn destroy_takes_a_row_of_another_form_too() {
     let vault = Vault::new(&[ME]);
     let port = Port::new(&vault);
@@ -549,12 +655,12 @@ fn create_and_destroy_in_one_call() {
     let phone = id(PHONE);
     assert!(written.contains(&format!(r#""created":{{"k1":{{"id":"{phone}"}}}}"#)));
     assert!(written.contains(&format!(r#""destroyed":["{phone}"]"#)));
-    // The create first (SCR-061, 1.5): bound, then forgotten, and no row is left.
+    // Both writes have committed by the time the port reads the row (SCR-183).
     let bound = Saw::Bind {
         device: PHONE,
         handle: HANDLE,
         now: NOW,
-        row: Some(HANDLE),
+        row: None,
     };
     assert_eq!(port.saw(), [bound, Saw::Forget(PHONE)]);
     assert_eq!(vault.row(ME, PHONE), None);

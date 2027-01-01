@@ -36,7 +36,8 @@ post-merge run on `main` was still in progress at the last check.
 
 Train 27 is staged locally with #426 (kept submission keys), #436 (T24e decisions), #437
 (push subscription transaction), #438 (private test-install endpoint documentation) and #439
-(founding preflight). It has no pull request and waits for train 26 to merge to `main`.
+(founding preflight) and #440 (pinned DSN references). It has no pull request and waits for
+train 26 to merge to `main`.
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -246,7 +247,7 @@ Train 27 is staged locally with #426 (kept submission keys), #436 (T24e decision
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
 | [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | merged (416, in train 23) |
 | [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | merged (419, in train 25) ([status](../plan/status/T24c2.md)); T24c1 is merged |
-| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal, the text of RFC 3464 and 6522, T12c4d and T13c2 (T13c3 is merged (314, in train 6)); not on the first-delivery path |
+| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal and the B3 report wording; T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md); not on the first-delivery path |
 | [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436 on 2027-01-01. Still not ready: SCR-108 and its delta check, SCR-003 part b, ADR-018, delivery of the device list to the edge, and the submission key (T13g). T13c2's test-install seal-key work is merged (358) |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | `570-t24f2a` | 418 | merged (418, in train 23) |

@@ -77,6 +77,8 @@ Three requests on how a daemon starts, accepted by the CTO under the CEO's deleg
 
 [SCR-193](193-disposable-bootstrap-runtime-join.md) is accepted by the CTO under the CEO’s delegation after independent review for T44e1a2. The shared public descriptor fixture checks restart and HTTP compatibility. Same-store runtime startup remains held.
 
+[SCR-202](202-disposable-offline-founding-handoff.md) is accepted by the CTO under the CEO’s delegation after independent review for T44e1a3. It joins the existing offline parser and first-owner fixture with one reserved public ID.
+
 ## Numbering
 
 Three digits, in order of filing: `scr/NNN-short-name.md`. Numbers are never reused.

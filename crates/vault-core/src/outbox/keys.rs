@@ -1,4 +1,4 @@
-//! When a submission key ends (card T25f), from the signed records that `system.db` keeps (SCR-149, proposed). No line
+//! When a submission key ends (card T25f), from the signed records that `system.db` keeps (SCR-149). No line
 //! is written here: the sender counts.
 //!
 //! For disposable test keys only. Not reviewed by a human cryptographer.

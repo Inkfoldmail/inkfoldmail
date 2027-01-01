@@ -85,7 +85,7 @@ pub const INVITE_SIG: &str = "inkfoldmail/v1/invite/sig";
 /// The start of the signed bytes of an enrolment binding (SCR-070, decision 6).
 pub const ENROLMENT_BINDING: Label = Label("inkfoldmail/v1/sig/enrolment-binding");
 
-/// The start of the signed bytes of the record of a submission key (SCR-149, proposed). It is public so that a test can
+/// The start of the signed bytes of the record of a submission key (SCR-149). It is public so that a test can
 /// write a record; the edge's writer is card T13g's.
 pub const SUBMISSION_KEY_SIG: Label = Label("inkfoldmail/v1/sig/submission-key");
 

@@ -1,4 +1,4 @@
-//! The signed record of a submission key (SCR-149, proposed): the vault's reader. The edge seal key signs it, and the
+//! The signed record of a submission key (SCR-149): the vault's reader. The edge seal key signs it, and the
 //! vault acts on when the key ends.
 //!
 //! For disposable test keys only. Not reviewed by a human cryptographer.

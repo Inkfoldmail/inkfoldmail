@@ -2161,6 +2161,8 @@ dependencies = [
  "ed25519-dalek",
  "inkfold-authsvc",
  "inkfold-config",
+ "inkfold-evp",
+ "inkfold-store",
  "inkfold-tenancy",
  "proptest",
  "sha2 0.11.3",

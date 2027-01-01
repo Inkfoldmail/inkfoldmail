@@ -534,7 +534,12 @@ jobs:
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-keyd" /tmp/t31a1-programs/
           cargo build --profile test-install --features inkfold-config/test-install --locked --package edge-smtpd --target "$MUSL_TARGET"
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-smtpd" /tmp/t31a1-programs/
-          for program in edge-keyd edge-smtpd; do
+          # Card T31a2: the two programs between which a record goes.
+          cargo build --profile test-install --features inkfold-config/test-install --locked --package edge-spool --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-spool" /tmp/t31a1-programs/
+          cargo build --profile test-install --features test-install --locked --package vault-core --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/vault-core" /tmp/t31a1-programs/
+          for program in edge-keyd edge-smtpd edge-spool vault-core; do
             grep --quiet --text --fixed-strings "$marker" "/tmp/t31a1-programs/$program"
           done
           # Outside the home folder, so that every user of the install can run them.
@@ -555,8 +560,15 @@ jobs:
             edge_keyd_signs_in_the_install \
             edge_keyd_refuses_keys_that_are_not_the_installs \
             a_program_that_ends_when_its_peer_is_gone_does_not_fail_the_way_down \
-            inv_7_no_key_of_edge_keyd_is_in_a_log; do
-            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            inv_7_no_key_of_edge_keyd_is_in_a_log \
+            a_record_becomes_one_row_in_its_own_account \
+            a_record_waits_while_the_vault_is_off \
+            a_refused_record_stays_at_the_edge \
+            inv_1_a_kill_of_the_vault_leaves_one_row \
+            a_wrong_certificate_either_way_delivers_nothing \
+            inv_7_no_id_or_byte_of_the_record_is_in_a_log; do
+            # `vault-core` does not start with fewer than 8192 open files.
+            sudo bash -c 'ulimit -l unlimited && ulimit -n 8192 && exec "$0" "$@"' \
               env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \
               /tmp/inkfold-testkit-install --ignored --exact --show-output "tests::$test" | tee root.txt
             grep --quiet "^test tests::$test \.\.\. ok\$" root.txt

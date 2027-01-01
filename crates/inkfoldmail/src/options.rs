@@ -8,7 +8,8 @@ use std::path::PathBuf;
 const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> \
     [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] \
     [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --vault <dir> [--web-name <name> --ca-account <uri> \
-    --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]";
+    --edge-ipv4 <addr> [--edge-ipv6 <addr>] --resolver <addr>]\n       inkfoldmail init vault --vault <dir>\n           \
+    (every folder above <dir> is root's, and only root may write in it)";
 
 /// What the command line asks for.
 pub(crate) enum Command {
@@ -16,6 +17,8 @@ pub(crate) enum Command {
     /// `doctor` on the vault's folder, an absolute path, and on the web name if one is given.
     Vault(PathBuf, Option<Web>),
     Init,
+    /// `init vault` on the folder, an absolute path.
+    InitVault(PathBuf),
 }
 
 /// The domain, the edge and whom to ask.
@@ -121,6 +124,12 @@ pub(crate) fn parse(
             command.ok_or(WrongCommandLine)
         }
         Some((command, [])) if command == "init" => Ok(Command::Init),
+        Some((command, [what, option, dir]))
+            if command == "init" && what == "vault" && option == "--vault" =>
+        {
+            let dir = Some(PathBuf::from(dir)).filter(|dir| dir.is_absolute());
+            dir.map(Command::InitVault).ok_or(WrongCommandLine)
+        }
         _ => Err(WrongCommandLine),
     }
 }

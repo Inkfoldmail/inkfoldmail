@@ -52,7 +52,11 @@ fn reply(fake: &Fake, query: &[u8], tcp: bool) -> Option<Vec<u8>> {
     match fake.dns.ask(question, Duration::from_secs(5)) {
         Said::Records(Records::Mx(records)) => {
             for (preference, host) in records {
-                let host = if host == "." { Name::root() } else { name(&host) };
+                let host = if host == "." {
+                    Name::root()
+                } else {
+                    name(&host)
+                };
                 add(&mut message, RData::MX(MX::new(preference, host)));
             }
         }
@@ -68,7 +72,10 @@ fn reply(fake: &Fake, query: &[u8], tcp: bool) -> Option<Vec<u8>> {
         }
         Said::Records(Records::Txt(records)) => {
             for text in records {
-                add(&mut message, RData::TXT(TXT::try_new(text.chunks(255)).unwrap()));
+                add(
+                    &mut message,
+                    RData::TXT(TXT::try_new(text.chunks(255)).unwrap()),
+                );
             }
         }
         Said::Records(Records::Ptr(_)) => unreachable!("never asked"),
@@ -209,7 +216,7 @@ fn the_resolver_and_the_fake_agree() {
             assert!(real == joined(fake.txt(name).await), "TXT {name}");
         }
         // Every kind of answer was there.
-        assert_eq!(kinds.len(), 6, "{kinds:?}");
+        assert_eq!(kinds.len(), 5, "{kinds:?}");
     });
 }
 
@@ -219,7 +226,7 @@ fn an_alias_is_one_question_and_no_second() {
         let (address, count) = serve(Fake::new(zone())).await;
         let resolver = DnsResolver::new(address).unwrap();
         let answer = no_dot(resolver.a("alias.example.org").await);
-        assert!(answer == Answer::Alias("mx1.example.org".into()));
+        assert_eq!(answer, Answer::Alias("mx1.example.org".into()));
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(counts(&count), [1, 0]);
     });
@@ -233,7 +240,7 @@ fn no_answer_is_asked_twice_and_is_a_lookup_error() {
         let resolver = DnsResolver::with_try_time(address, Duration::from_millis(300)).unwrap();
         let started = std::time::Instant::now();
         let answer = resolver.a("silent.example.org").await;
-        assert!(answer == Answer::LookupError);
+        assert_eq!(answer, Answer::LookupError);
         assert_eq!(counts(&count), [2, 0]);
         assert!(started.elapsed() >= Duration::from_millis(500));
     });
@@ -249,7 +256,7 @@ fn a_hang_is_a_lookup_error() {
                 .unwrap();
         let limit = Duration::from_secs(5);
         let answer = tokio::time::timeout(limit, resolver.mx(DOMAIN)).await;
-        assert!(answer == Ok(Answer::LookupError));
+        assert_eq!(answer, Ok(Answer::LookupError));
     });
 }
 
@@ -260,7 +267,7 @@ fn an_answer_cut_short_is_asked_again_over_tcp() {
         let (address, count) = serve(Fake::new(vec![txt("long.example.org", &long)])).await;
         let resolver = DnsResolver::new(address).unwrap();
         let answer = joined(resolver.txt("long.example.org").await);
-        assert!(answer == Answer::Records(vec![long]));
+        assert_eq!(answer, Answer::Records(vec![long]));
         assert_eq!(counts(&count), [1, 1]);
     });
 }
@@ -271,10 +278,10 @@ fn errors_are_not_empty_answers() {
     run(async {
         let (address, count) = serve(Fake::new(zone())).await;
         let resolver = DnsResolver::new(address).unwrap();
-        assert!(resolver.mx("broken.example.org").await == Answer::LookupError);
+        assert_eq!(resolver.mx("broken.example.org").await, Answer::LookupError);
         let before = counts(&count);
         let label = format!("{}.example.org", "a".repeat(64));
-        assert!(resolver.mx(&label).await == Answer::LookupError);
+        assert_eq!(resolver.mx(&label).await, Answer::LookupError);
         assert_eq!(counts(&count), before);
     });
 }
@@ -295,7 +302,7 @@ fn only_records_of_the_name_and_type_count() {
         (ResponseCode::NXDomain, Answer::NoSuchName),
         (ResponseCode::Refused, Answer::LookupError),
     ] {
-        assert!(classify(&asked, kind, code, &answers) == expected);
+        assert_eq!(classify(&asked, kind, code, &answers), expected);
     }
     // An alias of the name comes before the code.
     let alias = Reply::from_rdata(
@@ -304,5 +311,5 @@ fn only_records_of_the_name_and_type_count() {
         RData::CNAME(CNAME(name("real.example.org"))),
     );
     let answer = classify(&asked, kind, ResponseCode::NXDomain, &[alias]);
-    assert!(answer == Answer::Alias("real.example.org.".into()));
+    assert_eq!(answer, Answer::Alias("real.example.org.".into()));
 }

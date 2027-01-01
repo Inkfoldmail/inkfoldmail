@@ -175,8 +175,8 @@ allow inkfold-devca rcgen p256
 allow inkfold-mta hickory-resolver rustls
 # Card T23d: the checksums of the store of edge-out (SCR-097, change 10), and its tests.
 allow inkfold-mta blake3
-# Card T23b3: the bound of one DNS question.
-allow inkfold-mta tokio
+# Card T23b3: the bound of one DNS question (tokio); once_cell so that the crate builds and links on its own.
+allow inkfold-mta tokio once_cell
 dev-allow inkfold-mta proptest
 allow inkfold-pushsvc hyper p256
 # Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.

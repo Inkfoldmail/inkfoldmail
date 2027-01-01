@@ -191,7 +191,12 @@ impl DnsResolver {
 }
 
 /// What a reply says about `name`: an alias of it comes before everything, and only its own records count.
-fn classify(name: &Name, kind: RecordType, code: ResponseCode, answers: &[Record]) -> Answer<RData> {
+fn classify(
+    name: &Name,
+    kind: RecordType,
+    code: ResponseCode,
+    answers: &[Record],
+) -> Answer<RData> {
     let own = || answers.iter().filter(|record| record.name == *name);
     let alias = own().find_map(|record| match &record.data {
         RData::CNAME(target) => Some(target.0.to_ascii()),

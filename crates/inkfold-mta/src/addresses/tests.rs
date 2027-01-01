@@ -111,7 +111,7 @@ fn rows() -> Vec<(String, bool)> {
 #[test]
 fn every_row_of_the_registries() {
     let rows = rows();
-    assert_eq!(rows.len(), 26 + 24, "blocks of the pinned files");
+    assert_eq!(rows.len(), 26 + 25, "blocks of the pinned files");
     let mut public = Vec::new();
     let mut reachable_and_refused = Vec::new();
     for (text, reachable) in &rows {

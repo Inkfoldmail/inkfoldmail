@@ -34,10 +34,9 @@ impl Fake {
 
     fn ask<T>(&self, question: Question, pick: impl Fn(Records) -> Vec<T>) -> Answer<T> {
         let name = match &question {
-            Question::Txt(name)
-            | Question::Mx(name)
-            | Question::A(name)
-            | Question::Aaaa(name) => name.clone(),
+            Question::Txt(name) | Question::Mx(name) | Question::A(name) | Question::Aaaa(name) => {
+                name.clone()
+            }
             Question::Ptr(_) => unreachable!("never asked"),
         };
         let said = self.dns.ask(question, Duration::from_secs(5));
@@ -59,6 +58,7 @@ impl Fake {
     }
 }
 
+#[expect(clippy::unused_async_trait_impl, reason = "a fake answers at once")]
 impl Resolver for Fake {
     async fn mx(&self, name: &str) -> Answer<Mx> {
         self.ask(Question::Mx(name.into()), |records| match records {
@@ -214,7 +214,7 @@ fn an_address_literal_is_refused_before_any_lookup() {
         let fake = Fake::new(vec![]);
         let refused = start(&fake, domain, None).map(|_| ());
         assert_eq!(refused, Err(NoHost::AddressLiteral));
-        assert!(fake.dns.asked().is_empty());
+        assert_eq!(fake.dns.asked().len(), 0);
     }
 }
 
@@ -239,11 +239,19 @@ fn no_such_domain_a_lookup_error_and_no_records_are_apart() {
 
 #[test]
 fn a_null_mx() {
-    for roots in [vec![mx(0, ".")], vec![mx(10, ".")], vec![mx(0, "."), mx(5, ".")]] {
+    for roots in [
+        vec![mx(0, ".")],
+        vec![mx(10, ".")],
+        vec![mx(0, "."), mx(5, ".")],
+    ] {
         assert_eq!(attempt(roots), Err(NoHost::NullMx));
     }
     // Beside other records the root is dropped.
-    let beside = attempt(vec![mx(0, "."), mx(10, &host(1)), a(&host(1), "198.41.1.1")]);
+    let beside = attempt(vec![
+        mx(0, "."),
+        mx(10, &host(1)),
+        a(&host(1), "198.41.1.1"),
+    ]);
     assert_eq!(
         beside,
         Ok(done(&[&host(1)], &["198.41.1.1"], NoHost::NoneLeft))
@@ -412,7 +420,10 @@ fn an_alias_is_no_host() {
     let domain = vec![alias(DOMAIN, target), a(target, "198.41.0.9")];
     let fake = Fake::new(domain);
     let mut walk = start(&fake, DOMAIN, None).unwrap();
-    assert_eq!(drive(&fake, &mut walk), done(&[DOMAIN], &[], NoHost::NoneLeft));
+    assert_eq!(
+        drive(&fake, &mut walk),
+        done(&[DOMAIN], &[], NoHost::NoneLeft)
+    );
     assert_eq!(walk.aliases(), 1);
     assert_eq!(fake.asked(&Question::A(target.into())), 0);
     // An MX target that is an alias is passed over for the next.
@@ -484,7 +495,12 @@ fn hosts_whose_addresses_are_all_dropped() {
     assert_eq!(drive(&fake, &mut walk).end, NoHost::NoAddresses);
     assert_eq!(walk.without_public_address(), 0);
     // With a host in lookup error beside it, the message waits.
-    let mixed = vec![mx(1, &host(1)), mx(2, &host(2)), code(&host(1)), empty(&host(2))];
+    let mixed = vec![
+        mx(1, &host(1)),
+        mx(2, &host(2)),
+        code(&host(1)),
+        empty(&host(2)),
+    ];
     assert_eq!(attempt(mixed).unwrap().end, NoHost::NoneLeft);
 }
 
@@ -523,7 +539,11 @@ fn our_own_address_removes_the_same_preference_too() {
     ];
     assert_eq!(
         attempt(zone),
-        Ok(done(&[&host(1), &host(2)], &["198.41.1.1"], NoHost::NoneLeft))
+        Ok(done(
+            &[&host(1), &host(2)],
+            &["198.41.1.1"],
+            NoHost::NoneLeft
+        ))
     );
     // A lookup error of the same preference is removed with it.
     let zone = vec![
@@ -539,7 +559,12 @@ fn our_own_address_removes_the_same_preference_too() {
 #[test]
 fn a_better_host_in_a_transient_state_delays_before_our_own_address() {
     let behind = |better: (String, Record)| {
-        vec![mx(1, &host(1)), mx(2, &host(2)), better, a(&host(2), OUR_ADDRESS)]
+        vec![
+            mx(1, &host(1)),
+            mx(2, &host(2)),
+            better,
+            a(&host(2), OUR_ADDRESS),
+        ]
     };
     let target = "other.example.net";
     for better in [alias(&host(1), target), code(&host(1))] {
@@ -553,11 +578,16 @@ fn a_better_host_in_a_transient_state_delays_before_our_own_address() {
 
 #[test]
 fn a_better_host_and_our_own_name() {
-    let behind = |better: (String, Record)| {
-        vec![mx(1, &host(1)), mx(2, "edge.example.net"), better]
-    };
-    assert_eq!(attempt(behind(code(&host(1)))).unwrap().end, NoHost::NoneLeft);
-    assert_eq!(attempt(behind(empty(&host(1)))).unwrap().end, NoHost::OwnHost);
+    let behind =
+        |better: (String, Record)| vec![mx(1, &host(1)), mx(2, "edge.example.net"), better];
+    assert_eq!(
+        attempt(behind(code(&host(1)))).unwrap().end,
+        NoHost::NoneLeft
+    );
+    assert_eq!(
+        attempt(behind(empty(&host(1)))).unwrap().end,
+        NoHost::OwnHost
+    );
 }
 
 #[test]
@@ -585,7 +615,12 @@ fn a_host_that_the_policy_does_not_allow_is_not_looked_up_and_delays() {
     let text = b"version: STSv1\r\nmode: enforce\r\nmx: mx2.example.org\r\nmax_age: 60\r\n";
     let policy = read_policy(text, &mut Bytes::new(1024)).unwrap();
     let zone = |second: (String, Record)| {
-        vec![mx(1, &host(1)), mx(2, &host(2)), a(&host(1), "198.41.1.1"), second]
+        vec![
+            mx(1, &host(1)),
+            mx(2, &host(2)),
+            a(&host(1), "198.41.1.1"),
+            second,
+        ]
     };
     let allowed = attempt_under(zone(a(&host(2), "198.41.2.1")), Some(&policy));
     assert_eq!(
@@ -602,7 +637,7 @@ fn an_mx_target_is_looked_up_as_a_name() {
     let fake = Fake::new(vec![mx(1, "198.41.1.1")]);
     let mut walk = start(&fake, DOMAIN, None).unwrap();
     let done = drive(&fake, &mut walk);
-    assert!(done.connected.is_empty());
+    assert_eq!(done.connected.len(), 0);
     assert_eq!(fake.asked(&Question::A("198.41.1.1".into())), 1);
 }
 
@@ -716,7 +751,11 @@ fn the_txt_record_behind_aliases() {
         }));
         zone.push(txt(&format!("t{length}.example.net"), b"v=STSv1; id=1"));
         let answer = asked_txt(zone);
-        assert_eq!(matches!(answer, PolicyTxt::Records(_)), followed, "{length}");
+        assert_eq!(
+            matches!(answer, PolicyTxt::Records(_)),
+            followed,
+            "{length}"
+        );
         assert_eq!(answer == PolicyTxt::LookupError, !followed);
     }
 }
@@ -841,12 +880,27 @@ fn inv_7_no_debug_text_shows_a_name_or_an_address() {
     texts.push(format!("{walk:?}"));
     texts.push(format!("{:?}", run(fake.mx(DOMAIN))));
     texts.push(format!("{:?}", Answer::<()>::Alias("secret".into())));
-    texts.push(format!("{:?}", Mx { preference: 1, host: "secret".into() }));
+    texts.push(format!(
+        "{:?}",
+        Mx {
+            preference: 1,
+            host: "secret".into()
+        }
+    ));
     texts.push(format!("{:?}", run(policy_txt(&fake, DOMAIN))));
     texts.push(format!("{:?}", run(policy_host(&fake, DOMAIN, &[]))));
-    texts.push(format!("{:?}", Own { names: &["secret"], addresses: &[ip("198.41.77.77")] }));
-    texts.push(format!("{:?}", DnsResolver::new(SocketAddr::from(([198, 41, 77, 77], 53))).unwrap()));
-    texts.push(format!("{:?} {ResolverUnusable}", ResolverUnusable));
+    texts.push(format!(
+        "{:?}",
+        Own {
+            names: &["secret"],
+            addresses: &[ip("198.41.77.77")]
+        }
+    ));
+    texts.push(format!(
+        "{:?}",
+        DnsResolver::new(SocketAddr::from(([198, 41, 77, 77], 53))).unwrap()
+    ));
+    texts.push(format!("{ResolverUnusable:?} {ResolverUnusable}"));
     assert_eq!(texts.len(), 13);
     for text in texts {
         for secret in ["secret", "example", "198", "77"] {

@@ -55,7 +55,9 @@ pub enum TlsRequirement {
 pub const fn tls_requirement(mta_sts_enforce: bool, tlsa: TlsaRecords) -> TlsRequirement {
     // Every combination is written out, so that a new input does not compile until somebody decides it.
     match (mta_sts_enforce, tlsa) {
-        (true, TlsaRecords::ProvedNone | TlsaRecords::NotAsked | TlsaRecords::Unusable) => TlsRequirement::Pkix,
+        (true, TlsaRecords::ProvedNone | TlsaRecords::NotAsked | TlsaRecords::Unusable) => {
+            TlsRequirement::Pkix
+        }
         (true, TlsaRecords::Usable) => TlsRequirement::DaneAndPkix,
         (false, TlsaRecords::Usable) => TlsRequirement::Dane,
         (false, TlsaRecords::Unusable) => TlsRequirement::Unauthenticated,

@@ -10,6 +10,8 @@ blake3 = { version = "1.8.9", default-features = false, features = ["std", "pure
 # The lookups of outgoing mail (card T23b3). Never `system-config`: no file of the host is read (SCR-109, A9).
 hickory-resolver = { version = "=0.26.4", default-features = false, features = ["tokio"] }
 tokio = { version = "1.55.1", default-features = false, features = ["time"] }
+# So that this crate builds and links on its own. No code here uses it.
+once_cell = { version = "=1.21.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 inkfold-testkit = { path = "../inkfold-testkit" }

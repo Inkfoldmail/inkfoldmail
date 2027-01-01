@@ -4,6 +4,8 @@
 //! `cfg(test)` is always on here. Clippy allows `unwrap` in helpers only where it sees that.
 
 #[cfg(test)]
+mod bucket;
+#[cfg(test)]
 mod plaintext;
 #[cfg(test)]
 mod properties;

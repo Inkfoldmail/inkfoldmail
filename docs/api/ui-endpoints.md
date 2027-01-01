@@ -410,7 +410,7 @@ The body has exactly `using` and `methodCalls`. A call is `[name, arguments, cal
   `urn:ietf:params:jmap:core`, every other method here `urn:x-inkfoldmail:crypto`. A method without its capability is `unknownMethod`.
 - Calls run in order. **A refused call does not stop the next one.** So a request can be half done.
 - `createdIds` and references to earlier results (`#ids`, `#k1`) are refused. Send a second request instead.
-- When the answers so far are above 8,388,608 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request.
+- When the answers so far are above 7,339,008 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request. A call that gets `requestTooLarge` as the first call of its request is itself too large: make it smaller.
 
 ### 7.3 Upload
 

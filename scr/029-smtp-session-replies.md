@@ -1,6 +1,6 @@
 # SCR-029: The replies of the SMTP session that B5.1 does not give
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is being built on it (pull request 24). Amendment 1, at the end, changed rows 12, 27, 34 and 40 and rules 2, 7, 16 and 17 in place after the Fable 5.2 review of that pull request. `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is being built on it (pull request 24). Amendment 1, at the end, changed rows 12, 27, 34 and 40 and rules 2, 7, 16 and 17 in place after the Fable 5.2 review of that pull request. `spec/SPEC.md` is not edited here: the text below is what B5.1 gains **Read with [SCR-118](118-smtp-replies-for-the-directory.md), accepted on 2026-12-31,** which amends rows 42 to 45 of the table "`MAIL` and `RCPT`"
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2), drafted by an agent
 - Spec sections changed: B5.1

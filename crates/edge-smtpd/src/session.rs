@@ -19,6 +19,8 @@ use crate::ports::{Message, Messages, Outcome, Recipient, Recipients, Stream, Up
 use crate::reply::{self, Reply};
 
 const RECIPIENTS: usize = 100;
+/// The longest wait for the account of a recipient: the CTO's judgment, a starting value for test installs.
+const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 const MESSAGES: u8 = 3;
 /// From the start of the wait until the whole command line is there, the writing of the replies before it
 /// included. The TLS handshake gets as long.
@@ -491,25 +493,34 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
         reply::SENDER_OK
     }
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "T12d, ruling 3: a later `501 5.1.3` for `Syntax` is a change of one line"
+    )]
     async fn recipient(&mut self, path: &[u8], next: State) -> Reply {
         if self.envelope.recipients.len() >= RECIPIENTS {
             return reply::TOO_MANY_RECIPIENTS;
         }
-        // `Postmaster` alone is always a recipient (rule 11).
-        let answer = if path.eq_ignore_ascii_case(b"Postmaster") {
-            Recipient::Accepted
+        let deadline = Instant::now() + LOOKUP_WAIT;
+        // `Postmaster` alone is always a recipient (rule 11), also without an account.
+        let account = if path.eq_ignore_ascii_case(b"Postmaster") {
+            within(deadline, self.recipients.postmaster())
+                .await
+                .flatten()
         } else {
-            self.recipients.look_up(path).await
-        };
-        match answer {
-            Recipient::Accepted => {
-                self.envelope.recipients.push(path.to_vec());
-                self.state = next;
-                reply::RECIPIENT_OK
+            // A passed deadline is temporary (SCR-118, row 44), never "unknown".
+            let answer = within(deadline, self.recipients.look_up(path)).await;
+            match answer.unwrap_or(Recipient::NoKey) {
+                Recipient::Accepted(account) => Some(account),
+                Recipient::Unknown => return reply::NO_SUCH_RECIPIENT,
+                Recipient::Syntax => return reply::NO_SUCH_RECIPIENT,
+                Recipient::Expired | Recipient::NoKey => return reply::NO_KEY,
             }
-            Recipient::Unknown => reply::NO_SUCH_RECIPIENT,
-            Recipient::NoKey => reply::NO_KEY,
-        }
+        };
+        self.envelope.recipients.push(path.to_vec());
+        self.envelope.accounts.push(account);
+        self.state = next;
+        reply::RECIPIENT_OK
     }
 
     /// Abandons the message, if one has begun, and forgets the paths.

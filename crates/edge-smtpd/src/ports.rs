@@ -2,6 +2,7 @@
 //!
 //! Every future is `Send`, so that the listener can give each connection a task on any runtime.
 
+use std::fmt;
 use std::net::IpAddr;
 
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -12,13 +13,30 @@ pub trait Recipients: Send {
     /// `path` is what the client sent between `<` and `>`, without a source route, and never empty. It may
     /// hold any byte but CR and LF. Never `Postmaster` alone: that one is always accepted.
     fn look_up(&mut self, path: &[u8]) -> impl Future<Output = Recipient> + Send;
+
+    /// The account behind bare `<Postmaster>`. The reply is `250` whatever this says (SCR-029, rule 11).
+    fn postmaster(&mut self) -> impl Future<Output = Option<Account>> + Send;
+}
+
+/// The id of an account: 16 bytes, as `Answer::Account` gives them. `Debug` shows no byte (INV-7).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Account(pub [u8; 16]);
+
+impl fmt::Debug for Account {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Account")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recipient {
-    Accepted,
+    Accepted(Account),
     /// Unknown, or a killed alias.
     Unknown,
+    /// Not an address. Apart from [`Recipient::Unknown`], so that a later reply of its own is a change of one line.
+    Syntax,
+    /// The Directory has expired, or the clock cannot be read.
+    Expired,
     /// No valid `KeyBundle`.
     NoKey,
 }

@@ -13,6 +13,7 @@ mod date;
 mod errors;
 mod exchange;
 mod memory;
+mod opaque;
 mod platform;
 mod proof;
 mod session_object;
@@ -27,6 +28,7 @@ pub use calls::{
 pub use errors::{EntryError, Fault};
 pub use exchange::{Answer, Call, Exchange, Name, Outcome, Refusal};
 pub use memory::{MemoryHold, MemoryKey, MemoryStore};
+pub use opaque::{Login, NewPassword, OpaqueError};
 pub use platform::{
     AccountKeys, Clock, DeviceKey, Hold, MAX_ANSWER, Method, NoAnswer, NoSignature, NotAvailable,
     Request, Response, Store, StoreFailed, Transport,

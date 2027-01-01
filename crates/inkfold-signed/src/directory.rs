@@ -406,6 +406,13 @@ impl Current {
         &self.0
     }
 
+    /// Whether `domain`, in any case of letters, is one of the Directory's domains. The comparison of the lookup.
+    #[must_use]
+    pub fn has_domain(&self, domain: &[u8]) -> bool {
+        let lowered = || domain.iter().map(u8::to_ascii_lowercase);
+        self.0.domains.iter().any(|name| name.bytes().eq(lowered()))
+    }
+
     /// Looks up a mailbox, given as the address parser gives its two halves: without quotes and comments, and with
     /// nothing cut off or lowered. `now` is as in [`decide`].
     ///

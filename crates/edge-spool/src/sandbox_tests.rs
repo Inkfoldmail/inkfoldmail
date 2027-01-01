@@ -63,6 +63,7 @@ fn the_program() {
         "the link" => work::link(&place),
         "the real link" => work::real_link(&place),
         "the directory" => work::directory(&place),
+        "the keys" => work::keys(&place),
         "a start behind a wall" => starts::behind_a_wall(&place),
         attempt => attempts::try_it(attempt, &place),
     }
@@ -79,6 +80,7 @@ fn confine(place: &Place) -> Option<Abi> {
     let view = View {
         spool: &place.spool(),
         routes: &place.routes(),
+        keys: &place.keys(),
         socket: &place.socket(),
         keyd: env::var_os(KEYD).is_some().then_some(&*keyd),
         vault_port: port(),
@@ -146,13 +148,14 @@ impl Place {
             "spool/ready",
             "spool/staging",
             "routes",
+            "keys",
             "d",
             "keyd",
             "outside",
         ] {
             fs::create_dir(root.join(directory)).unwrap();
         }
-        for directory in ["routes", "d"] {
+        for directory in ["routes", "keys", "d"] {
             fs::set_permissions(root.join(directory), Permissions::from_mode(0o710)).unwrap();
         }
         fs::write(root.join("outside/file"), "outside").unwrap();
@@ -165,6 +168,10 @@ impl Place {
 
     fn routes(&self) -> PathBuf {
         self.0.join("routes")
+    }
+
+    fn keys(&self) -> PathBuf {
+        self.0.join("keys")
     }
 
     fn socket(&self) -> PathBuf {

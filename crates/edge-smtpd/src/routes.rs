@@ -237,7 +237,7 @@ impl Routes {
 impl Recipients for Arc<Routes> {
     #[expect(
         clippy::unused_async_trait_impl,
-        reason = "the lookup is in memory; card T33c waits here for the KeyBundle"
+        reason = "the lookup is in memory; `keys::Keyed` waits for the KeyBundle"
     )]
     async fn look_up(&mut self, path: &[u8]) -> Recipient {
         self.look_up_now(path)

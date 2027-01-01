@@ -1065,3 +1065,67 @@ pub(super) fn calls() -> [(Call, &'static str, &'static str, usize); 8] {
         ),
     ]
 }
+
+#[test]
+fn device_names_roll_back_when_a_later_entry_or_answer_fails() {
+    use crate::Edit;
+
+    on_both(|data, source| {
+        let mut store = enrolled(data, source);
+        assert_eq!(
+            store.add_device(ALICE, &SECOND, LIST, at(6), unasked),
+            Ok(Done)
+        );
+        let before = stored(data);
+
+        let invalid = [(FIRST.device.id, Edit::Set(&b""[..]))].into();
+        let seen = hook(&mut store, |_, _| Ok(()));
+        let result = store.rename_devices(ALICE, &invalid, |_| Some(()));
+        assert_eq!(result, Err(StoreError::NameLength));
+        assert!(take(&seen).is_empty());
+
+        let patches = [
+            (FIRST.device.id, Edit::Set(&b"first"[..])),
+            (SECOND.id, Edit::Set(&b"second"[..])),
+        ]
+        .into();
+        let writes = std::sync::atomic::AtomicUsize::new(0);
+        hook(&mut store, move |step, _| {
+            if step == Step::Device && writes.fetch_add(1, Ordering::Relaxed) == 1 {
+                return Err(BROKEN);
+            }
+            Ok(())
+        });
+        assert_eq!(
+            store.rename_devices(ALICE, &patches, |_| Some(())),
+            Err(BROKEN)
+        );
+        assert_eq!(stored(data), before);
+
+        store.hook = None;
+        let refused = store.rename_devices(ALICE, &patches, |outcomes| {
+            assert_eq!(outcomes, [Ok(()), Ok(())]);
+            assert_eq!(stored(data), before);
+            None::<()>
+        });
+        assert_eq!(refused, Ok(None));
+        assert_eq!(stored(data), before);
+
+        hook(&mut store, |step, conn| {
+            if step == Step::Commit {
+                conn.unwrap().execute_batch(
+                    "PRAGMA defer_foreign_keys=ON; INSERT INTO email_mailbox VALUES(77,77)",
+                )?;
+            }
+            Ok(())
+        });
+        let asked = AtomicBool::new(false);
+        let refused = store.rename_devices(ALICE, &patches, |_| {
+            asked.store(true, Ordering::Relaxed);
+            Some(())
+        });
+        assert_eq!(refused, Err(StoreError::CommitFailed));
+        assert!(asked.into_inner() && !store.is_settled(ALICE));
+        assert_eq!(stored(data), before);
+    });
+}

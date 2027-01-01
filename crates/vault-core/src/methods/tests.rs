@@ -15,6 +15,7 @@ use inkfold_wire::{Bytes, FixedBytes};
 
 use super::*;
 use crate::databases::PoolDatabases;
+use crate::standing::SystemStanding;
 
 const ANNA: AccountId = AccountId([1; 16]);
 const BEN: AccountId = AccountId([2; 16]);
@@ -136,7 +137,7 @@ impl Fixture {
 }
 
 fn request(
-    methods: &TestMethods,
+    methods: &StoreMethods<impl Standing, Checked>,
     member: AccountId,
     target: AccountId,
     method: &str,
@@ -147,7 +148,11 @@ fn request(
     request_calls(methods, member, &calls)
 }
 
-fn request_calls(methods: &TestMethods, member: AccountId, calls: &str) -> String {
+fn request_calls(
+    methods: &StoreMethods<impl Standing, Checked>,
+    member: AccountId,
+    calls: &str,
+) -> String {
     let body = format!(r#"{{"using":["{CORE}","{CRYPTO}"],"methodCalls":[{calls}]}}"#);
     let account = member.to_text();
     let caller = Caller {
@@ -179,7 +184,7 @@ fn entry(response: &str) -> &str {
 }
 
 fn ask(
-    methods: &TestMethods,
+    methods: &StoreMethods<impl Standing, Checked>,
     member: AccountId,
     target: AccountId,
     method: &str,
@@ -692,4 +697,171 @@ fn device_get_accepts_the_exact_limit_and_refuses_one_byte_more() {
 
     let projected = f.get(r#","ids":null,"properties":[]"#);
     assert_eq!(projected.matches(r#""id":"#).count(), 5747);
+}
+
+const DEVICE_SET: &str = "Device/set";
+
+impl DeviceFixture {
+    fn writer(&self) -> StoreMethods<SystemStanding, Checked> {
+        StoreMethods::new(
+            Arc::clone(&self.inner.store),
+            Arc::new(SystemStanding(Arc::clone(&self.inner.system))),
+            HANDLERS,
+        )
+        .with_device_set()
+    }
+
+    fn set(&self, arguments: &str) -> String {
+        ask(&self.writer(), ANNA, ANNA, DEVICE_SET, arguments)
+    }
+}
+
+fn device_set_answer(account: AccountId, updated: &str, not_updated: &str) -> String {
+    let account = account.to_text();
+    format!(
+        r#"["{DEVICE_SET}",{{"accountId":"{account}","updated":{{{updated}}},"notUpdated":{{{not_updated}}}}},"c0"]"#
+    )
+}
+
+#[test]
+fn inv_11_device_set_changes_only_rows_in_the_callers_account() {
+    let f = DeviceFixture::new();
+    let own = DeviceId(ANNA.0).to_text();
+    let foreign = DeviceId(BEN.0).to_text();
+    let account_only = DeviceId([3; 16]).to_text();
+    let index_only = DeviceId([4; 16]).to_text();
+    let revoked = DeviceId([5; 16]).to_text();
+    f.inner.account_sql(
+        ANNA,
+        &format!(
+            "INSERT INTO device(id,pubkey,name_enc,created) VALUES
+             (x'{account_only}',zeroblob(32),x'01',0), (x'{revoked}',zeroblob(32),NULL,0);"
+        ),
+    );
+    f.system_sql(&format!(
+        "INSERT INTO device_index(device_id,account_uuid,revoked) VALUES
+         (x'{index_only}',x'{own}',0), (x'{revoked}',x'{own}',1);"
+    ));
+    f.inner
+        .handle(BEN)
+        .rename_device(BEN.0, Some(b"other"))
+        .unwrap();
+    let mixed = format!(
+        r#","update":{{"{own}":{{"encName":"AQID"}},"{foreign}":{{"encName":"AQID"}},"{account_only}":{{}},"{index_only}":{{}},"{revoked}":{{"encName":"BA"}}}}"#
+    );
+    let missing = r#"{"type":"notFound"}"#;
+    assert_eq!(
+        f.set(&mixed),
+        device_set_answer(
+            ANNA,
+            &format!(r#""{own}":null,"{account_only}":null,"{revoked}":null"#),
+            &format!(r#""{foreign}":{missing},"{index_only}":{missing}"#)
+        )
+    );
+    let names = f.inner.handle(ANNA).devices().unwrap();
+    assert_eq!(
+        names
+            .into_iter()
+            .map(|device| device.name_enc)
+            .collect::<Vec<_>>(),
+        [Some(vec![1, 2, 3]), Some(vec![1]), Some(vec![4])]
+    );
+    let mut foreign_rows = f.inner.handle(BEN).devices().unwrap();
+    assert_eq!(foreign_rows.len(), 1);
+    assert!(foreign_rows.pop().unwrap().name_enc.as_deref() == Some(b"other"));
+
+    let clear = format!(r#","update":{{"{own}":{{"encName":null}}}}"#);
+    assert_eq!(
+        f.set(&clear),
+        device_set_answer(ANNA, &format!(r#""{own}":null"#), "")
+    );
+    assert!(
+        f.inner.handle(ANNA).devices().unwrap()[0]
+            .name_enc
+            .is_none()
+    );
+    for target in [BEN, AccountId([0x99; 16])] {
+        assert_eq!(
+            ask(&f.writer(), ANNA, target, DEVICE_SET, &mixed),
+            failure("forbidden")
+        );
+    }
+}
+
+#[test]
+fn inv_4_device_set_rechecks_standing_before_parsing_or_writing() {
+    let f = DeviceFixture::new();
+    let id = DeviceId(ANNA.0).to_text();
+    let update = format!(r#","update":{{"{id}":{{"encName":"AQ"}}}}"#);
+    assert_eq!(f.set(r#","update":null"#), failure("invalidArguments"));
+    assert_eq!(
+        ask(&f.methods(), ANNA, ANNA, DEVICE_SET, &update),
+        failure("unknownMethod")
+    );
+    f.system_sql(&format!(
+        "UPDATE device_index SET revoked=1 WHERE device_id=x'{id}';"
+    ));
+    assert_eq!(f.set(&update), failure("forbidden"));
+    assert_eq!(f.set(r#","update":null"#), failure("forbidden"));
+    assert!(
+        f.inner.handle(ANNA).devices().unwrap()[0]
+            .name_enc
+            .is_none()
+    );
+}
+
+#[test]
+fn device_set_bounds_the_answer_and_refuses_a_malformed_patch() {
+    let f = DeviceFixture::new();
+    let id = DeviceId(ANNA.0).to_text();
+    assert_eq!(f.set(r#","update":{}"#), device_set_answer(ANNA, "", ""));
+    for patch in [r#"{"encName":""}"#, r#"{"revoked":true}"#] {
+        let arguments = format!(r#","update":{{"{id}":{patch}}}"#);
+        assert_eq!(f.set(&arguments), failure("invalidArguments"));
+    }
+    let mut rows = Vec::new();
+    let mut patches = Vec::new();
+    for n in 0..=255 {
+        let id = DeviceId([n; 16]);
+        if n < 128 && id.0 != ANNA.0 {
+            rows.push(format!("(x'{}',zeroblob(32),0)", id.to_text()));
+        }
+        patches.push(format!(r#""{}":{{}}"#, id.to_text()));
+    }
+    f.inner.account_sql(
+        ANNA,
+        &format!(
+            "INSERT INTO device(id,pubkey,created) VALUES {};",
+            rows.join(",")
+        ),
+    );
+    let response = f.set(&format!(r#","update":{{{}}}"#, patches.join(",")));
+    let body = response
+        .strip_prefix(r#"["Device/set","#)
+        .and_then(|tail| tail.strip_suffix(r#","c0"]"#))
+        .unwrap();
+    assert!(body.len() < 32_768);
+    let mut budget = Budget {
+        bytes: 32_768,
+        items: 4096,
+        depth: 6,
+    };
+    let answer: inkfold_wire::DeviceSetAnswer =
+        inkfold_wire::read(body.as_bytes(), &mut budget).unwrap();
+    assert_eq!(answer.updated.len(), 128);
+    assert_eq!(answer.not_updated.len(), 128);
+    patches[0] = format!(r#""{}":{{"encName":"AQ"}}"#, DeviceId([0; 16]).to_text());
+    patches.push(r#""00000000000000000000000000000001":{}"#.to_owned());
+    assert_eq!(
+        f.set(&format!(r#","update":{{{}}}"#, patches.join(","))),
+        failure("requestTooLarge")
+    );
+    assert!(
+        f.inner
+            .handle(ANNA)
+            .devices()
+            .unwrap()
+            .iter()
+            .all(|row| row.name_enc.is_none())
+    );
 }

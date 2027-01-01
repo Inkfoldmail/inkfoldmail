@@ -23,7 +23,7 @@ mod session;
 pub mod submission;
 
 pub use changes::{Changes, ChangesError, LogRow, LogView, changes_since};
-pub use devices::device_get;
+pub use devices::{device_get, device_set};
 pub use door::{
     AdminCall, AllowedCall, Caller, DeviceStanding, Handlers, ReadRequest, RequestRefusal, Role,
     read_request, run_request, serve,

@@ -1088,7 +1088,9 @@ Send `ids: null` for every device present in both account stores, including revo
 A complete method answer above 8,388,608 bytes returns `requestTooLarge` ([SCR-187](../../scr/187-device-get-test-install.md)).
 Clients can request fewer properties or pass a subset of known ids.
 
-**`Device/set`**: `update` with `encName`; error `notFound`. It cannot add a device.
+**`Device/set`** is implemented on the private test-install TLS listener with disposable data ([T47b4b](../../plan/status/T47b4b.md)).
+Send `update` with `encName` to rename a stored device. Set it to `null` to clear the name or omit it to leave the name as it is.
+An id without a device row in the caller's account database returns `notFound`. The whole batch uses one transaction. After a `serverFail`, read the stored names again before retrying. [SCR-200](../../scr/200-device-set-test-install.md)
 
 ```json
 ["Device/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["encName","created","revoked"]},"c0"]

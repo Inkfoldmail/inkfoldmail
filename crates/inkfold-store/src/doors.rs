@@ -36,10 +36,11 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::database::{
-    AccountStore, AliasLabel, Begin, Changes, Created, Delivery, Device, EmailRefused, EmailSet,
-    Emails, Filter, FirstKeys, Inserted, ItemType, Joined, Keys, KeysNow, KeysPatch, LimitSet,
-    Listed, MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, OutboundRow, PushHandle,
-    Role, SetDone, Settle, Submission, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
+    AccountStore, AliasLabel, Begin, Changes, Created, Delivery, Device, Edit, EmailRefused,
+    EmailSet, Emails, Filter, FirstKeys, Inserted, ItemType, Joined, Keys, KeysNow, KeysPatch,
+    LimitSet, Listed, MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, OutboundRow,
+    PushHandle, Role, SetDone, Settle, Submission, SubmissionSet, SubmissionSetDone, Sweeping,
+    Thread, Usage,
 };
 use crate::{AccountUuid, BlobId, Budget, StoreError};
 
@@ -392,6 +393,23 @@ impl AccountHandle {
     /// have the new name.
     pub fn rename_device(&self, id: [u8; 16], name_enc: Option<&[u8]>) -> Result<(), StoreError> {
         self.store.rename_device(self.account, id, name_enc)
+    }
+
+    /// Changes device names in one account transaction, in id order. The
+    /// callback receives one result per patch; its only entry error is
+    /// `NoSuchDevice`. Returning `None` rolls back the batch.
+    ///
+    /// The caller bounds the patch count. The callback must not call the store.
+    ///
+    /// # Errors
+    /// Returns `NameLength` for an invalid name, or a store failure. After
+    /// `CommitFailed`, the outcome is uncertain and the names must be read again.
+    pub fn rename_devices<T>(
+        &self,
+        patches: &BTreeMap<[u8; 16], Edit<&[u8]>>,
+        answer: impl FnOnce(&[Result<(), StoreError>]) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store.rename_devices(self.account, patches, answer)
     }
 
     /// The labels of the aliases, by id.

@@ -79,6 +79,8 @@ Three requests on how a daemon starts, accepted by the CTO under the CEO's deleg
 
 [SCR-202](202-disposable-offline-founding-handoff.md) is accepted by the CTO under the CEO’s delegation after independent review for T44e1a3. It joins the existing offline parser and first-owner fixture with one reserved public ID.
 
+[SCR-204](204-disposable-founded-store-adoption.md) is accepted by the CTO under the CEO’s delegation for the rootless T44e1a4 fixture only. Ordinary installed startup remains held.
+
 ## Numbering
 
 Three digits, in order of filing: `scr/NNN-short-name.md`. Numbers are never reused.

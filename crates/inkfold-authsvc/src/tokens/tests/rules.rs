@@ -598,6 +598,9 @@ fn inv_4_after_a_logout_the_live_tokens_are_invalid_and_the_spent_ones_stay() {
 fn inv_4_a_logout_alone_spends_the_replaced_token() {
     for with_the_newest_pair in [true, false] {
         let (mut store, first) = Store::logged_in();
+        // The end of the first, which is the earlier of the two.
+        let end = store.now + 30 * DAY;
+        store.now += 100;
         let second = store.refresh(&first.refresh_token);
         let pair = if with_the_newest_pair {
             &second
@@ -613,6 +616,11 @@ fn inv_4_a_logout_alone_spends_the_replaced_token() {
         };
         assert_eq!(store.kind(&first.refresh_token), expected);
         assert_eq!(store.kind(&second.refresh_token), Kind::Invalid);
+        // What the logout has spent stays until its own end, and no longer.
+        store.now = end - 1;
+        assert_eq!(store.kind(&first.refresh_token), expected);
+        store.now = end;
+        assert_eq!(store.kind(&first.refresh_token), Kind::Invalid);
     }
 }
 

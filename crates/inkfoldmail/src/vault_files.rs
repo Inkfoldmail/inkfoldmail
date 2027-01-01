@@ -1,14 +1,15 @@
-//! `inkfoldmail doctor --data <dir>`: what would stop the vault, or what it could only log (card T44d1).
+//! `inkfoldmail doctor --vault <dir>`: what would stop the vault, or what it could only log (card T44d1).
 //! The two lines on the web name come from [`crate::web`] (card T44c1).
 //!
 //! It changes no file. Of the databases it opens `system.db` alone, through [`look`]: `auth.db` belongs to
 //! `vault-auth` (SCR-062) and an account's to its account (INV-11), so it asks for their length only. No line
 //! holds a path below `accounts` or an id.
 
+use crate::ids::{VAULT_AUTH, VAULT_CORE};
 use crate::report::Outcome;
 use inkfold_tenancy::Error;
 use inkfold_tenancy::system::{Look, SystemError, look};
-use std::fs::{self, Metadata};
+use std::fs::{self, DirEntry, Metadata};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
@@ -46,13 +47,38 @@ struct Accounts {
     closed_directories: usize,
 }
 
-/// Writes the report and gives the exit code.
+/// Whose the folders must be. A value, so that tests run without root. `auth_owner` and `logins_of` are both
+/// `vault-auth` in the product; a test needs them to differ.
+pub(crate) struct Ids {
+    pub(crate) root: u32,
+    pub(crate) core: u32,
+    pub(crate) auth_owner: u32,
+    pub(crate) logins_of: u32,
+}
+
+pub(crate) const IDS: Ids = Ids {
+    root: 0,
+    core: VAULT_CORE,
+    auth_owner: VAULT_AUTH,
+    logins_of: VAULT_AUTH,
+};
+
+/// Writes the report of the vault's folder and gives the exit code.
 ///
 /// # Errors
 ///
 /// When the writer fails.
-pub(crate) fn doctor(data: &Path, web: [Line; 2], out: &mut impl Write) -> io::Result<u8> {
-    for line in inspect(data).into_iter().chain(web) {
+pub(crate) fn doctor(vault: &Path, web: [Line; 2], out: &mut impl Write) -> io::Result<u8> {
+    report(inspect(vault, &IDS), web, out)
+}
+
+/// Writes the lines, then the two web lines.
+///
+/// # Errors
+///
+/// When the writer fails.
+pub(crate) fn report(lines: Vec<Line>, web: [Line; 2], out: &mut impl Write) -> io::Result<u8> {
+    for line in lines.into_iter().chain(web) {
         writeln!(out, "{}  {}: {}", line.outcome.word(), line.name, line.text)?;
     }
     out.flush()?;
@@ -61,30 +87,34 @@ pub(crate) fn doctor(data: &Path, web: [Line; 2], out: &mut impl Write) -> io::R
 }
 
 /// One line for each check.
-pub(crate) fn inspect(data: &Path) -> Vec<Line> {
+pub(crate) fn inspect(vault: &Path, ids: &Ids) -> Vec<Line> {
+    let (data, auth) = (vault.join("data"), vault.join("auth"));
+    // A link in the place of a folder is not the folder.
+    let data_is_dir = fs::symlink_metadata(&data).is_ok_and(|found| found.is_dir());
     let accounts = accounts(&data.join("accounts"));
     [
         ("system database", system(&data.join("system.db"))),
-        (
-            "login database",
-            login(database(&data.join("auth/auth.db"))),
-        ),
+        ("login database", login(database(&auth.join("auth.db")))),
         ("account databases", account_databases(accounts)),
         ("blob directories", blob_directories(accounts)),
-        ("rights of auth", auth_rights(&data.join("auth"))),
+        ("rights of auth", auth_rights(&auth, ids.auth_owner)),
         (
             "owners",
-            owners(
-                fs::metadata(data)
-                    .ok()
-                    .and_then(|found| strangers(data, found.uid())),
-            ),
+            owners(data_is_dir.then(|| strangers(&data, ids.core)).flatten()),
         ),
         ("backup", not_yet("the vault makes no backups yet")),
         (
             "space",
             not_yet("this version cannot measure the free space"),
         ),
+        ("vault's folder", vault_folder(vault, ids.root)),
+        (
+            "rights of backup",
+            backup_rights(&vault.join("backup"), ids.root),
+        ),
+        ("old login folder", old_login_folder(&data, data_is_dir)),
+        ("copies below data", copies(&data)),
+        ("logins in data", logins(&data, ids.logins_of)),
     ]
     .into_iter()
     .map(|(name, (outcome, text))| Line {
@@ -148,7 +178,7 @@ fn login(file: Database) -> Verdict {
     }
 }
 
-/// Why a database that is not whole fails. `name` is its path below the data directory.
+/// Why a database that is not whole fails. `name` is what its line calls it.
 fn absent(name: &str, file: Database) -> Verdict {
     fail(match file {
         Database::Missing => {
@@ -206,37 +236,132 @@ fn blob_directories(found: Option<Accounts>) -> Verdict {
 
 const NO_ACCOUNTS: &str = "the directory accounts is missing or cannot be read; run doctor as root";
 
-/// SCR-064: "`/data/auth` belongs to `vault-auth`, mode 0700." No configuration tells the number of that user
-/// yet, so the text says that the owner was not checked.
-fn auth_rights(auth: &Path) -> Verdict {
+/// SCR-104: `auth` belongs to `vault-auth`, mode 0700.
+fn auth_rights(auth: &Path, owner: u32) -> Verdict {
     match fs::symlink_metadata(auth) {
         Ok(found) if !found.is_dir() => fail("auth is not a directory"),
-        Ok(found) if found.permissions().mode() & 0o7777 == 0o700 => {
-            pass("only the owner may enter the directory auth; who that is was not checked")
+        Ok(found) if found.permissions().mode() & 0o7777 != 0o700 => {
+            fail("the directory auth must have the mode 0700")
         }
-        Ok(_) => fail("the directory auth must have the mode 0700"),
+        Ok(found) if found.uid() != owner => fail("the directory auth must belong to vault-auth"),
+        Ok(_) => pass("only vault-auth may enter the directory auth"),
         Err(_) => fail("the directory auth is missing or cannot be read; run doctor as root"),
+    }
+}
+
+fn vault_folder(vault: &Path, root: u32) -> Verdict {
+    match fs::symlink_metadata(vault) {
+        Ok(found) if found.is_dir() && found.uid() == root && found.mode() & 0o022 == 0 => {
+            pass("the vault's folder is root's and only root may write in it")
+        }
+        _ => {
+            fail("the vault's folder must be a directory of root's that no other user can write in")
+        }
+    }
+}
+
+fn backup_rights(backup: &Path, root: u32) -> Verdict {
+    match fs::symlink_metadata(backup) {
+        Ok(found) if found.is_dir() && found.uid() == root && found.mode() & 0o7777 == 0o700 => {
+            pass("only root may enter the directory backup")
+        }
+        _ => fail("backup must be a directory of root's with the mode 0700"),
+    }
+}
+
+/// Only "not there" passes, and only in a `data` that is a directory: whatever else cannot show that the old
+/// folder is gone.
+fn old_login_folder(data: &Path, data_is_dir: bool) -> Verdict {
+    match fs::symlink_metadata(data.join("auth")) {
+        Err(error) if data_is_dir && error.kind() == ErrorKind::NotFound => {
+            pass("nothing is named data/auth")
+        }
+        _ => fail(
+            "data/auth is there or cannot be looked at; the login records belong in auth, beside data",
+        ),
+    }
+}
+
+const NOT_LOOKED_THROUGH: &str = "data cannot be looked through; run doctor as root";
+
+/// What is in a directory. `None` if it is none, by `symlink_metadata`, or cannot be listed.
+fn entries(dir: &Path) -> Option<Vec<DirEntry>> {
+    if !fs::symlink_metadata(dir).ok()?.is_dir() {
+        return None;
+    }
+    fs::read_dir(dir).ok()?.collect::<io::Result<_>>().ok()
+}
+
+fn copies(data: &Path) -> Verdict {
+    let named = |entries: &[DirEntry], prefixes: &[&str]| {
+        entries
+            .iter()
+            .filter(|entry| {
+                let name = entry.file_name();
+                prefixes
+                    .iter()
+                    .any(|prefix| name.as_encoded_bytes().starts_with(prefix.as_bytes()))
+            })
+            .count()
+    };
+    let snapshots = data.join("snapshots");
+    let found = entries(data).and_then(|top| {
+        let sets = match fs::symlink_metadata(&snapshots) {
+            Err(error) if error.kind() == ErrorKind::NotFound => 0,
+            _ => named(&entries(&snapshots)?, &["backup-"]),
+        };
+        Some(named(&top, &["replaced-", "incoming-"]) + sets)
+    });
+    match found {
+        Some(0) => pass("no backup and no restore folder lies in data"),
+        Some(count) => fail(format!(
+            "{count} folders of backups or restores lie in data; they belong in backup"
+        )),
+        None => fail(NOT_LOOKED_THROUGH),
+    }
+}
+
+fn logins(data: &Path, logins_of: u32) -> Verdict {
+    let found = entries(data).and_then(|top| {
+        let mut count = 0;
+        for entry in top {
+            // Of a link, the owner of the link. A running vault removes files.
+            match entry.metadata() {
+                Ok(found) => count += usize::from(found.uid() == logins_of),
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(_) => return None,
+            }
+        }
+        Some(count)
+    });
+    match found {
+        Some(0) => pass("nothing directly in data belongs to vault-auth"),
+        Some(count) => fail(format!(
+            "{count} entries in data belong to vault-auth; that is the login folder under another name"
+        )),
+        None => fail(NOT_LOOKED_THROUGH),
     }
 }
 
 fn owners(strangers: Option<usize>) -> Verdict {
     match strangers {
-        Some(0) => {
-            pass("system.db and all that is in accounts belong to the owner of the data directory")
-        }
+        Some(0) => pass("system.db and all that is in accounts belong to vault-core"),
         Some(count) => fail(format!(
-            "{count} files or directories do not belong to the owner of the data directory, though system.db \
-             and all that is in accounts must"
+            "{count} files or directories do not belong to vault-core, though system.db and all that is in \
+             accounts must"
         )),
         None => fail("not every file in accounts could be looked at; run doctor as root"),
     }
 }
 
 /// How many of the entries that must belong to `owner` do not: `system.db` with its two side files, `accounts`
-/// and everything in it. `None` if `accounts` is missing or an entry cannot be looked at. Links are not followed.
+/// and everything in it. `None` if `accounts` is no directory or an entry cannot be looked at. Links are not followed.
 /// What is root's by design (SCR-078) lies elsewhere, so an entry of root's counts here too.
 pub(crate) fn strangers(data: &Path, owner: u32) -> Option<usize> {
-    fs::symlink_metadata(data.join("accounts")).ok()?;
+    // A link in its place is not looked through, so nothing in it would be counted.
+    fs::symlink_metadata(data.join("accounts"))
+        .ok()
+        .filter(Metadata::is_dir)?;
     let mut open = ["accounts", "system.db", "system.db-wal", "system.db-shm"]
         .map(|name| data.join(name))
         .to_vec();

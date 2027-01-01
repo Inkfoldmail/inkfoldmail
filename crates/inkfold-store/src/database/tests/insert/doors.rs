@@ -9,8 +9,8 @@ use super::sweep::everything;
 use super::*;
 use crate::{
     AccountHandle, AuthContext, CreateAccount, FirstKeys, InsertDelivery, Joined, KeysPatch,
-    MessageStore, NewDevice, NewSubmission, OutboundQueue, SetQuotaLimit, SubmissionRefused,
-    SubmissionSet, SweepAccount,
+    MessageStore, NewDevice, NewSubmission, OutboundQueue, PushHandle, SetQuotaLimit,
+    SubmissionRefused, SubmissionSet, SweepAccount,
 };
 
 /// An administrator's own account. To the store it is one like the others.
@@ -86,7 +86,10 @@ fn three(source: usize) -> (Data, Doors, Arc<AtomicU8>) {
         assert_eq!(doors.create.create(a, 1_000), Created::Made);
         let inbox = doors.own(a).add_mailbox(Role::Inbox, &a.0);
         assert_eq!(inbox, Ok(1));
-        assert_eq!(deliver(&doors, &next, a, 1), Inserted::Committed);
+        assert_eq!(
+            deliver(&doors, &next, a, 1),
+            Inserted::Committed(PushHandles::default())
+        );
     }
     (data, doors, next)
 }
@@ -136,7 +139,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 24] = [
+const METHODS: [(&str, Method); 27] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -306,11 +309,33 @@ const METHODS: [(&str, Method); 24] = [
         assert!(found[0].enc_label == own_list(handle));
         found.iter().map(|label| label.id[0].into()).collect()
     }),
+    ("set_push_handle", |handle| {
+        let own = PushHandle::new(&own_handle(handle));
+        let set = handle.set_push_handle([9; 16], &own, 1, &[[9; 16]]);
+        assert_eq!(set, Ok(()));
+        vec![]
+    }),
+    ("push_handle", |handle| {
+        let found = handle.push_handle([9; 16]).ok().flatten().unwrap();
+        assert_eq!(*found.bytes(), own_handle(handle));
+        found.bytes().iter().copied().map(i64::from).collect()
+    }),
+    ("delete_push_handle", |handle| {
+        assert_eq!(handle.delete_push_handle([9; 16]), Ok(()));
+        assert!(handle.push_handle([9; 16]).ok().unwrap().is_none());
+        vec![]
+    }),
 ];
 
 /// The account's id, which is the name of its inbox.
 fn own_list(handle: &AccountHandle) -> Vec<u8> {
     handle.mailboxes().ok().unwrap().list.remove(0).enc_name
+}
+
+/// The account's id, twice.
+fn own_handle(handle: &AccountHandle) -> [u8; 32] {
+    let own = own_list(handle);
+    std::array::from_fn(|at| own[at % own.len()])
 }
 
 /// Counts the connections that are asked for.
@@ -354,7 +379,8 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                     "set_submissions" => vec![size + 2],
                     "set_mailboxes" | "submissions" | "open_submissions" => vec![3],
                     "enrol" | "add_device" | "keys" | "set_keys" | "rename_device"
-                    | "set_alias_labels" => vec![],
+                    | "set_alias_labels" | "set_push_handle" | "delete_push_handle" => vec![],
+                    "push_handle" => a.0.iter().chain(&a.0).copied().map(i64::from).collect(),
                     _ => vec![2],
                 };
                 assert_eq!(method(&handle), expected, "{name}");
@@ -386,7 +412,7 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
 }
 
 /// The public functions that are no way to an account's data, by file.
-const HARMLESS: [&str; 15] = [
+const HARMLESS: [&str; 19] = [
     "budget new",
     "budget remaining",
     "database new", // of a lease
@@ -405,6 +431,11 @@ const HARMLESS: [&str; 15] = [
     "names blob",
     "names database_path",
     "names new",
+    // What is in the hand of one who has a handle already, and the sink, which only takes them.
+    "push bytes",
+    "push committed",
+    "push new",
+    "push open",
 ];
 
 /// The name without `.rs`, and the text, of each source file that is not a test's.
@@ -648,7 +679,10 @@ fn name_of_error(error: StoreError) -> &'static str {
 // in one, does not compile, and whoever adds it has to think of INV-11 here.
 fn name_of_insert(result: Inserted) -> &'static str {
     match result {
-        Inserted::Committed => "Committed",
+        Inserted::Committed(handles) => {
+            drop(handles);
+            "Committed"
+        }
         Inserted::StoredAlready => "StoredAlready",
         Inserted::NoSpace => "NoSpace",
         Inserted::NotMigrated => "NotMigrated",
@@ -883,7 +917,7 @@ proptest! {
                     2 => assert_eq!(doors.create.create(a, 1), Created::ExistsAlready),
                     3 => {
                         let known = stored[*target].contains(id);
-                        let expected = if known { Inserted::StoredAlready } else { Inserted::Committed };
+                        let expected = if known { Inserted::StoredAlready } else { Inserted::Committed(PushHandles::default()) };
                         assert_eq!(deliver(&doors, &next, a, *id), expected);
                         if !known {
                             stored[*target].push(*id);
@@ -972,7 +1006,10 @@ fn a_message_has_its_own_mailboxes() {
                 role,
                 ..mail(id, b"body")
             };
-            assert_eq!(mail.send(&store, &mut &b"body"[..]), Inserted::Committed);
+            assert_eq!(
+                mail.send(&store, &mut &b"body"[..]),
+                Inserted::Committed(PushHandles::default())
+            );
             let message = store.message(ALICE, id.into()).ok().unwrap();
             assert_eq!(message.mailboxes, [i64::from(id)]);
         }
@@ -1001,7 +1038,10 @@ fn changes_loses_nothing_at_any_page_size() {
     on_both(|data, source| {
         let store = data.on(source);
         for id in 1..8 {
-            assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+            assert_eq!(
+                send(&store, id, b"body"),
+                Inserted::Committed(PushHandles::default())
+            );
         }
         // Message 3 is changed, and then message 1 destroyed.
         data.sql(
@@ -1043,12 +1083,18 @@ fn changes_loses_nothing_at_any_page_size() {
 fn changes_and_state_are_read_together() {
     on_both(|data, source| {
         let mut store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(PushHandles::default())
+        );
         let other = data.on(source);
         // Settled now: it could not empty the log beside the reader below.
         drop(other.writer(ALICE).unwrap());
         meanwhile(&mut store, Step::Ask, move || {
-            assert_eq!(send(&other, 2, b"body"), Inserted::Committed);
+            assert_eq!(
+                send(&other, 2, b"body"),
+                Inserted::Committed(PushHandles::default())
+            );
         });
         for expected in [1, 2] {
             let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, most(9));
@@ -1064,7 +1110,10 @@ fn an_id_ahead_is_refused() {
     on_both(|data, source| {
         let store = data.on(source);
         for id in 1..4 {
-            assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+            assert_eq!(
+                send(&store, id, b"body"),
+                Inserted::Committed(PushHandles::default())
+            );
         }
         let rows = |since| {
             let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, most(9));
@@ -1210,7 +1259,10 @@ fn inv_11_mail_of_another_account_is_not_there() {
         // Both have message 1 and mailbox 1. Only Bob has message 2, mailbox 2, and a hint.
         let bob = doors.own(BOB);
         assert_eq!(bob.add_mailbox(Role::Junk, b"x"), Ok(2));
-        assert_eq!(deliver(&doors, &next, BOB, 2), Inserted::Committed);
+        assert_eq!(
+            deliver(&doors, &next, BOB, 2),
+            Inserted::Committed(PushHandles::default())
+        );
         let to = |mailbox, thread_hint| EmailPatch {
             keywords: [("$seen", true)].into(),
             mailboxes: [(mailbox, true)].into(),
@@ -1239,15 +1291,64 @@ fn inv_11_mail_of_another_account_is_not_there() {
         };
         let (ok, not_found) = (Ok(()), Err(EmailRefused::NotFound));
         let will_destroy = Err(EmailRefused::WillDestroy);
-        let forbidden = Err(EmailRefused::Forbidden);
-        assert_eq!(set(&bob), (vec![will_destroy, ok], vec![forbidden]));
-        assert_eq!(read(&bob), (2, Some(1), 1, 1));
+        assert_eq!(set(&bob), (vec![will_destroy, ok], vec![ok]));
+        assert_eq!(read(&bob), (1, Some(1), 1, 1));
         let before = everything(&data, BOB);
         let alice = doors.own(ALICE);
         let bad = Err(EmailRefused::BadMailboxes);
         assert_eq!(set(&alice), (vec![not_found, bad], vec![not_found]));
         assert_eq!(read(&alice), (1, Some(0), 0, 0));
         assert!(before == everything(&data, BOB), "another account changed");
+    });
+}
+
+#[test]
+fn inv_11_destroy_of_another_accounts_id_is_not_found() {
+    on_both(|_, source| {
+        let (data, doors, next) = three(source);
+        // Both have message 1, with a blob of the same name. Only Bob has message 2.
+        assert_eq!(
+            deliver(&doors, &next, BOB, 2),
+            Inserted::Committed(PushHandles::default())
+        );
+        let before = everything(&data, BOB);
+        let alice = doors.own(ALICE);
+        let set = EmailSet {
+            if_in_state: None,
+            update: &[],
+            destroy: &[2, 1],
+        };
+        let done = alice.set_emails(&set, |done| Some(done.destroyed.clone()));
+        let destroyed = vec![Err(EmailRefused::NotFound), Ok(())];
+        assert_eq!(done, Ok(Some(destroyed)));
+        assert_eq!(read(&alice, 1), Err(StoreError::NoSuchMessage));
+        assert!(before == everything(&data, BOB), "another account changed");
+        let bobs = read(&doors.own(BOB), 1);
+        assert_eq!(bobs, Ok(body(BOB, 1)));
+    });
+}
+
+#[test]
+fn a_download_that_is_open_reads_to_its_end() {
+    on_both(|_, source| {
+        let (_data, doors, _) = three(source);
+        let alice = doors.own(ALICE);
+        let (length, mut download) = alice.blob(BlobId([1; 16])).ok().unwrap();
+        let mut first = [0];
+        download.read_exact(&mut first).unwrap();
+        let set = EmailSet {
+            if_in_state: None,
+            update: &[],
+            destroy: &[1],
+        };
+        let done = alice.set_emails(&set, |done| Some(done.destroyed.clone()));
+        assert_eq!(done, Ok(Some(vec![Ok(())])));
+        let gone = alice.blob(BlobId([1; 16])).err();
+        assert_eq!(gone, Some(StoreError::NoSuchBlob));
+        let mut bytes = first.to_vec();
+        download.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, body(ALICE, 1));
+        assert_eq!(length, bytes.len() as u64);
     });
 }
 

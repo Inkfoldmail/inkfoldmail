@@ -7,6 +7,8 @@ publish.workspace = true
 [dependencies]
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp", features = ["tls"] }
+# Card T15m (SCR-004, part b): an account's KeyBundle is checked under its pin.
+inkfold-keybundle = { path = "../inkfold-keybundle" }
 inkfold-obs = { path = "../inkfold-obs" }
 # Card T15k: the Directory is read, and the buffers with `dir_key` in them are wiped.
 inkfold-signed = { path = "../inkfold-signed" }

@@ -978,3 +978,30 @@ proptest! {
         prop_assert!(read_all(&written(&[&name], &rows).unwrap()).is_ok());
     }
 }
+
+#[test]
+fn has_domain_takes_a_whole_name_in_any_case() {
+    let container = written(&DOMAINS, &rows()).unwrap();
+    let Ok(Decision::Take(current)) =
+        decide(read_all(&container).ok().unwrap(), None, &INSTALL, now(0))
+    else {
+        panic!("not taken");
+    };
+    for domain in ["example.com", "EXAMPLE.Com", "example.org", "Example.ORG"] {
+        assert!(current.has_domain(domain.as_bytes()), "{domain}");
+    }
+    for domain in [
+        "example.co",
+        "xample.com",
+        "example.comm",
+        "aexample.com",
+        "sub.example.com",
+        "example.com.",
+        "example.net",
+        "[192.0.2.1]",
+        "com",
+        "",
+    ] {
+        assert!(!current.has_domain(domain.as_bytes()), "{domain}");
+    }
+}

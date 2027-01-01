@@ -4,7 +4,7 @@ Part of the [deployment plan](README.md). The vault runs in containers on a NAS 
 
 Every program behaviour on this page is what a text asks for. Most of it is not built; the [README](README.md) names the cards.
 
-**T45c is older than one change.** It still describes one volume `/data` with the logins inside. [SCR-104](../../scr/104-the-login-records-leave-data.md) moves them out. It is accepted; `vault-auth` uses the new path (pull request 271); the test-install harness and the `--data` option still have the old form (cards T31a1's follow-up and T44d1a, the latter named in pull request 306). This page follows SCR-104.
+**T45c is older than one change.** It still describes one volume `/data` with the logins inside. [SCR-104](../../scr/104-the-login-records-leave-data.md) moves them out. It is accepted; `vault-auth` uses the new path (pull request 271); the test-install harness makes `/auth` (card T31a1c, pull request 322) and `doctor` takes `--vault` (card T44d1a, pull request 365, in train 17). This page follows SCR-104.
 
 ## 1. What the machine must have
 

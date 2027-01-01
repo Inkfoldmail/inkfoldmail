@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU16, AtomicUsize};
 use std::thread;
 
 use inkfold_evp::{
-    Ack, Budget, Deliver, DeliverPiece, Directory, EdgeSig, EdgeToVault, LARGEST_FRAME,
+    Ack, Budget, Deliver, DeliverPiece, Directory, EdgeSig, EdgeToVault, KeyBundle, LARGEST_FRAME,
     LARGEST_PIECE, PROTO, Piece, Record, SessionToSpool, Stage, StagingToSpool, Uuid, VaultToEdge,
     Welcome,
 };
@@ -25,6 +25,7 @@ use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
 
 use super::*;
+use crate::keys::tests::{ANN, Says as BundleSays, bundle, says as bundle_says};
 use crate::routes::tests::{INSTALL, container, says, signer};
 use crate::staging::{Real, START, Start, Unnamed};
 
@@ -341,6 +342,15 @@ fn settings(root: &Path) -> Settings {
     Settings {
         routes,
         routes_owner,
+        keys: root.join("keys"),
+        // With the file `pins` in the root, one account is pinned.
+        pins: root
+            .join("pins")
+            .exists()
+            .then(|| ANN.pin())
+            .into_iter()
+            .collect(),
+        config_version: 41,
         directory_key: signer().public_half(),
         install_id: INSTALL,
         root: root.to_owned(),
@@ -435,10 +445,12 @@ impl Place {
                 }
             }
         };
-        for dir in ["tmp", "ready", "staging", "routes"] {
+        for dir in ["tmp", "ready", "staging", "routes", "keys"] {
             fs::create_dir(root.join(dir)).unwrap();
         }
-        fs::set_permissions(root.join("routes"), Permissions::from_mode(0o710)).unwrap();
+        for dir in ["routes", "keys"] {
+            fs::set_permissions(root.join(dir), Permissions::from_mode(0o710)).unwrap();
+        }
         let started = AtomicUsize::new(0);
         Self { root, started }
     }
@@ -1878,6 +1890,99 @@ fn inv_7_a_directory_of_the_vault_is_stored_and_its_lines_hold_names_and_version
     for marked in ["0d0d0d", "13, 13", "b1b1b1", "a0a0a0", "example.org"] {
         assert!(!log.contains(marked), "{marked}");
     }
+}
+
+/// Card T15m, tests 9, 11 and 15 over the real `run`: each frame of a `KeyBundle` goes to its file or to one line,
+/// the link stays through every refusal and failed write, and no line has an account, a key or a version (INV-7).
+#[test]
+fn inv_7_a_key_bundle_is_stored_and_no_refusal_closes_the_link() {
+    let place = Place::new();
+    place.put("pins", b"");
+    let folder = place.root.join("keys");
+    let stale = folder.join("c3".repeat(16));
+    fs::write(&stale, "no pin").unwrap();
+    fs::write(folder.join("new"), "left").unwrap();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    // Gone before the link is opened.
+    assert!(!stale.exists() && !folder.join("new").exists());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let new = |version, expires| {
+        bundle(BundleSays {
+            expires,
+            ..bundle_says(ANN, version)
+        })
+    };
+    let first = new(7_777_777, now + 30 * 86_400);
+    let file = folder.join(ANN.name());
+    let lines = |program: &Program<'_>| -> Vec<String> {
+        let all = program.log().into_iter();
+        all.filter(|line| line.contains("keys of an account"))
+            .collect()
+    };
+    let mut say = |signed: &[u8], count: usize| {
+        edge.say(VaultToEdge::KeyBundle(KeyBundle { signed }));
+        until("its line", || lines(&program).len() >= count);
+    };
+    // The look at the start: nothing is there for the pin.
+    until("the look", || !lines(&program).is_empty());
+    say(&first, 1);
+    until("the file", || {
+        fs::read(&file).is_ok_and(|held| held == first)
+    });
+    say(b"rubbish", 2);
+    say(&new(7_777_776, now + 30 * 86_400), 3);
+    fs::create_dir(folder.join("new")).unwrap();
+    say(&new(7_777_778, now + 30 * 86_400), 4);
+    fs::remove_dir(folder.join("new")).unwrap();
+    // The folder loses its rights while the program runs.
+    fs::set_permissions(&folder, Permissions::from_mode(0o000)).unwrap();
+    say(&new(7_777_779, now - 1), 5);
+    fs::set_permissions(&folder, Permissions::from_mode(0o710)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), first);
+    // Mail goes on over the same connection.
+    assert_eq!(program.hand_over(&message(1)), STORED);
+    edge.frame();
+    assert_eq!(program.quit(), Some(0));
+    let line = |rest: &str| format!(r#""ERROR" "the keys of an account need a look" {rest}"#);
+    let expected = [
+        line(r#"cause="Missing" pin="0" config_version="41""#),
+        line(r#"cause="Malformed" config_version="41""#),
+        line(r#"cause="LowerVersion" pin="0" config_version="41""#),
+        line(r#"cause="WriteFailed" pin="0" config_version="41""#),
+        line(r#"cause="Damaged" pin="0" config_version="41""#),
+    ];
+    assert_eq!(lines(&program), expected);
+    let log = fs::read_to_string(&program.log).unwrap().to_lowercase();
+    // The account, the key and the versions.
+    let aik = u32::from_be_bytes(*ANN.pin().aik.first_chunk().unwrap());
+    let aik = format!("{aik:08x}");
+    for marked in ["a1a1", "161, 161", &aik, "777777"] {
+        assert!(!log.contains(marked), "{marked}");
+    }
+}
+
+/// Card T15m, test 14, without root: with a folder of the keys that is not as it must be, nothing is served, and it
+/// is not repaired.
+#[test]
+fn a_folder_of_the_keys_that_is_not_as_it_must_be_ends_the_start() {
+    let place = Place::new();
+    let folder = place.root.join("keys");
+    fs::write(folder.join("c3".repeat(16)), "no pin").unwrap();
+    fs::set_permissions(&folder, Permissions::from_mode(0o750)).unwrap();
+    let mut program = place.start("run");
+    assert_eq!(program.end(), Some(1));
+    let last = program.log().pop().unwrap();
+    assert_eq!(
+        last,
+        r#""ERROR" "the folder of the keys is not as it must be""#
+    );
+    assert_eq!(fs::metadata(&folder).unwrap().mode() & 0o7777, 0o750);
+    assert_eq!(place.files("keys").len(), 1);
 }
 
 /// Card T15k, test 8: with a folder that is not as it must be, nothing is served.

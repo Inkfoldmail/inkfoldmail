@@ -937,13 +937,46 @@ fn inv_7_nothing_of_a_request_or_a_login_is_in_the_log_or_in_another_answer() {
     assert_eq!(logged(MARKER), 0);
 }
 
+/// SCR-091: that a proof leads to one cache rests on this.
+#[test]
+fn no_path_of_vault_auth_has_a_route_here() {
+    use crate::callers::tests::fixture::{ENROLMENT_PATHS, paths_of_vault_auth};
+    use crate::http::path;
+    let mut enrolments = Vec::new();
+    for target in paths_of_vault_auth() {
+        let enrols = ENROLMENT_PATHS.contains(&target);
+        if enrols {
+            enrolments.push(target);
+        }
+        let uri = target.parse().unwrap();
+        for method in [hyper::Method::GET, hyper::Method::POST] {
+            assert!(
+                matches!(path::route(&method, &uri), Err(Refusal::UnknownPath)),
+                "{method} {target}: device route"
+            );
+            assert!(
+                path::open(&method, &uri).is_none(),
+                "{method} {target}: open auth route"
+            );
+            assert_eq!(
+                path::enrol(&method, &uri).is_some(),
+                enrols,
+                "{method} {target}"
+            );
+        }
+    }
+    assert!(ENROLMENT_PATHS.iter().all(|path| enrolments.contains(path)));
+}
+
 #[test]
 fn routes_of_later_cards_are_a_fault() {
     on_loopback(async {
         let behind = Behind::new();
         let vault = behind.vault().await;
         let request = Request::new("GET", "/jmap/ws");
-        assert_eq!(vault.ask(&request).await, fault());
+        // There is no WebSocket yet, and the path is answered as one that is not known (OP-45).
+        let unknown = r#"{"type":"urn:ietf:params:jmap:error:notFound","status":404}"#;
+        assert_eq!(vault.ask(&request).await, problem("404 Not Found", unknown));
         assert_eq!(behind.calls(), [""; 0]);
     });
 }

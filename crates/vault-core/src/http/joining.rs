@@ -122,4 +122,4 @@ pub(super) async fn answer<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

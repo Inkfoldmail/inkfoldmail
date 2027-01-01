@@ -112,7 +112,8 @@ fn inv_11_one_file_opens_accounts() {
 fn inv_11_one_file_stores_uploads() {
     assert_eq!(files_with(".put("), ["upload.rs"]);
     assert_eq!(files_with("::put("), [""; 0]);
-    assert_eq!(files_with("UploadStore"), ["upload_store.rs"]);
+    // `clients.rs` makes the one `UploadStore` of the running server, and calls no method of it.
+    assert_eq!(files_with("UploadStore"), ["clients.rs", "upload_store.rs"]);
 }
 
 const WAIT: Duration = Duration::from_secs(30);

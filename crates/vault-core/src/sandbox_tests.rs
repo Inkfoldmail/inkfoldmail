@@ -84,7 +84,8 @@ pub fn kernel() -> i32 {
 
 // The test's side.
 
-/// A vault: `data` with `accounts` and `snapshots`, `run` for the health socket, and a file `outside`.
+/// A vault: `data` with `accounts` and `snapshots`, `run` for the health socket, `auth-core` for the socket of
+/// `vault-auth`, and a file `outside`.
 pub struct Place(pub PathBuf);
 
 impl Place {
@@ -92,7 +93,14 @@ impl Place {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let place = Self(format!("/tmp/t28e-{}-{number}", std::process::id()).into());
-        for folder in ["", "data", "data/accounts", "data/snapshots", "run"] {
+        for folder in [
+            "",
+            "data",
+            "data/accounts",
+            "data/snapshots",
+            "run",
+            "auth-core",
+        ] {
             fs::create_dir(place.0.join(folder)).unwrap();
         }
         // The root of a test is for the other UIDs to walk through.

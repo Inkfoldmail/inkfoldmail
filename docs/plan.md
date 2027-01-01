@@ -120,7 +120,8 @@ card's own branch and arrives here when that card merges.
 | [T15d3](../plan/tasks/T15.md) | the codec of a record on the link | `107-t15d3-deliver-codec` | 81 | merged (81) |
 | [T15d4](../plan/tasks/T15.md), first half | the first frames, the times and the version | `96-t15d4-first-frames` | 68 | merged (68) |
 | [T15d4](../plan/tasks/T15.md), second half | the start and the life of a link at the edge | `103-t15d4b-link-life` | 74 | merged (74) |
-| [T15d](../plan/tasks/T15.md) (the rest) | the link over the real spool port on a simulated network: partitions, a three-day outage, duplicates, reconnects | none | none | card written, not released: T15g3b, which it waited for (shared files only), is merged (284, in train 5); `turmoil` is not granted now, and gate G3 is decided when the card is next in line, against a deterministic fake over the seams `edge-spool` has |
+| [T15d](../plan/tasks/T15.md) (the rest) | the link over the real spool port on a simulated network: partitions, a three-day outage, duplicates, reconnects | none | none | not to be built as written: `turmoil` is not granted (the CTO, 2026-12-31); its tests are T15d5 |
+| [T15d5](../plan/tasks/T15.md) | the rest of T15d without a simulator: `keep_up` over the real spool port on a fake network that a seed draws | none | none | card written on 2026-12-31, not released: waits for the CTO's read; it needs no crate and no other card |
 | [T15e](../plan/tasks/T15.md), first part | the frames between `edge-smtpd` and `edge-keyd` | `92-t15e1-ipc-frames` | 65 | merged (65) |
 | [T15e](../plan/tasks/T15.md), second part | the frames between `edge-smtpd` and `edge-spool` | `101-t15e2-spool-frames` | 77 | merged (77) |
 | [T15f](../plan/tasks/T15.md) | the listener in `edge-spool` | `111-t15f-spool-listener` | 82 | merged (82) |
@@ -212,7 +213,9 @@ card's own branch and arrives here when that card merges.
 | [T23b1](../plan/tasks/T23.md) | the MTA-STS reader: TXT record, policy file, MX match | `430-t23b1` | 308 | merged (308) |
 | [T23b2](../plan/tasks/T23.md) | the TLSA reader and DANE checks | none | none | card written, not released; SCR-109 is accepted (2026-12-31) and leaves DANE out of version 1, so the card is not on the way of the first install; waits for G3; T23b3 is merged (390, in train 21); pull request 257 is merged |
 | [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | `531-t23b3` | 390 | merged (390, in train 21) ([status](../plan/status/T23b3.md)) |
-| [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | card written, not released; SCR-109 is accepted (2026-12-31); T23b3 is merged (390, in train 21); T23b1 is merged (308, in train 5) |
+| [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | split on 2026-12-31 into T23b4b and T23b4a; nothing is left in it |
+| [T23b4b](../plan/tasks/T23.md) | the TCP connect to a checked address, the TLS client of `edge-out`, the file of roots; `tls12` of `rustls` and its four conditions | `551-t23b4b` | 402 | in review (pull request 402); T23b3 is merged (390, in train 21); G3 is ruled (2026-12-31) |
+| [T23b4a](../plan/tasks/T23.md) | the MTA-STS cache and the fetch of a policy (`hyper` as a client; `want` and `try-lock` enter the lock) | `553-t23b4a-cache` | 399 | the cache half is merged (399, in train 20) ([status](../plan/status/T23b4a.md)); the fetch half is not built and waits for T23b4b |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
@@ -409,13 +412,13 @@ here, so the heading stands for every split.
   T13b2b, T13c into T13c1 to T13c3 and T13g, and T13d into T13d1, T13d2a and T13d2b.
 - **T14** is split into T14a (the store), T14b (the format of a spool file), T14c1 (one commit for a message), T14c2
   (shares) and T14d (the order inside a spool file, SCR-056).
-- **T15** is split into T15a to T15g by its card. T15b has three parts, T15d has four parts, two of them in halves, T15e has two and T15g
+- **T15** is split into T15a to T15g by its card. T15b has three parts, T15d has four parts, two of them in halves, and T15d5 for the rest of it, T15e has two and T15g
   has four, the third in two (T15g3a, T15g3b). T15h and T15i came with SCR-005, and T15m with SCR-004, part b. T17d, in T15's card, is split into T17d1 and T17d2.
 - **T16** is split into T16a (blob files), T16b1 to T16b6 (the account database for mail from the edge) and T16c1 to
   T16c6 (the rest of `account.db`).
 - **T19** is split into T19a1, T19a2 (reading), T19b1 (changing) and T19b3 (uploads) by its card, which also has the text of T25a (submissions).
   A row that waits for T19 or T19a waits for T19a1.
-- **T20** is split into T20a to T20d, **T23** into T23a to T23d (T23b since into T23b1 to T23b4), and **T33** into T33a to T33d, each by
+- **T20** is split into T20a to T20d, **T23** into T23a to T23d (T23b since into T23b1 to T23b4, and T23b4 into T23b4a and T23b4b), and **T33** into T33a to T33d, each by
   its card. T20c is split into T20c1 to T20c5, and T20d into T20d1a, T20d1b, T20d2, T20d3 and T20d3a.
 - **T24** is split into T24a to T24e, T24f1 and T24f2 and **T25** into T25a, T25b1, T25b2, T25b3, T25c0, T25c0b, T25c1, T25c2, T25c3, T25c4, T25d, T25e and T25f, each by its card. T08b, T15h, T15i and
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.

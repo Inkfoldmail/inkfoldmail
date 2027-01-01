@@ -8,7 +8,7 @@ at `76f91cc7`.
 |---|---|---|
 | #441 | `142c00bd` | `fb913ac4` |
 | #442 | `b12a45de` | `b1260282` |
-| #443 | `2c32bd25` | `4a7bc2cc` |
+| #443 | `d569031baf9d0c07b36d2397e9eea3c49e204eea` | `4a7bc2cc` joined original `2c32bd25`. `4c55a410` joined the correction. |
 | #444 | `13932d9751cda9d4741e231fd37cf9f70685a9e5` | `c239f4eb` |
 | #445 | `dbe19289b7e740b592aa28159ea97a3bde1f6c24` | `752b50a1` |
 
@@ -27,6 +27,11 @@ at `76f91cc7`.
   The plan and SCR index keep the earlier Key/get evidence and add T47b4a and SCR-187.
 
 ## Verification
+
+- The fresh combined default-feature test build failed before #443's correction because the
+  administration tests could not find `plain_store`. The clean merge at `4c55a410` makes the
+  fixture available within the existing test module in both build modes. The corrected default
+  workspace check remains pending.
 
 - #445 merged with no conflicts. Its tree matches `git merge-tree --write-tree`. An independent
   SHA-256 check matched all 88 tracked contract files to the lock. Five RFC files were added

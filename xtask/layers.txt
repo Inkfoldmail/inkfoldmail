@@ -119,6 +119,15 @@ allow inkfold-tenancy inkfold-audit
 allow inkfold-tenancy inkfold-signed zeroize
 # SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
+# SCR-003, part a: the key of the Directory and its rows are for the writer in vault-core alone (card T32c8).
+# edge-spool (card T15k) and edge-smtpd (card T12c3a) each have a type `Routes` of their own; neither may depend on this crate, so they cannot mean this one.
+names inkfold-tenancy Routes vault-core edge-spool edge-smtpd
+# Card T32c8: what `Routes::read` gives, with the key in it. The word `Routing` in inkfold-wire is a variant of its
+# own; that crate may not depend on this one. inkfold-jmap names that variant (card T19a2); its product code
+# does not depend on this crate (only its tests do), so it cannot mean this one. A list cannot be empty, so the
+# line for `Routed` names the crate that defines it.
+names inkfold-tenancy Routing inkfold-wire inkfold-jmap
+names inkfold-tenancy Routed inkfold-tenancy
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
 # Card T32d: only the owner of a database file opens it. inkfold-authsvc owns auth.db (SCR-062).
@@ -219,6 +228,8 @@ dev-allow inkfold-testkit proptest
 allow inkfold-testkit ed25519-dalek sha2
 # Card T31a1, for its tests: `installed` is asked whether the files are right, and the other two make their databases.
 dev-allow inkfold-testkit inkfold-config inkfold-tenancy inkfold-authsvc
+# Card T31a2, for its tests: they hand a record to `edge-spool` and read the row that `vault-core` stored.
+dev-allow inkfold-testkit inkfold-evp inkfold-store
 
 # Layering rule 1: admin code never sees account-database types.
 never inkfold-admin-api inkfold-store
@@ -283,6 +294,8 @@ names inkfold-evp AuthToCore vault-auth vault-core
 dev-allow vault-core ed25519-dalek
 # Card T20d2: the link from the edge. inkfold-evp is allowed above; here for its pins, its times and `AuditHead`.
 allow vault-core inkfold-ingest
+# Cards T28e1 and T28e2 (SCR-075, decision 2): the sandbox.
+allow vault-core landlock seccompiler libc
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

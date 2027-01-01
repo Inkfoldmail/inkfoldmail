@@ -4,6 +4,8 @@
   - *after SCR-102 (accepted):* the row of `vault-core` under "Text for the spec", B3.1, and point 7 of "Effects elsewhere";
   - *after the Fable 5.2 review at `5563e155`:* R4, with its row of the marks, test 4 and the text for B5.5; R2 against SCR-091, in the header and in R2; the row on old intents; `/data/reserve.new` in S2; R6's builder; `<name>` for the folders of SCR-072 in decision 4 and test 7; the citation in decision 4, point 1; the list "Open, for the CTO"; points 6 and 7 of "Effects elsewhere".
 
+  **Changed by [SCR-122](122-directory-signer-and-seal-key-in.md), accepted on 2026-12-31:** R3 and test 10 (the version counts per Directory key).
+
   Accepted are decisions 1 to 4. Decision 5 becomes a request of its own, SCR-087, to be written with card T30d. Nothing is built, and the points under "Open" are owed before real mail. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". A delta check at `13151b0`: "accept after changes", three musts. A second one at `91bfaff`: "accept after one change", the ruling on the mark `unserved` (decision 4). The changes of all three and the CTO's rulings on them (2026-12-29, *judgment*) are worked in; a third one at `20b5da0`: "accept". A review of the whole pull request at `5563e155` (2026-12-30): "approve after fixes"; its fixes are the second list above

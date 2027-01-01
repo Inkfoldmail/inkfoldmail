@@ -19,12 +19,28 @@ inkfold-obs = { path = "../inkfold-obs" }
 inkfold-store = { path = "../inkfold-store" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
 inkfold-wire = { path = "../inkfold-wire" }
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "rand", "std", "time"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "param", "process", "rand", "std", "time"] }
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"], optional = true }
 sha2 = { version = "0.11.3", default-features = false }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, optional = true }
 zeroize = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Cards T28e1 and T28e2 (SCR-075, decision 1): the sandbox.
+landlock = { version = "0.4.8", default-features = false }
+libc = { version = "0.2.192", default-features = false }
+seccompiler = { version = "0.5.0", default-features = false }
+
+# Card T28e1: a test of the sandbox makes a TCP socket and sends on it.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "=1.1.6", default-features = false, features = ["net"] }
+
+# Card T28e1: the tests of the sandbox that need a process with one thread. The harness of the others has two.
+[[test]]
+name = "one_thread"
+path = "src/one_thread.rs"
+harness = false
 
 [dev-dependencies]
 ed25519-dalek = { version = "3.0.0", default-features = false }

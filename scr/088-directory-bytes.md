@@ -1,6 +1,6 @@
 # SCR-088: The bytes of the Directory, and how the edge takes it
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** P3, P8 and P9 hold for test installs only, and P8 is not open for real mail until the CEO is asked. `spec/SPEC.md` is not edited here **Read with [SCR-118](118-smtp-replies-for-the-directory.md), accepted on 2026-12-31,** which amends one parenthesis of decision 8 and a sentence of decision 2
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** P3, P8 and P9 hold for test installs only, and P8 is not open for real mail until the CEO is asked. `spec/SPEC.md` is not edited here **Read with [SCR-118](118-smtp-replies-for-the-directory.md), accepted on 2026-12-31,** which amends one parenthesis of decision 8 and a sentence of decision 2 **Changed by [SCR-122](122-directory-signer-and-seal-key-in.md), accepted on 2026-12-31:** decision 4 (the version counts per Directory key), decision 5 (one sentence) and test 11
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B5.1 ("Recipients", "Directory", one of the "Rules"), B5.3 (the content of one frame), B2.3 (one row), B3.1 (two rows), B6.2 (one label), the glossary
@@ -130,6 +130,8 @@ A refused Directory changes nothing: the old one stays until it expires. The lin
 In memory the signing key (vault) and `dir_key` (vault, `edge-spool`, `edge-smtpd`) are `Zeroizing`, and so is a buffer that holds the whole container.
 
 A new key: the owner signs a new configuration, and the vault issues again. A stored Directory that fails under the configured key counts as none.
+
+**Read with [SCR-122](122-directory-signer-and-seal-key-in.md), accepted on 2026-12-31:** a Directory key never comes back; nothing notices one that does, and a check that refuses it is owed before real mail (change 2).
 
 How the key rests on the vault's disk is O-31's, open. `vault-core` may not link `inkfold-crypto`; it signs through the crate `inkfold-signed` of **SCR-089, decision 5**, which is the one place that answers this question.
 

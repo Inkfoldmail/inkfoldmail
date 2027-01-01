@@ -114,13 +114,17 @@ fn init_still_removes_the_founding_invite_that_a_closing_has_ended() {
         account: ANNA,
         has_folder: false,
         key: [7; 32],
-        login: "anna".into(),
+        login: "anna@example.org".into(),
         role: Role::Owner,
         quota: QuotaLimit::new(5).unwrap(),
         outbound_per_day: QuotaLimit::new(6).unwrap(),
         lifetime: Lifetime::new(100).unwrap(),
     };
-    founding.invite_owner(&invite, NOW).unwrap().unwrap();
+    let domains = names(&["example.org"]);
+    founding
+        .found(&dir_key(), &domains, &invite, NOW)
+        .unwrap()
+        .unwrap();
     drop(founding);
     let db = SystemDb::open(&dir.file()).unwrap();
     assert_eq!(db.close_all(&mark(&dir)), Ok(0));

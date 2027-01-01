@@ -1,11 +1,13 @@
 //! `system.db`: whose a device is, what its account may do, and the one write that a reused refresh token
 //! needs (SCR-063, card T32c1); the orders that touch two databases, the audit chain and the submission keys
 //! (SCR-072, card T32c2); what administration may do (SCR-073, card T32c3); the install, invites and new devices
-//! (SCR-070, card T32c5); a member's own aliases and devices (SCR-072, card T32c4).
+//! (SCR-070, card T32c5); a member's own aliases and devices (SCR-072, card T32c4); the domains, the primary address
+//! of each account, and what the writer of the Directory reads (SCR-003, part a, card T32c8).
 //!
 //! No caller gets a connection, and no function takes SQL. Only [`AdminScope`], [`MemberScope`], [`InviteScope`],
 //! [`Joining`], [`Founding`] and [`SystemDb::login`] take an account id. [`SystemDb::account_ids`] gives the id of
-//! every account, and only a [`NewInvite`], an [`Account`] and a [`Login`] have a login.
+//! every account, and only a [`NewInvite`], an [`Account`] and a [`Login`] have a login, which is the account's primary
+//! address. A [`Domain`] and a [`Routing`] have the names of domains, and a [`Routing`] the key and HMACs.
 
 use std::fmt::{self, Write as _};
 use std::fs::{self, File};
@@ -19,7 +21,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, ffi};
 
 use crate::migrate::migrate_in_steps;
-use crate::open::{absolute, open_reader, remove};
+use crate::open::{absolute, connect_unsettled, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
 mod admin;
@@ -30,27 +32,30 @@ mod joining;
 mod lookup;
 mod member;
 mod outbound;
+mod routes;
 mod submission_key;
 #[cfg(test)]
 mod tests;
 
 pub use admin::{
-    Account, AdminError, AdminScope, Change, Domain, DomainState, Entry, Log, Page, Refusal,
+    Account, AdminError, AdminScope, Change, Domain, DomainRefusal, DomainState, Entry, Log, Page,
+    Refusal,
 };
 use audit::Action;
 pub use audit::Chain;
 pub use intent::{Applied, Order, QuotaLimit};
 pub use joining::{
-    AccessMode, Founding, Install, InstallRefusal, Invite, InviteRefusal, InviteScope, JoinRefusal,
-    Joining, Lifetime, NewInvite, OwnerRemoved,
+    AccessMode, FoundRefusal, Founding, Install, InstallRefusal, Invite, InviteRefusal,
+    InviteScope, JoinRefusal, Joining, Lifetime, NewInvite, OwnerRemoved,
 };
 pub use lookup::Login;
 pub use member::{Alias, AliasId, Kill, KillOrder, MemberScope, OwnDevice, Revocation};
 pub use outbound::{EdgeStore, StoreNamed};
+pub use routes::{Routed, Routes, Routing};
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
-const MIGRATIONS: [Migration<'static>; 4] = [
+const MIGRATIONS: [Migration<'static>; 5] = [
     Migration {
         version: 1,
         sql: include_str!("system/001.sql"),
@@ -66,6 +71,10 @@ const MIGRATIONS: [Migration<'static>; 4] = [
     Migration {
         version: 4,
         sql: include_str!("system/004.sql"),
+    },
+    Migration {
+        version: 5,
+        sql: include_str!("system/005.sql"),
     },
 ];
 
@@ -182,6 +191,9 @@ pub enum SystemError {
     OtherDatabase,
     /// A number that the database cannot hold (above `i64::MAX`). Nothing was written.
     OutOfRange,
+    /// The row of `directory` is missing, so no address can be made or issued. Nothing was written, and no code
+    /// makes a new key: with another one every stored HMAC would be wrong.
+    NoDirectory,
 }
 
 impl fmt::Display for SystemError {
@@ -193,6 +205,7 @@ impl fmt::Display for SystemError {
             Self::DamagedRow => f.write_str("a row of the system database is damaged"),
             Self::OtherDatabase => f.write_str("the file is not a system database"),
             Self::OutOfRange => f.write_str("a number is too large for the system database"),
+            Self::NoDirectory => f.write_str("the system database has no key for the directory"),
         }
     }
 }
@@ -558,7 +571,7 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
     }
     uri.push('?');
     uri.push_str(how);
-    let conn = Connection::open_with_flags(
+    let conn = connect_unsettled(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI

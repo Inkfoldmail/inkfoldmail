@@ -551,6 +551,15 @@ impl Drop for Vault {
     }
 }
 
+/// The store of the members in `data`, as [`Vault::new`] makes it but with nothing counted.
+pub fn plain_store(data: &std::path::Path) -> Arc<AccountStore> {
+    let (root, started) = (data.to_path_buf(), Instant::now());
+    let path = move |a: &AccountUuid| database_path(&root, *a);
+    let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
+    let (opened, busy, failing) = Default::default();
+    account_store(data, true, Pooled { pool, opened, busy, failing })
+}
+
 fn invite(account: [u8; 16], login: &str, role: tenancy::Role) -> NewInvite {
     NewInvite {
         account: tenancy::AccountId(account),

@@ -204,6 +204,13 @@ impl Served {
         self.send(&signed(Some(&nonce)))
     }
 
+    /// One request with a good proof and no second try.
+    fn ask_once(&self, who: Who, route: Route<'_>) -> (Reply, Vec<u8>) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let jti = format!("jti-once-{}-{}", route.path, now.as_nanos());
+        self.send(&Signer::signed_at(who, who.seed, route, None, now.as_secs(), &jti))
+    }
+
     /// The methods `calls`, as the API hears them.
     fn api(&self, who: Who, calls: &str) -> (Reply, Vec<u8>) {
         let body = format!(
@@ -374,6 +381,53 @@ fn inv_11_the_matrix_on_the_running_server() {
     let (reply, bytes) = vault.ask(OWNERS, download(&owner, &blob));
     assert_eq!(reply.said(), "200 - nonce");
     assert!(bytes == record.body());
+    vault.log_is_clean();
+}
+
+/// The paths that `vault-auth` serves through the edge, as its gate lists them. A test of another crate may not
+/// name the private trait that holds them, so they are read from its source.
+fn paths_of_vault_auth() -> Vec<&'static str> {
+    let source = include_str!("../../../../../inkfold-authsvc/src/gate/joining.rs");
+    let lists = source.split("const PATHS: &'static [&'static str] = &[").skip(1);
+    let lists = lists.map(|list| list.split(']').next().unwrap());
+    lists
+        .flat_map(|list| list.split('"').skip(1).step_by(2))
+        .collect()
+}
+
+#[test]
+fn no_path_is_served_by_both_checks() {
+    let vault = served(&[]);
+    let theirs = paths_of_vault_auth();
+    assert_eq!(theirs.len(), 8, "{theirs:?}");
+    // A path of theirs is here a path that is not known, even from a device that has a token.
+    let post = |path| upload(path, "{}");
+    let unknown = vault.ask_once(ANNAS, post("/nowhere"));
+    assert!(unknown.0.status.starts_with("404"), "{}", unknown.0.said());
+    for path in theirs {
+        let answer = vault.ask_once(ANNAS, post(path));
+        assert_eq!((answer.0.status, answer.1), (unknown.0.status.clone(), unknown.1.clone()), "{path}");
+    }
+    // Every path of this check asks for the token, and a proof alone is no credentials.
+    let account = ANNAS.id();
+    for (method, path) in [
+        ("GET", "/.well-known/jmap".to_owned()),
+        ("POST", "/jmap".to_owned()),
+        ("GET", "/jmap/ws".to_owned()),
+        ("POST", format!("/jmap/upload/{account}")),
+        ("GET", format!("/jmap/download/{account}/{account}/application%2Foctet-stream/blob")),
+        ("POST", "/auth/logout".to_owned()),
+        ("POST", "/auth/password/start".to_owned()),
+        ("POST", "/auth/password/finish".to_owned()),
+    ] {
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: vault.example.org\r\nDPoP: a.b.c\r\nContent-Length: 0\r\n\r\n"
+        );
+        let (reply, _) = vault.send(request.as_bytes());
+        assert!(reply.status.starts_with("401"), "{path}: {}", reply.said());
+        assert!(reply.fields.iter().any(|field| field.1.contains("DPoP")), "{path}");
+        assert!(!reply.said().contains("error"), "{path}: {}", reply.said());
+    }
     vault.log_is_clean();
 }
 

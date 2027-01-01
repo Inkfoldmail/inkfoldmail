@@ -943,7 +943,9 @@ fn routes_of_later_cards_are_a_fault() {
         let behind = Behind::new();
         let vault = behind.vault().await;
         let request = Request::new("GET", "/jmap/ws");
-        assert_eq!(vault.ask(&request).await, fault());
+        // There is no WebSocket yet, and the path is answered as one that is not known (OP-45).
+        let unknown = r#"{"type":"urn:ietf:params:jmap:error:notFound","status":404}"#;
+        assert_eq!(vault.ask(&request).await, problem("404 Not Found", unknown));
         assert_eq!(behind.calls(), [""; 0]);
     });
 }

@@ -75,6 +75,8 @@ Three requests on how a daemon starts, accepted by the CTO under the CEO's deleg
 | [074](074-start-order-and-test-keys.md) | B3.2, B4, B10.4 | The order of every start, and how a test build gets disposable keys | Accepted, 2026-12-29; amended on 2026-12-31 for card T13c2 (the seal key as an item) |
 | [075](075-sandbox.md) | B3.1, B4 | The sandbox: its crates, the views, a kernel without Landlock | Accepted, 2026-12-29 |
 
+[SCR-193](193-disposable-bootstrap-runtime-join.md) is accepted by the CTO under the CEO’s delegation after independent review for T44e1a2. The shared public descriptor fixture checks restart and HTTP compatibility. Same-store runtime startup remains held.
+
 ## Numbering
 
 Three digits, in order of filing: `scr/NNN-short-name.md`. Numbers are never reused.

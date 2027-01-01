@@ -222,6 +222,7 @@ The requests that came with the combined card text of 2026-12-30:
 | [196](196-t31a4-running-vault-login.md) | none | T31a4 adds one disposable login, Session and Inbox test using the real vault daemons. A1 protects its transient buffers and keeps existing test witnesses | Accepted by the CTO under the CEO's delegation, 2027-01-01, with A1 |
 | [197](197-t24d-pin-more-dsn-texts.md) | none | Pin the original RFC 2045, 2046, 3461, 6532 and 6533 texts for T24d and refresh the provenance README pin | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 | [198](198-t24d-report-reservation-and-handoff.md) | B2.4, B3.1, B5.4 | T24d B1: report reservation and durable handoff; proposed disposable transport authority extends the seal and spool caller roles | §1 accepted by the CTO under the CEO's delegation after independent Astra review, 2027-01-01. §2 remains proposed |
+| [200](200-device-set-test-install.md) | B5.5, B5.6 through SCR-061 | Account-scoped Device/set batch on the private test install and its changed tests | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [201](201-account-query-test-install.md) | B5.6 staging through SCR-185 | Add the existing read-only `Account/query` to the native private test listener and name the startup test extension | Accepted by the CTO under the CEO’s delegation, 2027-01-01 |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

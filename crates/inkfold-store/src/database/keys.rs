@@ -3,6 +3,7 @@
 //! These types have no state and no log, and nothing here is charged to the quota.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::time::SystemTime;
 
@@ -11,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use super::insert::Role;
 use super::mailbox::{check_name, exists, role_taken};
 use super::read::all;
-use super::set::SetDone;
+use super::set::{Edit, SetDone};
 use super::upload::NO_TYPE;
 use super::{AccountStore, Step, seconds};
 use crate::{AccountUuid, StoreError};
@@ -230,14 +231,52 @@ impl AccountStore {
     ) -> Result<(), StoreError> {
         name_enc.map_or(Ok(()), check_name)?;
         self.change(a, |conn| {
-            self.step(Step::Device, Some(conn))?;
-            let sql = "UPDATE device SET name_enc = ?2 WHERE id = ?1";
-            match conn.execute(sql, params![id, name_enc])? {
-                0 => Err(StoreError::NoSuchDevice),
-                _ => Ok(Some(())),
+            if self.write_device_name(conn, id, name_enc)? {
+                Ok(Some(()))
+            } else {
+                Err(StoreError::NoSuchDevice)
             }
         })?;
         Ok(())
+    }
+
+    pub(crate) fn rename_devices<T>(
+        &self,
+        a: AccountUuid,
+        patches: &BTreeMap<[u8; 16], Edit<&[u8]>>,
+        answer: impl FnOnce(&[Result<(), StoreError>]) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        for patch in patches.values() {
+            if let Edit::Set(name) = patch {
+                check_name(name)?;
+            }
+        }
+        let entries = |transaction: &mut Transaction<'_>, done: &mut SetDone<StoreError>| {
+            for (&id, &patch) in patches {
+                let outcome = self.entry(transaction, |conn| {
+                    let found = match patch {
+                        Edit::Keep => exists(conn, "SELECT 1 FROM device WHERE id=?1", [id])?,
+                        Edit::Clear => self.write_device_name(conn, id, None)?,
+                        Edit::Set(name) => self.write_device_name(conn, id, Some(name))?,
+                    };
+                    Ok(found.then_some(()).ok_or(StoreError::NoSuchDevice))
+                })?;
+                done.updated.push(outcome);
+            }
+            Ok(())
+        };
+        self.set(a, NO_TYPE, None, entries, |done| answer(&done.updated))
+    }
+
+    fn write_device_name(
+        &self,
+        conn: &Connection,
+        id: [u8; 16],
+        name: Option<&[u8]>,
+    ) -> Result<bool, StoreError> {
+        self.step(Step::Device, Some(conn))?;
+        let sql = "UPDATE device SET name_enc = ?2 WHERE id = ?1";
+        Ok(conn.execute(sql, params![id, name])? != 0)
     }
 
     /// Commits what `run` wrote if it is done, and takes back everything if it is not.

@@ -8,7 +8,7 @@ use super::super::super::read::{Change, Usage};
 use super::sweep::everything;
 use super::*;
 use crate::{
-    AccountHandle, AuthContext, CreateAccount, FirstKeys, InsertDelivery, Joined, KeysPatch,
+    AccountHandle, AuthContext, CreateAccount, Edit, FirstKeys, InsertDelivery, Joined, KeysPatch,
     MessageStore, NewDevice, NewSubmission, OutboundQueue, PushHandle, SetQuotaLimit,
     SubmissionRefused, SubmissionSet, SweepAccount,
 };
@@ -139,7 +139,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 28] = [
+const METHODS: [(&str, Method); 29] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -293,6 +293,16 @@ const METHODS: [(&str, Method); 28] = [
         );
         vec![]
     }),
+    ("rename_devices", |handle| {
+        let name = own_list(handle);
+        let patches = [([2; 16], Edit::Set(name.as_slice())), ([9; 16], Edit::Keep)].into();
+        let done = handle.rename_devices(&patches, |outcomes| {
+            assert_eq!(outcomes, [Ok(()), Err(StoreError::NoSuchDevice)]);
+            Some(())
+        });
+        assert_eq!(done, Ok(Some(())));
+        vec![]
+    }),
     ("devices", |handle| {
         let found = handle.devices().ok().unwrap();
         assert_eq!(found[1].name_enc, Some(own_list(handle)));
@@ -388,7 +398,8 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                     "set_submissions" => vec![size + 2],
                     "set_mailboxes" | "submissions" | "open_submissions" => vec![3],
                     "enrol" | "add_device" | "keys" | "set_keys" | "rename_device"
-                    | "set_alias_labels" | "set_push_handle" | "delete_push_handle" => vec![],
+                    | "rename_devices" | "set_alias_labels" | "set_push_handle"
+                    | "delete_push_handle" => vec![],
                     "push_handle" => a.0.iter().chain(&a.0).copied().map(i64::from).collect(),
                     _ => vec![2],
                 };
@@ -1383,6 +1394,12 @@ fn inv_11_keys_devices_and_labels_of_another_account_are_not_there() {
         assert_eq!(alice.devices().ok().unwrap().len(), 0);
         let gone = Err(StoreError::NoSuchDevice);
         assert_eq!(alice.rename_device(id, Some(b"x")), gone);
+        let names = [(id, Edit::Set(&b"x"[..]))].into();
+        let outcome = alice.rename_devices(&names, |results| {
+            assert_eq!(results, [Err(StoreError::NoSuchDevice)]);
+            Some(())
+        });
+        assert_eq!(outcome, Ok(Some(())));
         assert_eq!(alice.alias_labels().ok().unwrap().len(), 0);
         let labels = [([1; 32], None)].into();
         assert_eq!(alice.set_alias_labels(&labels, || Some(())), Ok(Some(())));

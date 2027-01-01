@@ -363,6 +363,7 @@ fn a_session_and_an_api_call_over_tls() {
                 r#"["Device/get",{{"accountId":"{account}","list":[{{"id":"{device}","encName":null,"revoked":false}}],"notFound":[]}},"d"]"#
             )
         );
+        rename_and_clear_device_over_tls(&vault, who);
     }
     invites_at_the_administration_door(&vault);
     vault.log_is_clean();
@@ -596,6 +597,32 @@ fn invite_reach(vault: &Served, admin: &str) {
     }
 }
 
+fn rename_and_clear_device_over_tls(vault: &Served, who: Who) {
+    let account = who.id();
+    let device = hex(&who.device);
+    let encrypted_name = Bytes(who.account[..1].to_vec()).to_text();
+    for encoded_name in [format!(r#""{encrypted_name}""#), "null".into()] {
+        let set = format!(
+            r#"["Device/set",{{"accountId":"{account}","update":{{"{device}":{{"encName":{encoded_name}}}}}}},"s"]"#
+        );
+        let (reply, _) = vault.api(who, &set);
+        assert_eq!(reply.said(), "200 - nonce");
+        let expected = format!(
+            r#"["Device/set",{{"accountId":"{account}","updated":{{"{device}":null}},"notUpdated":{{}}}},"s"]"#
+        );
+        assert!(reply.body.contains(&expected), "{}", reply.body);
+        let get = format!(
+            r#"["Device/get",{{"accountId":"{account}","ids":["{device}"],"properties":["encName"]}},"d"]"#
+        );
+        let (reply, _) = vault.api(who, &get);
+        assert_eq!(reply.said(), "200 - nonce");
+        let expected = format!(
+            r#"["Device/get",{{"accountId":"{account}","list":[{{"id":"{device}","encName":{encoded_name}}}],"notFound":[]}},"d"]"#
+        );
+        assert!(reply.body.contains(&expected), "{}", reply.body);
+    }
+}
+
 #[test]
 fn a_delivered_message_is_downloaded_by_its_owner() {
     let vault = served(&[]);
@@ -642,6 +669,7 @@ fn inv_11_the_matrix_on_the_running_server() {
         ("Quota/get", ""),
         ("Key/get", r#","ids":null"#),
         ("Device/get", r#","ids":null"#),
+        ("Device/set", r#","update":{}"#),
     ] {
         let of = |id: &str| {
             let call = format!(r#"["{method}",{{"accountId":"{id}"{arguments}}},"c"]"#);
@@ -813,6 +841,20 @@ fn inv_4_a_revoked_device_is_refused() {
         "jti-revoked-device-get",
     );
     let (refused, _) = vault.send(&device_get);
+    assert_eq!(refused.status, reply.status);
+    assert_eq!(refused.body, reply.body);
+    let body = format!(
+        r#"{{"using":["urn:ietf:params:jmap:core","urn:x-inkfoldmail:crypto"],"methodCalls":[["Device/set",{{"accountId":"{account}","update":{{"{phone}":{{"encName":"AQ"}}}}}},"s"]]}}"#
+    );
+    let device_set = Signer::signed_at(
+        ANNAS,
+        ANNAS.seed,
+        Route { body: &body, ..API },
+        None,
+        now.as_secs(),
+        "jti-revoked-device-set",
+    );
+    let (refused, _) = vault.send(&device_set);
     assert_eq!(refused.status, reply.status);
     assert_eq!(refused.body, reply.body);
     assert_eq!(vault.ask(OWNERS, API).0.said(), "200 - nonce");

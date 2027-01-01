@@ -31,8 +31,7 @@ impl Member for KeyCaller {
 struct StandingWrites(bool);
 
 impl Standing for StandingWrites {
-    fn stands(&self, _: DeviceId, account: AccountId) -> Result<bool, NotKnown> {
-        assert_eq!(account, ANNA);
+    fn stands(&self, _: DeviceId, _: AccountId) -> Result<bool, NotKnown> {
         Ok(self.0)
     }
 }
@@ -50,9 +49,9 @@ fn methods(fixture: &Fixture, standing: bool) -> Arc<KeyMethods> {
     )
 }
 
-fn submit(
-    methods: &KeyMethods,
-    caller: KeyCaller,
+fn submit<S: Standing, C: Member + Send + Sync + 'static>(
+    methods: &StoreMethods<S, C>,
+    caller: C,
     account: AccountId,
     id: &str,
     hashes: &str,
@@ -62,7 +61,7 @@ fn submit(
     let body = format!(
         r#"{{"using":["{CORE}","{CRYPTO}"],"methodCalls":[["Key/set",{{"accountId":"{account}","ifUnchanged":{hashes},"update":{{"{id}":{patch}}}}},"c0"]]}}"#
     );
-    let owner = ANNA.to_text();
+    let owner = caller.account().to_text();
     let mut budget = Budget {
         bytes: 1_048_576,
         items: 65_536,
@@ -245,4 +244,201 @@ fn key_set_refuses_a_revoked_device_before_decoding_the_patch() {
         .unwrap()
     });
     assert!(reply.contains(r#""type":"forbidden""#));
+}
+
+#[test]
+fn checked_gate_callers_only_allow_openpgp_rotation_for_login_origin() {
+    use crate::callers::tests::fixture::{ANNAS, API, BASE, Vault, plain_store, proof, sha256};
+    use crate::http::serve::{Checks, FirstStep};
+    use inkfold_authsvc::{gate::Purpose, tokens::Origin};
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            for (from_login, expected) in [(false, Origin::Refresh), (true, Origin::Login)] {
+                let vault = Vault::new().await;
+                vault.state().token(ANNAS).from_login = from_login;
+                let nonce = vault.nonce(ANNAS).await;
+                let token = vault.callers.token(ANNAS.token).await.unwrap().unwrap();
+                let proof = proof(
+                    ANNAS.seed,
+                    API.method,
+                    API.path,
+                    ANNAS.token,
+                    Some(&nonce),
+                    API.body,
+                    vault.now(),
+                    "key-set-checked-origin",
+                );
+                let FirstStep::Passed(first, _) = vault
+                    .callers
+                    .first_step(
+                        token,
+                        &proof,
+                        API.method,
+                        &format!("{BASE}{}", API.path),
+                        Purpose::Any,
+                    )
+                    .await
+                else {
+                    panic!("the signed access proof was refused");
+                };
+                let (checked, _) = vault
+                    .callers
+                    .second_step(first, sha256(API.body.as_bytes()))
+                    .await;
+                let (caller, _) = vault.callers.still_allowed(checked.unwrap()).await;
+                let caller = caller.unwrap();
+                assert_eq!(caller.origin(), expected);
+                assert_eq!(Member::is_login_origin(&caller), from_login);
+
+                let data = vault.data.join("key-set");
+                fs::create_dir(&data).unwrap();
+                let store = plain_store(&data);
+                let account = AccountId(ANNAS.account);
+                let uuid = AccountUuid(account.0);
+                let handle = store
+                    .account(uuid, &AuthContext::made_by_vault_core(uuid))
+                    .unwrap();
+                let methods = StoreMethods::new(store, Arc::new(StandingWrites(true)), HANDLERS)
+                    .with_key_set_for_test(Arc::new(AccountLocks::default()));
+                let reply = tokio::task::spawn_blocking(move || {
+                    let expected = format!(r#"{{"wrappedOpenpgp":"{}"}}"#, hash(&[1; 97]));
+                    let patch =
+                        format!(r#"{{"wrappedOpenpgp":"{}"}}"#, Bytes(vec![7; 97]).to_text());
+                    submit(&methods, caller, account, "singleton", &expected, &patch)
+                })
+                .await
+                .unwrap();
+                if from_login {
+                    assert!(reply.contains(r#""updated":{"singleton":null}"#), "{reply}");
+                    let keys = handle.keys().unwrap();
+                    assert_eq!(keys.wrapped_openpgp, [7; 97]);
+                    assert_eq!(keys.signed_device_list, [1]);
+                    assert!(keys.key_bundle.is_none());
+                } else {
+                    assert!(reply.contains(r#""type":"forbidden""#), "{reply}");
+                    assert_eq!(handle.keys().unwrap().wrapped_openpgp, [1; 97]);
+                }
+            }
+        });
+}
+
+#[test]
+fn key_set_accepts_a_standalone_bundle_and_leaves_the_other_fields() {
+    let fixture = Fixture::new();
+    fixture.enrol(ANNA, &[1, 2]);
+    let handle = fixture.handle(ANNA);
+    handle
+        .add_mailbox(inkfold_store::Role::Inbox, b"inbox")
+        .unwrap();
+    handle
+        .add_mailbox(inkfold_store::Role::Junk, b"junk")
+        .unwrap();
+    let methods = methods(&fixture, true);
+    let reply = runtime().block_on(async {
+        tokio::task::spawn_blocking(move || {
+            submit(
+                &methods,
+                KeyCaller {
+                    device: DeviceId([1; 16]),
+                    from_login: false,
+                },
+                ANNA,
+                "singleton",
+                r#"{"keyBundle":null}"#,
+                r#"{"keyBundle":"AQID"}"#,
+            )
+        })
+        .await
+        .unwrap()
+    });
+    assert!(reply.contains(r#""updated":{"singleton":null}"#), "{reply}");
+    let keys = handle.keys().unwrap();
+    assert_eq!(keys.key_bundle.as_deref(), Some([1, 2, 3].as_slice()));
+    assert_eq!(keys.signed_device_list, [1, 2]);
+    assert_eq!(keys.wrapped_openpgp, [3; 97]);
+}
+
+#[test]
+fn key_set_waits_for_the_supplied_account_lock_before_checking_standing() {
+    use std::future::{Future, poll_fn};
+    use std::pin::pin;
+    use std::task::Poll;
+
+    struct CheckWhileLocked {
+        locks: Arc<AccountLocks>,
+        checks: Arc<AtomicUsize>,
+        predecessor: Arc<std::sync::Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>>,
+    }
+
+    impl Standing for CheckWhileLocked {
+        fn stands(&self, _: DeviceId, account: AccountId) -> Result<bool, NotKnown> {
+            assert_eq!(account, ANNA);
+            assert!(
+                self.predecessor.lock().unwrap().is_none(),
+                "standing ran before the predecessor gave up the account lock"
+            );
+            // A single poll is deterministic. A ready lock means this dispatcher used a
+            // different lock or reached standing before taking its own guard.
+            let held = tokio::runtime::Handle::current().block_on(async {
+                let mut other = pin!(self.locks.lock(account));
+                poll_fn(|cx| Poll::Ready(other.as_mut().poll(cx).is_pending())).await
+            });
+            assert!(held, "standing ran without the supplied account lock");
+            self.checks.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        }
+    }
+
+    let fixture = Fixture::new();
+    fixture.enrol(ANNA, &[1, 2]);
+    let locks = Arc::new(AccountLocks::default());
+    let checks = Arc::new(AtomicUsize::new(0));
+    let predecessor = Arc::new(std::sync::Mutex::new(None));
+    let methods = StoreMethods::new(
+        Arc::clone(&fixture.store),
+        Arc::new(CheckWhileLocked {
+            locks: Arc::clone(&locks),
+            checks: Arc::clone(&checks),
+            predecessor: Arc::clone(&predecessor),
+        }),
+        HANDLERS,
+    )
+    .with_key_set_for_test(Arc::clone(&locks));
+
+    let reply = runtime().block_on(async {
+        let held = locks.lock(ANNA).await;
+        predecessor.lock().unwrap().replace(held);
+        let (entering, entered) = tokio::sync::oneshot::channel();
+        let worker = tokio::task::spawn_blocking(move || {
+            entering.send(()).unwrap();
+            submit(
+                &methods,
+                KeyCaller {
+                    device: DeviceId([1; 16]),
+                    from_login: true,
+                },
+                ANNA,
+                "singleton",
+                &format!(r#"{{"signedDeviceList":"{}"}}"#, hash(&[1, 2])),
+                r#"{"signedDeviceList":"Aw"}"#,
+            )
+        });
+        entered.await.unwrap();
+        assert_eq!(checks.load(Ordering::SeqCst), 0);
+        assert!(!worker.is_finished());
+        // Drop the predecessor before its mutex is released. The standing check
+        // can never mistake the predecessor's still-held slot for this writer's.
+        {
+            let mut slot = predecessor.lock().unwrap();
+            drop(slot.take());
+        }
+        worker.await.unwrap()
+    });
+    assert_eq!(checks.load(Ordering::SeqCst), 1);
+    assert!(reply.contains(r#""updated":{"singleton":null}"#), "{reply}");
+    assert_eq!(fixture.handle(ANNA).keys().unwrap().signed_device_list, [3]);
 }

@@ -255,7 +255,7 @@ impl Served {
             assert!(!log.contains(who.token), "{log}");
             assert!(!log.contains(&who.id()), "{log}");
         }
-        for never in ["@example.org", "127.0.0.1", "/jmap", "/auth/"] {
+        for never in ["@example.org", "127.0.0.1", "/jmap", "/auth/", "/enrol/"] {
             assert!(!log.contains(never), "{never}: {log}");
         }
     }
@@ -417,7 +417,11 @@ fn no_path_is_served_by_both_checks() {
         .unwrap()
         .as_secs();
     // The enrolment check rejects a device token before reading a proof. Other joining paths are unknown here.
-    let post = |path| upload(path, "{}");
+    let post = |path| Route {
+        path,
+        body: "{}",
+        ..API
+    };
     let unknown = vault.ask_once(ANNAS, post("/nowhere"));
     assert!(unknown.0.status.starts_with("404"), "{}", unknown.0.said());
     for path in theirs {
@@ -479,13 +483,25 @@ fn no_path_is_served_by_both_checks() {
         let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: vault.example.org\r\nDPoP: {proof}\r\nContent-Length: 0\r\n\r\n"
         );
-        let (reply, _) = vault.send(request.as_bytes());
+        let (reply, body) = vault.send(request.as_bytes());
         assert!(reply.status.starts_with("401"), "{path}: {}", reply.said());
+        let fields = |header| {
+            reply
+                .fields
+                .iter()
+                .filter(move |(name, _)| name.eq_ignore_ascii_case(header))
+                .map(|(_, value)| value.as_str())
+        };
         assert!(
-            reply.fields.iter().any(|field| field.1.contains("DPoP")),
-            "{path}"
+            fields("www-authenticate").eq([r#"DPoP algs="EdDSA""#]),
+            "{path}: {:?}",
+            reply.fields
         );
-        assert!(!reply.said().contains("error"), "{path}: {}", reply.said());
+        assert!(
+            fields("dpop-nonce").next().is_none(),
+            "{path}: unexpected nonce"
+        );
+        assert!(body.is_empty(), "{path}: unexpected body");
     }
     vault.log_is_clean();
 }

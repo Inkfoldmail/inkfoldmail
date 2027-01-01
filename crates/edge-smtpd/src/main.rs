@@ -78,6 +78,11 @@ mod port;
 mod ports;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c4e hands a message over in a session")
+)]
+mod record;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod reply;

@@ -1633,7 +1633,7 @@ fn a_look_that_finds_the_slot_taken_owes_one_more_pass() {
 #[test]
 fn an_owed_out_done_goes_before_the_next_piece() {
     let (vault, mut sender, _, mut edge) = up(&[1]);
-    vault.submit_body(1, 1, &[7; 70_000], None);
+    vault.submit_body(1, 1, &vec![7; 70_000], None);
     until_asked(&mut edge, &mut sender);
     // The `Send`: the first piece is in the slot, and not written while the final code comes.
     edge.push();
@@ -1834,6 +1834,24 @@ fn the_process_of_the_audit_heads() {
     edge.out.clear();
     edge.status((account(1), sid(1)), OutSaidCode::Delivered);
     edge.run(&mut sender);
+}
+
+/// An account that starts to wait while a submission is open has its turn in front of those behind it.
+#[test]
+fn a_submit_ends_the_send_pass_that_was_under_way() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2, 3]);
+    vault.submit(1, 1);
+    vault.submit(3, 1);
+    // Both accounts are known before anything may go.
+    let store: Vec<_> = edge.out.drain(..).collect();
+    edge.run(&mut sender);
+    edge.out.extend(store);
+    until_asked(&mut edge, &mut sender);
+    vault.submit(2, 1);
+    handle.woken(account(2));
+    edge.run(&mut sender);
+    let order: Vec<u8> = edge.asked.iter().map(|key| key.0.0[0]).collect();
+    assert_eq!(order, [1, 2, 3]);
 }
 
 /// Of the two constants the one in the `impl` for the type wins, where its bound holds.

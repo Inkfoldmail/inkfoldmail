@@ -36,6 +36,7 @@ const PANIC: &str = "T20D_PANIC";
 /// Set to have a line each time the databases are opened.
 const COUNT: &str = "T20D_COUNT";
 /// Set by the one case whose fault takes a folder of the view away: its child is not confined. Every other child is.
+#[cfg(any(target_os = "linux", feature = "test-install"))]
 const UNCONFINED: &str = "T20D_UNCONFINED";
 /// The group that the socket's directory must have, if not the one that it has.
 const GROUP: &str = "T20D_GROUP";

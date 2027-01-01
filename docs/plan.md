@@ -34,14 +34,15 @@ post-merge run on `main` was still in progress at the last check.
 [Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) at `79672e39` includes
 #429, #430, #432, #433 and #434. Its hosted checks were still in progress at the last check.
 
-Train 27 is staged locally with #426 (kept submission keys), #436 (T24e decisions), #437
+The first six changes in Train 27 are #426 (kept submission keys), #436 (T24e decisions), #437
 (push subscription transaction), #438 (private test-install endpoint documentation), #439
 (founding preflight) and #440 (pinned DSN references). It has no pull request and waits for
 train 26 to merge to `main`.
 
-Train 28 is staged locally on Train 27 at `6c2455db` with #441 (DKIM parser split),
-#442 (disposable founder fixture), #443 (private `Invite/set`) and #444 (private
-`Device/get`). Combined verification is tracked in [Train 28 status](../plan/status/train-28.md).
+Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM parser split),
+#442 (disposable founder fixture), #443 (private `Invite/set`), #444 (private `Device/get`)
+and #445 (five additional pinned DSN references). See [the integration status](../plan/status/train-27-extension.md)
+for combined verification.
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -251,9 +252,9 @@ Train 28 is staged locally on Train 27 at `6c2455db` with #441 (DKIM parser spli
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
 | [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | merged (416, in train 23) |
 | [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | merged (419, in train 25) ([status](../plan/status/T24c2.md)); T24c1 is merged |
-| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal and the B3 report wording; T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md); not on the first-delivery path |
+| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal and the B3 report wording; T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md), with five more references under [SCR-197](../scr/197-t24d-pin-more-dsn-texts.md); not on the first-delivery path |
 | [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436 on 2027-01-01. Still not ready: SCR-108 and its delta check, SCR-003 part b, ADR-018, delivery of the device list to the edge, and the submission key (T13g). T13c2's test-install seal-key work is merged (358) |
-| [T24e6a](../plan/tasks/T24.md#t24e6a-split-dkim-header-reading-from-body-feeding) | internal DKIM header and body split | `616-t24e6a` | 441 | staged locally in train 28 at `142c00bd` ([status](../plan/status/T24e6a.md)). T24e6 still owes the SMTP piece source |
+| [T24e6a](../plan/tasks/T24.md#t24e6a-split-dkim-header-reading-from-body-feeding) | internal DKIM header and body split | `616-t24e6a` | 441 | staged locally in train 27 at `142c00bd` ([status](../plan/status/T24e6a.md)). T24e6 still owes the SMTP piece source |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | `570-t24f2a` | 418 | merged (418, in train 23) |
 | [T24f2b](../plan/tasks/T24.md) | the steps of the queue, the signer and the process (outline) | none | none | outline; waits for T24f2a, T24c2, T24d and T24e |
@@ -340,8 +341,8 @@ Train 28 is staged locally on Train 27 at `6c2455db` with #441 (DKIM parser spli
 | [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | merged (221): the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | `518-t37e` | 387 | part A (the writes) is merged (387, in train 22); parts B (T37e2) and C (T37e3) are rows of their own |
 | [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | `564-t37e2` | 412 | merged (412, in train 24); built on `560-train-22` (409); nothing on this branch starts a listener (pull request 413, T20d3, starts one) |
-| [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process, joined to the private test listener by T37e4 |
-| [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | staged locally in train 28 at `2c32bd25` for native private test installs ([status](../plan/status/T37e4.md)); other administration methods await their joins |
+| [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process; private listener wiring is staged in T37e4 (#443) |
+| [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | staged locally in train 27 at `2c32bd25` for native private test installs ([status](../plan/status/T37e4.md)); other administration methods await their joins |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |
@@ -371,8 +372,8 @@ Train 28 is staged locally on Train 27 at `6c2455db` with #441 (DKIM parser spli
 | [T44d4c](../plan/tasks/T44.md) | `doctor`: the edge's directories and the spool | none | none | written, not released; waits for the CTO's release, T44d4a and the dated line of SCR-059 (it comes with this text); T15l2 is merged (303) |
 | [T44d4d](../plan/tasks/T44.md) | `doctor`: the Landlock floor and the port report (outline) | none | none | waits for SCR-130 (proposed) and T44d4a |
 | [T44d4e](../plan/tasks/T44.md) | `doctor`: the certificate of port 25 (outline) | none | none | waits for SCR-111 (proposed) and a reader of a certificate's end |
-| [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208). Restart requires T32c9. |
-| [T44e1a](../plan/tasks/T44.md#t44e1a--disposable-first-foundation) | Disposable first-owner foundation fixture | `610-t44e1a` | 442 | staged locally in train 28 at `b12a45de` under SCR-184, after T32c9 and T32c10 ([status](../plan/status/T44e1a.md)) |
+| [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208). Restart requires T32c9 and T32c10. T44e1a covers disposable founding only. The operator command and SCR-070 test 8 remain open. |
+| [T44e1a](../plan/tasks/T44.md#t44e1a--disposable-first-foundation) | Disposable first-owner foundation fixture | `610-t44e1a` | 442 | staged locally in train 27 at `b12a45de` under SCR-184, after T32c9 and T32c10 ([status](../plan/status/T44e1a.md)) |
 | [T44e2a](../plan/tasks/T44.md) | `init`, round 1: the questions and the first DNS records | `596-t44e2a` | 433 | open ([status](../plan/status/T44e2a.md)); in train 26, train checks pending; offline DNS planning |
 | [T44e2b](../plan/tasks/T44.md) | `init`, the rest (outline) | none | none | waits for T44e2a, T44e1, T13d2a, T13d2b, T48a2, T45b, the request of T13, D-9, and the CEO (H6, WB-09); T44e3 is merged (378, in train 21) |
 | [T44e3](../plan/tasks/T44.md) | `init vault`: the folders `data`, `auth`, `backup` and the two databases | `508-t44e3` | 378 | merged (378, in train 21) ([status](../plan/status/T44e3.md)) |
@@ -385,7 +386,7 @@ Train 28 is staged locally on Train 27 at `6c2455db` with #441 (DKIM parser spli
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | `511-t47a` | 376 | merged (376, in train 19) ([status](../plan/status/T47a.md)) |
 | [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | open ([status](../plan/status/T47b1.md)); in train 26, train checks pending; disposable data only |
 | [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | open ([status](../plan/status/T47b1a.md)); in train 26, train checks pending; private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
-| [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | staged locally in train 28 at `13932d97` for disposable data ([status](../plan/status/T47b4a.md)); hosted checks pending |
+| [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | staged locally in train 27 at `13932d97` for disposable data ([status](../plan/status/T47b4a.md)); hosted checks pending |
 | [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set`, `Device/set`, `Device/revoke`, and doctor diagnostics | none | none | unreleased; writes wait for T47b1 and the account lock in T37 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |

@@ -2,7 +2,7 @@
 
 What a client app needs from the server: how it connects, signs in, and reads and sends mail. For developers who have not read the
 specification. Implementation status as of 2027-01-01. The listener first merged at `b1e6bce4`. This
-guide also covers the local Train 28 tree, which includes the staged Train 26 and Train 27 changes.
+guide also covers the staged Train 26 and extended Train 27 changes in the local integration tree.
 
 > **Private test-install HTTPS is available.** With `test-install` and disposable keys, `vault-core` serves the routes marked **Test HTTPS**
 > below on the private network. Use an already enrolled test device. Public mode binds no client listener, and ordinary release startup
@@ -697,7 +697,6 @@ The private test listener serves these methods for the caller's own account:
 - `Mailbox/get`, `Mailbox/set`, `Mailbox/changes`
 - `EncryptedEmail/get`, `EncryptedEmail/set`, `EncryptedEmail/query`, `EncryptedEmail/changes`
 - `Thread/get`, `Quota/get`, `EmailSubmission/get`, `EmailSubmission/set`
-
 - `Key/get` and `Device/get` with the crypto capability, on the caller's own account
 
 For installation administration it also serves [`Invite/set`](#128-administration) with the admin capability

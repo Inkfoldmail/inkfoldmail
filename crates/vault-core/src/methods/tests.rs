@@ -879,3 +879,475 @@ fn device_set_bounds_the_answer_and_refuses_a_malformed_patch() {
             .all(|row| row.name_enc.is_none())
     );
 }
+
+const DEVICE_REVOKE: &str = "Device/revoke";
+
+#[derive(Debug, PartialEq, Eq)]
+enum RevokeEvent {
+    Evict([u8; 16], Vec<[u8; 16]>),
+    Forget([u8; 16]),
+}
+
+type RevokeEvents = Arc<std::sync::Mutex<Vec<RevokeEvent>>>;
+type RevokeMethods = StoreMethods<SystemStanding, Checked>;
+
+impl DeviceFixture {
+    fn revoke_methods(
+        &self,
+        auth: &crate::logins::fake::Fake,
+        locks: Arc<crate::account_locks::AccountLocks>,
+        events: &RevokeEvents,
+    ) -> RevokeMethods {
+        let registry = inkfold_obs::Registry::default();
+        let logins = crate::logins::Logins::new(
+            crate::logins::Settings {
+                socket: auth.socket.clone(),
+                uid: rustix::process::getuid().as_raw(),
+                pool: crate::logins::Settings::START,
+            },
+            &registry,
+        )
+        .unwrap();
+        let system = Arc::clone(&self.inner.system);
+        let database = Arc::clone(&system);
+        let evictions = Arc::clone(events);
+        let forgotten = Arc::clone(events);
+        self.writer()
+            .with_device_revoke_for_test(revocation::Revoke {
+                locks,
+                system,
+                logins,
+                evict: Arc::new(move |account, ids| {
+                    for id in ids {
+                        let row = database.device(system::DeviceId(id.0)).unwrap().unwrap();
+                        assert_eq!(row.account.0, account.0);
+                        assert!(row.revoked);
+                    }
+                    evictions.lock().unwrap().push(RevokeEvent::Evict(
+                        account.0,
+                        ids.iter().map(|id| id.0).collect(),
+                    ));
+                }),
+                forget_push: Arc::new(move |id| {
+                    forgotten.lock().unwrap().push(RevokeEvent::Forget(id.0));
+                }),
+            })
+    }
+
+    fn index_device(&self, n: u8, owner: AccountId, revoked: bool) {
+        let id = DeviceId([n; 16]).to_text();
+        let owner = DeviceId(owner.0).to_text();
+        self.system_sql(&format!(
+            "INSERT INTO device_index(device_id,account_uuid,revoked) VALUES (x'{id}',x'{owner}',{});",
+            i32::from(revoked)
+        ));
+    }
+
+    fn seed_push(&self, account: AccountId, ids: &[u8]) {
+        let ids: Vec<_> = ids.iter().map(|n| [*n; 16]).collect();
+        let handle = self.inner.handle(account);
+        for id in &ids {
+            handle
+                .set_push_handle(*id, &inkfold_store::PushHandle::new(&[1; 32]), 0, &ids)
+                .unwrap();
+        }
+    }
+
+    fn is_revoked(&self, n: u8) -> bool {
+        self.inner
+            .system
+            .device(system::DeviceId([n; 16]))
+            .unwrap()
+            .is_some_and(|row| row.revoked)
+    }
+}
+
+fn revoke_auth(
+    ownership: impl Fn(u8) -> Option<AccountId> + Send + Sync + 'static,
+) -> crate::logins::fake::Fake {
+    use crate::logins::fake::{Fake, answers};
+    use inkfold_evp::{AuthRefusal, AuthToCore, CoreToAuth, Device, Uuid};
+
+    Fake::new(move |question| {
+        let CoreToAuth::FindDevice(id) = question else {
+            panic!("only the existing device lookup is expected");
+        };
+        ownership(id.0[0]).map_or_else(
+            || answers(&AuthToCore::Refused(AuthRefusal::NotKnown)),
+            |owner| {
+                answers(&AuthToCore::Device(Device {
+                    account: Uuid(owner.0),
+                    pubkey: [0; 32],
+                }))
+            },
+        )
+    })
+}
+
+fn runtime_for_revoke() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+fn revoke_arguments(ids: &[u8]) -> String {
+    let ids: Vec<_> = ids
+        .iter()
+        .map(|n| format!(r#""{}""#, DeviceId([*n; 16]).to_text()))
+        .collect();
+    format!(r#","ids":[{}]"#, ids.join(","))
+}
+
+fn revoke_request(methods: RevokeMethods, ids: &[u8]) -> String {
+    let arguments = revoke_arguments(ids);
+    runtime_for_revoke().block_on(async {
+        tokio::task::spawn_blocking(move || ask(&methods, ANNA, ANNA, DEVICE_REVOKE, &arguments))
+            .await
+            .unwrap()
+    })
+}
+
+fn revoke_reply(revoked: &[u8], refused: &[(u8, &str)]) -> String {
+    let account = ANNA.to_text();
+    let revoked = revoke_arguments(revoked)
+        .trim_start_matches(r#","ids":"#)
+        .to_owned();
+    let refused: Vec<_> = refused
+        .iter()
+        .map(|&(n, reason)| format!(r#""{}":{{"type":"{reason}"}}"#, DeviceId([n; 16]).to_text()))
+        .collect();
+    format!(
+        r#"["{DEVICE_REVOKE}",{{"accountId":"{account}","revoked":{revoked},"notRevoked":{{{}}}}},"c0"]"#,
+        refused.join(",")
+    )
+}
+
+#[test]
+fn inv_11_device_revoke_evicts_only_confirmed_own_candidates() {
+    let f = DeviceFixture::new();
+    let auth = revoke_auth(|n| match n {
+        5 => Some(ANNA),
+        6 => Some(BEN),
+        _ => None,
+    });
+    let events = RevokeEvents::default();
+    let locks = Arc::new(crate::account_locks::AccountLocks::default());
+    f.index_device(3, ANNA, false);
+    f.index_device(6, ANNA, false);
+    f.index_device(8, ANNA, true);
+    let rows: Vec<_> = [2, 4, 6]
+        .map(|n| format!("(x'{}',zeroblob(32),0)", DeviceId([n; 16]).to_text()))
+        .into();
+    f.inner.account_sql(
+        ANNA,
+        &format!(
+            "INSERT INTO device(id,pubkey,created) VALUES {};",
+            rows.join(",")
+        ),
+    );
+    f.seed_push(ANNA, &[3, 4, 5, 6, 8]);
+    f.seed_push(BEN, &[2]);
+    let methods = f.revoke_methods(&auth, Arc::clone(&locks), &events);
+    for target in [BEN, AccountId([0xff; 16])] {
+        assert_eq!(
+            ask(
+                &methods,
+                ANNA,
+                target,
+                DEVICE_REVOKE,
+                &revoke_arguments(&[3])
+            ),
+            failure("forbidden")
+        );
+    }
+    assert_eq!(auth.seen.questions.load(Ordering::Relaxed), 0);
+    let response = revoke_request(methods, &[5, 3, 2, 4, 5, 6, 7, 8]);
+    let confirmed = [5, 3, 4, 8];
+    assert_eq!(
+        response,
+        revoke_reply(
+            &confirmed,
+            &[(2, "notFound"), (6, "notFound"), (7, "notFound")]
+        )
+    );
+    let expected = std::iter::once(RevokeEvent::Evict(
+        ANNA.0,
+        confirmed.map(|n| [n; 16]).into(),
+    ))
+    .chain(confirmed.map(|n| RevokeEvent::Forget([n; 16])))
+    .collect::<Vec<_>>();
+    assert_eq!(*events.lock().unwrap(), expected);
+    let handle = f.inner.handle(ANNA);
+    for n in confirmed {
+        assert!(handle.push_handle([n; 16]).unwrap().is_none());
+    }
+    assert!(handle.push_handle([6; 16]).unwrap().is_some());
+    assert!(f.inner.handle(BEN).push_handle([2; 16]).unwrap().is_some());
+    assert!(!f.is_revoked(2) && !f.is_revoked(6));
+    assert!(
+        f.inner
+            .system
+            .device(system::DeviceId([7; 16]))
+            .unwrap()
+            .is_none()
+    );
+
+    events.lock().unwrap().clear();
+    let methods = f.revoke_methods(&auth, locks, &events);
+    assert_eq!(revoke_request(methods, &[4, 4]), revoke_reply(&[4], &[]));
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            RevokeEvent::Evict(ANNA.0, vec![[4; 16]]),
+            RevokeEvent::Forget([4; 16])
+        ]
+    );
+}
+
+#[test]
+fn inv_4_device_revoke_checks_caller_inside_an_all_foreign_transaction() {
+    let f = DeviceFixture::new();
+    let system = f.inner.data.join("system.db");
+    let id = DeviceId(ANNA.0).to_text();
+    let auth = revoke_auth(move |_| {
+        open_database(&system)
+            .unwrap()
+            .execute_batch(&format!(
+                "UPDATE account SET state='suspended' WHERE uuid=x'{id}';"
+            ))
+            .unwrap();
+        Some(BEN)
+    });
+    let events = RevokeEvents::default();
+    let methods = f.revoke_methods(&auth, Arc::default(), &events);
+    assert_eq!(revoke_request(methods, &[2]), failure("forbidden"));
+    assert_eq!(*events.lock().unwrap(), []);
+}
+
+#[test]
+fn device_revoke_keeps_the_last_app_and_checks_the_raw_limits() {
+    let f = DeviceFixture::new();
+    let auth = revoke_auth(|_| None);
+    let events = RevokeEvents::default();
+    let locks = Arc::new(crate::account_locks::AccountLocks::default());
+    assert_eq!(
+        ask(
+            &f.methods(),
+            ANNA,
+            ANNA,
+            DEVICE_REVOKE,
+            &revoke_arguments(&[1])
+        ),
+        failure("unknownMethod")
+    );
+    for (ids, error) in [
+        (vec![], "invalidArguments"),
+        (vec![1; 17], "invalidArguments"),
+        (vec![1; 257], "requestTooLarge"),
+    ] {
+        let methods = f.revoke_methods(&auth, Arc::clone(&locks), &events);
+        assert_eq!(revoke_request(methods, &ids), failure(error));
+    }
+    assert_eq!(auth.seen.questions.load(Ordering::Relaxed), 0);
+
+    let methods = f.revoke_methods(&auth, Arc::clone(&locks), &events);
+    assert_eq!(
+        revoke_request(methods, &[1]),
+        revoke_reply(&[], &[(1, "forbidden")])
+    );
+    assert!(!f.is_revoked(1));
+    assert_eq!(*events.lock().unwrap(), []);
+
+    let mut ids = [1; 16];
+    ids[1..].copy_from_slice(&(8..23).collect::<Vec<_>>());
+    let methods = f.revoke_methods(&auth, locks, &events);
+    let actual = revoke_request(methods, &ids);
+    let mut refused = ids.map(|id| (id, "notFound"));
+    refused[0].1 = "forbidden";
+    assert_eq!(actual, revoke_reply(&[], &refused));
+    let body = actual
+        .strip_prefix(r#"["Device/revoke","#)
+        .unwrap()
+        .strip_suffix(r#","c0"]"#)
+        .unwrap();
+    assert_eq!(body.len(), 961);
+}
+
+#[test]
+fn device_revoke_failed_system_commit_delivers_no_eviction() {
+    let f = DeviceFixture::new();
+    f.index_device(3, ANNA, false);
+    f.seed_push(ANNA, &[3]);
+    f.system_sql(
+        "CREATE TABLE failed_revoke(id BLOB REFERENCES device_index(device_id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER make_commit_fail AFTER UPDATE OF revoked ON device_index
+         BEGIN INSERT INTO failed_revoke VALUES (zeroblob(16)); END;",
+    );
+    let auth = revoke_auth(|_| None);
+    let events = RevokeEvents::default();
+    let methods = f.revoke_methods(&auth, Arc::default(), &events);
+    assert_eq!(revoke_request(methods, &[3]), failure("serverFail"));
+    assert!(!f.is_revoked(3));
+    assert_eq!(*events.lock().unwrap(), []);
+    assert!(f.inner.handle(ANNA).push_handle([3; 16]).unwrap().is_some());
+}
+
+#[test]
+fn inv_4_device_revoke_self_still_blocks_next_call_after_push_cleanup_failure() {
+    let f = DeviceFixture::new();
+    f.index_device(3, ANNA, false);
+    f.index_device(4, ANNA, false);
+    f.seed_push(ANNA, &[1, 3]);
+    let device = DeviceId(ANNA.0).to_text();
+    f.inner.account_sql(
+        ANNA,
+        &format!(
+            "CREATE TRIGGER refuse_first_push_delete BEFORE DELETE ON push_handle
+             WHEN OLD.device_id=x'{device}' BEGIN SELECT RAISE(ABORT, 'disposable failure'); END;"
+        ),
+    );
+    let auth = revoke_auth(|_| None);
+    let events = RevokeEvents::default();
+    let methods = f.revoke_methods(&auth, Arc::default(), &events);
+    let account = ANNA.to_text();
+    let ids = revoke_arguments(&[1, 3]);
+    let calls = format!(
+        r#"["Device/revoke",{{"accountId":"{account}"{ids}}},"c0"],["Device/set",{{"accountId":"{account}","update":null}},"c1"]"#
+    );
+    let response = runtime_for_revoke().block_on(async {
+        tokio::task::spawn_blocking(move || request_calls(&methods, ANNA, &calls))
+            .await
+            .unwrap()
+    });
+    assert_eq!(
+        entry(&response),
+        format!(
+            r#"{},["error",{{"type":"forbidden"}},"c1"]"#,
+            failure("serverFail")
+        )
+    );
+    assert!(f.is_revoked(1) && f.is_revoked(3) && !f.is_revoked(4));
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            RevokeEvent::Evict(ANNA.0, vec![[1; 16], [3; 16]]),
+            RevokeEvent::Forget([1; 16]),
+            RevokeEvent::Forget([3; 16]),
+        ]
+    );
+    let handle = f.inner.handle(ANNA);
+    assert!(handle.push_handle([1; 16]).unwrap().is_some());
+    assert!(handle.push_handle([3; 16]).unwrap().is_none());
+}
+
+#[test]
+fn device_revoke_serialization_refusal_rolls_back_and_returns_no_confirmation() {
+    let f = DeviceFixture::new();
+    f.index_device(3, ANNA, false);
+    let scope = MemberScope::new(
+        &f.inner.system,
+        system::AccountId(ANNA.0),
+        system::DeviceId(ANNA.0),
+    );
+    let wanted = DeviceId([3; 16]);
+    let refused = revocation::commit(
+        &scope,
+        ANNA,
+        &[wanted],
+        &std::collections::BTreeSet::new(),
+        &[system::DeviceId(wanted.0)],
+        &[],
+        |_| None,
+    );
+    assert_eq!(refused.err(), Some(MethodErrorType::ServerFail));
+    assert!(!f.is_revoked(3));
+}
+
+#[test]
+fn device_revoke_stops_before_a_write_if_auth_ownership_is_unavailable() {
+    let f = DeviceFixture::new();
+    f.index_device(3, ANNA, false);
+    let auth = revoke_auth(|_| None);
+    fs::remove_file(&auth.socket).unwrap();
+    let events = RevokeEvents::default();
+    let methods = f.revoke_methods(&auth, Arc::default(), &events);
+    assert_eq!(revoke_request(methods, &[3]), failure("serverUnavailable"));
+    assert!(!f.is_revoked(3));
+    assert_eq!(*events.lock().unwrap(), []);
+}
+
+#[test]
+fn inv_4_device_revoke_holds_shared_lock_and_evicts_after_waiter_is_dropped() {
+    use std::sync::Mutex;
+    use std::sync::mpsc::channel;
+    use tokio::sync::oneshot;
+    use tokio::time::timeout;
+
+    struct LockedStanding {
+        system: SystemStanding,
+        locks: Arc<crate::account_locks::AccountLocks>,
+    }
+
+    impl Standing for LockedStanding {
+        fn stands(&self, device: DeviceId, account: AccountId) -> Result<bool, NotKnown> {
+            let runtime = tokio::runtime::Handle::current();
+            // The shared guard is held by this call. No other request is running.
+            let lock =
+                runtime.block_on(async { timeout(Duration::ZERO, self.locks.lock(account)).await });
+            assert!(lock.is_err());
+            self.system.stands(device, account)
+        }
+    }
+
+    let f = DeviceFixture::new();
+    f.index_device(3, ANNA, false);
+    let soon = Duration::from_secs(5);
+    let (asked, seen) = oneshot::channel();
+    let (resume, paused) = channel();
+    let asked = Mutex::new(Some(asked));
+    let paused = Mutex::new(paused);
+    let auth = revoke_auth(move |_| {
+        asked.lock().unwrap().take().unwrap().send(()).unwrap();
+        paused.lock().unwrap().recv_timeout(soon).unwrap();
+        None
+    });
+    let events = RevokeEvents::default();
+    let locks = Arc::new(crate::account_locks::AccountLocks::default());
+    let mut fixture_methods = f.revoke_methods(&auth, Arc::clone(&locks), &events);
+    let revoke = Arc::try_unwrap(fixture_methods.revoke_for_test.take().unwrap())
+        .ok()
+        .unwrap();
+    let methods = StoreMethods::new(
+        Arc::clone(&f.inner.store),
+        Arc::new(LockedStanding {
+            system: SystemStanding(Arc::clone(&f.inner.system)),
+            locks: Arc::clone(&locks),
+        }),
+        HANDLERS,
+    )
+    .with_device_revoke_for_test(revoke);
+
+    runtime_for_revoke().block_on(async {
+        let waiter = tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
+                ask(&methods, ANNA, ANNA, DEVICE_REVOKE, &revoke_arguments(&[3]))
+            })
+            .await
+        });
+        timeout(soon, seen).await.unwrap().unwrap();
+        waiter.abort();
+        assert!(waiter.await.unwrap_err().is_cancelled());
+        resume.send(()).unwrap();
+        // Once the durable work releases the shared lock, eviction is already done.
+        let _guard = timeout(soon, locks.lock(ANNA)).await.unwrap();
+        assert!(f.is_revoked(3));
+        assert_eq!(
+            *events.lock().unwrap(),
+            [
+                RevokeEvent::Evict(ANNA.0, vec![[3; 16]]),
+                RevokeEvent::Forget([3; 16])
+            ]
+        );
+    });
+}

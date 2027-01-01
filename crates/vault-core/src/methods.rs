@@ -18,6 +18,9 @@ use crate::account_locks::AccountLocks;
 use crate::administration::Administration;
 use crate::http::api::{Member, Methods};
 
+#[cfg(test)]
+mod revocation;
+
 /// The device could not be looked up.
 pub struct NotKnown;
 
@@ -47,6 +50,8 @@ pub struct StoreMethods<S, C> {
     #[cfg(test)]
     key_set_locks: Option<Arc<AccountLocks>>,
     administration: Option<Administration>,
+    #[cfg(test)]
+    revoke_for_test: Option<Arc<revocation::Revoke>>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -67,6 +72,8 @@ impl<S, C> StoreMethods<S, C> {
             #[cfg(test)]
             key_set_locks: None,
             administration: None,
+            #[cfg(test)]
+            revoke_for_test: None,
             callers: PhantomData,
         }
     }
@@ -112,6 +119,13 @@ impl<S, C> StoreMethods<S, C> {
         self
     }
 
+    #[cfg(test)]
+    #[must_use]
+    fn with_device_revoke_for_test(mut self, revoke: revocation::Revoke) -> Self {
+        self.revoke_for_test = Some(Arc::new(revoke));
+        self
+    }
+
     /// Enables the install-scoped invite method.
     #[cfg(any(test, feature = "test-install"))]
     #[must_use]
@@ -140,6 +154,8 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             #[cfg(test)]
             from_login: caller.is_login_origin(),
             administration: self.administration.clone(),
+            #[cfg(test)]
+            revoke_for_test: self.revoke_for_test.clone(),
             account,
             device: caller.device(),
             // `account` comes from a checked token only.
@@ -162,6 +178,8 @@ pub struct OfOne<S> {
     #[cfg(test)]
     key_set_locks: Option<Arc<AccountLocks>>,
     administration: Option<Administration>,
+    #[cfg(test)]
+    revoke_for_test: Option<Arc<revocation::Revoke>>,
     account: AccountId,
     device: DeviceId,
     #[cfg(test)]
@@ -178,6 +196,33 @@ impl<S: Standing> OfOne<S> {
             Ok(false) => Err(MethodErrorType::Forbidden),
             Err(NotKnown) => Err(MethodErrorType::ServerFail),
         }
+    }
+
+    #[cfg(test)]
+    fn revoke_device_for_test(
+        &mut self,
+        revoke: &revocation::Revoke,
+        call: &AllowedCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        let runtime =
+            tokio::runtime::Handle::try_current().map_err(|_| MethodErrorType::ServerFail)?;
+        let _guard = runtime.block_on(revoke.locks.lock(self.account));
+        self.require_standing()?;
+        let parsed = arguments
+            .into_type()
+            .map_err(|_| MethodErrorType::InvalidArguments)?;
+        let handle = match self.handle.take() {
+            Some(handle) => handle,
+            None => self.open(call.account())?,
+        };
+        revoke.run(
+            &runtime,
+            self.account,
+            self.device,
+            parsed,
+            self.handle.insert(handle),
+        )
     }
 
     /// The account that the door has allowed. The store holds it against `auth`.
@@ -276,6 +321,12 @@ impl<S: Standing> Handlers for OfOne<S> {
             let ready = inkfold_jmap::key_set(arguments, self.from_login)?;
             let handle = self.open(call.account())?;
             return ready(&handle);
+        }
+        #[cfg(test)]
+        if method == Method::DeviceRevoke
+            && let Some(revoke) = self.revoke_for_test.clone()
+        {
+            return self.revoke_device_for_test(&revoke, &call, arguments);
         }
         let row = self.table.iter().find(|row| row.0 == method);
         let push = self.system.is_some()

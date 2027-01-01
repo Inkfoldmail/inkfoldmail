@@ -1,10 +1,13 @@
-//! The private test-install Device/get reader (T47b4a, SCR-187).
+//! The private test-install device methods (T47b4a and T47b4b).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use inkfold_store::Edit;
 
 use inkfold_wire::{
     Answer, Arguments, Bytes, DeviceGet, DeviceGetAnswer, DeviceId, DeviceObject,
-    DeviceProperty as Property, Given, MethodErrorType, UnsignedInt,
+    DeviceProperty as Property, DeviceSet, DeviceSetAnswer, Given, MethodErrorType, SetError,
+    SetErrorName, UnsignedInt, Updated,
 };
 
 use crate::{Ready, store_failed};
@@ -99,6 +102,51 @@ pub fn device_get(
         let answer = Answer::of(&answer).map_err(failure)?;
         within_limit(answer.written())?;
         Ok(answer)
+    }))
+}
+
+/// Prepares a batch change to the names of the caller's stored devices.
+///
+/// # Errors
+/// Returns `invalidArguments` for malformed input. The prepared writer
+/// reports a store error or failure to write the answer.
+pub fn device_set(args: Arguments) -> Result<Ready, MethodErrorType> {
+    let DeviceSet { account_id, update } = args
+        .into_type()
+        .map_err(|_| MethodErrorType::InvalidArguments)?;
+
+    Ok(Box::new(move |handle| {
+        let patches: BTreeMap<_, _> = update
+            .iter()
+            .map(|(id, patch)| {
+                let change = match &patch.enc_name {
+                    Given::Absent => Edit::Keep,
+                    Given::Null => Edit::Clear,
+                    Given::Value(name) => Edit::Set(name.get()),
+                };
+                (id.0, change)
+            })
+            .collect();
+        handle
+            .rename_devices(&patches, |outcomes| {
+                let mut answer = DeviceSetAnswer {
+                    account_id,
+                    updated: BTreeMap::new(),
+                    not_updated: BTreeMap::new(),
+                };
+                for (&id, outcome) in update.keys().zip(outcomes) {
+                    if outcome.is_ok() {
+                        answer.updated.insert(id, Updated::AsAsked);
+                    } else {
+                        answer
+                            .not_updated
+                            .insert(id, SetError::Only(SetErrorName::NotFound));
+                    }
+                }
+                Answer::of(&answer).ok()
+            })
+            .map_err(store_failed)?
+            .ok_or(MethodErrorType::ServerFail)
     }))
 }
 

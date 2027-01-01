@@ -7,7 +7,9 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use inkfold_store::{AuthContext, FirstKeys, MessageStore, NewDevice, Role};
-use inkfold_wire::{AccountId, Budget, Bytes, Call, InviteSetAnswer, Session, read};
+use inkfold_wire::{
+    AccountId, AccountQueryAnswer, Budget, Bytes, Call, InviteSetAnswer, Session, read,
+};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
@@ -361,6 +363,7 @@ fn a_session_and_an_api_call_over_tls() {
                 r#"["Device/get",{{"accountId":"{account}","list":[{{"id":"{device}","encName":null,"revoked":false}}],"notFound":[]}},"d"]"#
             )
         );
+        rename_and_clear_device_over_tls(&vault, who);
     }
     invites_at_the_administration_door(&vault);
     vault.log_is_clean();
@@ -388,6 +391,34 @@ fn administration_call(vault: &Served, who: Who, using: &str, call: &str) -> Cal
     read(entry.as_bytes(), &mut administration_budget()).unwrap()
 }
 
+fn account_query(vault: &Served, who: Who, admin: &str, members: &str) -> AccountQueryAnswer {
+    let call = format!(r#"["Account/query",{{"accountId":"install"{members}}},"q"]"#);
+    let Call(name, args, id) = administration_call(vault, who, admin, &call);
+    assert_eq!((name.as_str(), id.as_str()), ("Account/query", "q"));
+    args.into_type().unwrap()
+}
+
+fn account_query_refusals(vault: &Served, admin: &str, crypto: &str) {
+    for (using, account, members, wanted) in [
+        (crypto, "install".to_owned(), "", "unknownMethod"),
+        (admin, OWNERS.id(), "", "unknownMethod"),
+        (admin, ANNAS.id(), "", "unknownMethod"),
+        (
+            admin,
+            "install".to_owned(),
+            r#","limit":0"#,
+            "invalidArguments",
+        ),
+    ] {
+        let call = format!(r#"["Account/query",{{"accountId":"{account}"{members}}},"q"]"#);
+        let Call(name, args, id) = administration_call(vault, OWNERS, using, &call);
+        assert_eq!(
+            (name.as_str(), args.text("type"), id.as_str()),
+            ("error", Some(wanted), "q")
+        );
+    }
+}
+
 fn invite_call(account: &str, number: u8, role: &str) -> String {
     let id = AccountId([number; 16]).to_text();
     let key = Bytes(vec![number; 32]).to_text();
@@ -401,6 +432,7 @@ fn invites_at_the_administration_door(vault: &Served) {
     const CRYPTO: &str = r#""urn:x-inkfoldmail:crypto""#;
     let target = [0x5a; 16];
     let create = invite_call("install", target[0], "member");
+    account_query_refusals(vault, ADMIN, CRYPTO);
     invite_refusals(vault, target[0], &create, ADMIN, CRYPTO);
     invite_with_browser_credentials_only(vault, ADMIN, &create);
     invite_lifecycle(vault, target, &create, ADMIN);
@@ -494,6 +526,20 @@ fn invite_lifecycle(vault: &Served, target: [u8; 16], create: &str, admin: &str)
     assert!(result.not_created.is_empty());
     assert_eq!(created.id, AccountId(target));
     assert_eq!(invite_rows(vault, target), [1, 1, 1, 1]);
+    let list = account_query(vault, OWNERS, admin, "");
+    assert_eq!(
+        list.ids,
+        [AccountId(OWNER), AccountId(target), AccountId(ANNA)]
+    );
+    assert_eq!(list.total.get(), 3);
+    let page = account_query(vault, OWNERS, admin, r#","position":1,"limit":1"#);
+    assert_eq!(page.ids, [AccountId(target)]);
+    assert_eq!(page.position.get(), 1);
+    assert_eq!(page.total.get(), 3);
+    let member = account_query(vault, ANNAS, admin, "");
+    assert_eq!(member.ids, [AccountId(ANNA)]);
+    assert_eq!(member.total.get(), 1);
+    assert_eq!(invite_rows(vault, target), [1, 1, 1, 1]);
     let expires: i64 = db
         .query_row(
             "SELECT expires FROM invite WHERE account_uuid=?1",
@@ -525,6 +571,9 @@ fn invite_reach(vault: &Served, admin: &str) {
     vault
         .home
         .sql("UPDATE account SET role='admin' WHERE login='a@example.org'");
+    let list = account_query(vault, ANNAS, admin, "");
+    assert_eq!(list.ids, [AccountId(OWNER), AccountId(ANNA)]);
+    assert_eq!(list.total.get(), 2);
     for (role, number) in [("member", 0x5b), ("admin", 0x5c), ("owner", 0x5d)] {
         let Call(name, entry, _) =
             administration_call(vault, ANNAS, admin, &invite_call("install", number, role));
@@ -545,6 +594,32 @@ fn invite_reach(vault: &Served, admin: &str) {
                 ))
             );
         }
+    }
+}
+
+fn rename_and_clear_device_over_tls(vault: &Served, who: Who) {
+    let account = who.id();
+    let device = hex(&who.device);
+    let encrypted_name = Bytes(who.account[..1].to_vec()).to_text();
+    for encoded_name in [format!(r#""{encrypted_name}""#), "null".into()] {
+        let set = format!(
+            r#"["Device/set",{{"accountId":"{account}","update":{{"{device}":{{"encName":{encoded_name}}}}}}},"s"]"#
+        );
+        let (reply, _) = vault.api(who, &set);
+        assert_eq!(reply.said(), "200 - nonce");
+        let expected = format!(
+            r#"["Device/set",{{"accountId":"{account}","updated":{{"{device}":null}},"notUpdated":{{}}}},"s"]"#
+        );
+        assert!(reply.body.contains(&expected), "{}", reply.body);
+        let get = format!(
+            r#"["Device/get",{{"accountId":"{account}","ids":["{device}"],"properties":["encName"]}},"d"]"#
+        );
+        let (reply, _) = vault.api(who, &get);
+        assert_eq!(reply.said(), "200 - nonce");
+        let expected = format!(
+            r#"["Device/get",{{"accountId":"{account}","list":[{{"id":"{device}","encName":{encoded_name}}}],"notFound":[]}},"d"]"#
+        );
+        assert!(reply.body.contains(&expected), "{}", reply.body);
     }
 }
 
@@ -594,6 +669,7 @@ fn inv_11_the_matrix_on_the_running_server() {
         ("Quota/get", ""),
         ("Key/get", r#","ids":null"#),
         ("Device/get", r#","ids":null"#),
+        ("Device/set", r#","update":{}"#),
     ] {
         let of = |id: &str| {
             let call = format!(r#"["{method}",{{"accountId":"{id}"{arguments}}},"c"]"#);
@@ -637,6 +713,72 @@ fn hex(bytes: &[u8]) -> String {
     let byte =
         |byte: &u8| [byte >> 4, byte & 15].map(|half| char::from_digit(half.into(), 16).unwrap());
     bytes.iter().flat_map(byte).collect()
+}
+
+#[test]
+fn a_live_link_does_not_admit_enrolment_with_two_configured_pins() {
+    use inkfold_tenancy::system::{
+        AccountId, DeviceId, InviteScope, Lifetime, NewInvite, QuotaLimit, Role, SystemDb,
+    };
+    use inkfold_wire::{FixedBytes, RegistrationStart, write};
+
+    const INVITE: u8 = 0x41;
+    const PATH: &str = "/enrol/password/start";
+
+    let home = members();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let system = SystemDb::open(&home.path("data/system.db")).unwrap();
+    let invite = NewInvite {
+        account: AccountId([INVITE; 16]),
+        has_folder: false,
+        key: public(INVITE),
+        login: "b@example.org".to_owned(),
+        role: Role::Member,
+        quota: QuotaLimit::new(1 << 30).unwrap(),
+        outbound_per_day: QuotaLimit::new(1).unwrap(),
+        lifetime: Lifetime::new(3_600).unwrap(),
+    };
+    let owner = InviteScope::new(&system, AccountId(OWNER), DeviceId(OWNERS.device));
+    owner
+        .set_invites(
+            &[invite],
+            &[],
+            i64::try_from(now.as_secs()).unwrap(),
+            |made, _| {
+                assert!(made[0].is_ok());
+                true
+            },
+        )
+        .unwrap();
+    drop(system);
+
+    let mut vault = launch(home, &[(TWO_EDGES, "1")]);
+    serves(&vault.home, &mut vault.started);
+    let mut edge = Edge::up(vault.link);
+    // A delivery on the authenticated link proves the vault is already past Welcome.
+    assert_eq!(edge.deliver(&Record::new(1, ANNA[0])), Said::Ack(1));
+
+    let body = write(&RegistrationStart {
+        registration_request: FixedBytes([8; 32]),
+    })
+    .unwrap();
+    let send = |nonce| {
+        let proof =
+            crate::http::enrolment_proof(INVITE, INVITE, "POST", PATH, &body, nonce, now.as_secs());
+        let mut request = format!(
+            "POST {PATH} HTTP/1.1\r\nHost: vault.example.org\r\nDPoP: {proof}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        request.extend_from_slice(&body);
+        vault.send(&request).0
+    };
+    let challenge = send("");
+    assert_eq!(challenge.said(), "401 use_dpop_nonce nonce");
+    let reply = send(challenge.nonce().unwrap());
+    assert!(reply.status.starts_with("503"), "{}", reply.said());
+    assert!(reply.body.contains("x-inkfoldmail:error:edgeUnreachable"));
+    assert_eq!(vault.fake.seen.questions.load(SeqCst), 0);
 }
 
 #[test]
@@ -765,6 +907,20 @@ fn inv_4_a_revoked_device_is_refused() {
         "jti-revoked-device-get",
     );
     let (refused, _) = vault.send(&device_get);
+    assert_eq!(refused.status, reply.status);
+    assert_eq!(refused.body, reply.body);
+    let body = format!(
+        r#"{{"using":["urn:ietf:params:jmap:core","urn:x-inkfoldmail:crypto"],"methodCalls":[["Device/set",{{"accountId":"{account}","update":{{"{phone}":{{"encName":"AQ"}}}}}},"s"]]}}"#
+    );
+    let device_set = Signer::signed_at(
+        ANNAS,
+        ANNAS.seed,
+        Route { body: &body, ..API },
+        None,
+        now.as_secs(),
+        "jti-revoked-device-set",
+    );
+    let (refused, _) = vault.send(&device_set);
     assert_eq!(refused.status, reply.status);
     assert_eq!(refused.body, reply.body);
     assert_eq!(vault.ask(OWNERS, API).0.said(), "200 - nonce");

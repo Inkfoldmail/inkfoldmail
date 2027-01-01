@@ -298,7 +298,13 @@ fn vault(home: &Home, port: u16, variables: &[(&str, &str)]) -> Started {
 
 /// `system.db` as version 3 left it.
 pub fn older(home: &Home) {
-    home.sql("DROP TABLE outbound_store; DROP TABLE directory; DROP INDEX address_primary; DELETE FROM migration WHERE version >= 4");
+    home.sql(
+        "ALTER TABLE device_index DROP COLUMN recovery_completed;
+         DROP TABLE outbound_store;
+         DROP TABLE directory;
+         DROP INDEX address_primary;
+         DELETE FROM migration WHERE version >= 4",
+    );
 }
 
 fn version(home: &Home) -> i64 {
@@ -528,7 +534,7 @@ fn no_edge_is_answered_before_every_account_is_migrated() {
         // A kill in the middle, and the next start.
         drop(started);
         let _again = vault(&home, port, &[]);
-        assert_eq!(version(&home), 5);
+        assert_eq!(version(&home), 6);
         let record = Record::new(1, ACCOUNTS[0]);
         assert_eq!(Edge::up(port).deliver(&record), Said::Ack(1));
     }
@@ -560,7 +566,7 @@ fn an_older_system_db_is_migrated_and_old_copies_go() {
     fs::write(partial.join("system.db"), "half a copy").unwrap();
     let started = vault(&home, 0, &[]);
     assert!(!partial.exists());
-    assert_eq!(version(&home), 5);
+    assert_eq!(version(&home), 6);
     until("the old copy goes", || !old.exists());
     let kept = fs::read_dir(home.path("data/snapshots")).unwrap().count();
     assert_eq!(kept, 1);

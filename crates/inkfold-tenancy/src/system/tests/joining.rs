@@ -194,7 +194,7 @@ fn a_version_2_file_with_rows_migrates_and_keeps_them() {
         "audit",
         "submission_key",
     ];
-    let dump = |conn: &Connection| -> Vec<Vec<Value>> {
+    let dump = |conn: &Connection, legacy: bool| -> Vec<Vec<Value>> {
         let mut found = Vec::new();
         for table in tables {
             let mut statement = conn
@@ -204,11 +204,17 @@ fn a_version_2_file_with_rows_migrates_and_keeps_them() {
             let rows = statement
                 .query_map([], |row| (0..columns).map(|i| row.get(i)).collect())
                 .unwrap();
-            found.extend(rows.map(Result::unwrap));
+            for row in rows {
+                let mut row: Vec<Value> = row.unwrap();
+                if legacy && table == "device_index" {
+                    row.push(Value::Integer(0));
+                }
+                found.push(row);
+            }
         }
         found
     };
-    let before = dump(&lock(&db.writer));
+    let before = dump(&lock(&db.writer), true);
     assert_eq!(before.len(), 9);
     drop(db);
     assert_eq!(
@@ -219,7 +225,7 @@ fn a_version_2_file_with_rows_migrates_and_keeps_them() {
     let conn = crate::open_database(&dir.file()).unwrap();
     for _ in 0..2 {
         migrate_system(&conn, 6).unwrap();
-        assert_eq!(dump(&conn), before);
+        assert_eq!(dump(&conn, false), before);
     }
     drop(conn);
     let db = SystemDb::open(&dir.file()).unwrap();
@@ -522,7 +528,7 @@ fn an_invite_that_ran_out_makes_room_for_the_next() {
     run(
         &db,
         "UPDATE invite SET used_at=1, used_sha256=zeroblob(32) WHERE hex(pubkey) LIKE '20%'; \
-         INSERT INTO device_index SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '21%'",
+         INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '21%'",
     );
     invited(&db, 0x90, Role::Member);
     let cara = InviteScope::new(&db, CARA, CARAS);
@@ -564,7 +570,7 @@ fn only_an_unused_invite_is_withdrawn() {
     assert_eq!(joined, Ok(Ok(())));
     run(
         &db,
-        "INSERT INTO device_index SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '11%'; \
+        "INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '11%'; \
          UPDATE account SET state='active' WHERE login='login-18@example.org'",
     );
     for (target, why) in [
@@ -846,6 +852,35 @@ fn a_recovery_adds_one_device_and_revokes_the_others() {
     });
 }
 
+#[test]
+fn completion_is_account_scoped_and_survives_revocation() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    let bens = Joining::new(&db, BEN);
+    assert_eq!(annas.recovery_completed(NEW), Ok(false));
+    assert_eq!(annas.recovered_device(ANNAS, &[]), Ok(Ok(())));
+    assert_eq!(annas.recovery_completed(ANNAS), Ok(false));
+
+    assert_eq!(annas.recovered_device(NEW, &[UNKNOWN]), Ok(Ok(())));
+    assert_eq!(annas.recovery_completed(NEW), Ok(true));
+    assert_eq!(bens.recovery_completed(NEW), Ok(false));
+    assert_eq!(annas.recovery_completed(UNKNOWN), Ok(false));
+    assert_eq!(revoke(&db, NEW), Revoked::Now);
+    assert!(revoked(&db, NEW) && revoked(&db, UNKNOWN));
+    drop(db);
+
+    let db = SystemDb::open(&dir.file()).unwrap();
+    let annas = Joining::new(&db, ANNA);
+    assert_eq!(annas.recovery_completed(NEW), Ok(true));
+    assert_eq!(annas.recovery_completed(UNKNOWN), Ok(false));
+    assert_eq!(
+        annas.recovered_device(UNKNOWN, &[]),
+        Ok(Err(JoinRefusal::DeviceExists))
+    );
+    assert!(revoked(&db, UNKNOWN));
+}
+
 /// SCR-101, point 4: 0 to 16 ids.
 #[test]
 fn a_recovery_revokes_at_most_16_ids() {
@@ -862,6 +897,87 @@ fn a_recovery_revokes_at_most_16_ids() {
     });
     assert_eq!(annas.recovered_device(NEW, &ids[..16]), Ok(Ok(())));
     assert_eq!(count(&db, "device_index WHERE revoked=1"), 16);
+}
+
+#[test]
+fn new_recovery_confirms_only_its_own_revoked_candidate_positions() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    assert_eq!(revoke(&db, ANNAS_OTHER), Revoked::Now);
+    assert_eq!(revoke(&db, BENS), Revoked::Now);
+    let unconfirmed = DeviceId([0x55; 16]);
+    run(
+        &db,
+        "CREATE TRIGGER ignore_one_candidate BEFORE INSERT ON device_index
+         WHEN NEW.device_id = X'55555555555555555555555555555555'
+         BEGIN
+             SELECT RAISE(IGNORE);
+         END;",
+    );
+    let candidates = [BENS, ANNAS_OTHER, ANNAS, CARAS, UNKNOWN, ANNAS, unconfirmed];
+    assert_eq!(
+        annas.recovered_device_with_confirmations(NEW, &candidates),
+        Ok(Ok(0b11_0110))
+    );
+    assert!(revoked(&db, ANNAS) && revoked(&db, UNKNOWN));
+    assert!(!revoked(&db, CARAS));
+    assert!(db.device(unconfirmed).unwrap().is_none());
+    assert!(annas.recovery_completed(NEW).unwrap());
+    refused(&db, &Ok(Ok(0)), || {
+        annas.recovered_device_with_confirmations(NEW, &candidates)
+    });
+    let fresh = DeviceId([0x77; 16]);
+    refused(&db, &Ok(Err(JoinRefusal::DeviceExists)), || {
+        annas.recovered_device_with_confirmations(NEW, &[ANNAS_OTHER, fresh])
+    });
+    assert!(db.device(fresh).unwrap().is_none());
+}
+
+#[test]
+fn recovery_confirmation_uses_all_sixteen_positions() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    let mut candidates = vec![BENS; 17];
+    candidates[15] = UNKNOWN;
+    refused(&db, &Ok(Err(JoinRefusal::Shape)), || {
+        annas.recovered_device_with_confirmations(NEW, &candidates)
+    });
+    assert_eq!(
+        annas.recovered_device_with_confirmations(NEW, &candidates[..16]),
+        Ok(Ok(1 << 15))
+    );
+}
+
+#[test]
+fn failed_recovery_commit_yields_no_confirmation_and_rolls_back() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    run(
+        &db,
+        "CREATE TABLE recovery_commit_test(
+            account_uuid BLOB REFERENCES account(uuid) DEFERRABLE INITIALLY DEFERRED
+         );
+         CREATE TRIGGER fail_recovery_commit AFTER INSERT ON device_index
+         WHEN NEW.recovery_completed = 1
+         BEGIN
+             INSERT INTO recovery_commit_test VALUES(zeroblob(16));
+         END;",
+    );
+    refused(&db, &true, || {
+        annas
+            .recovered_device_with_confirmations(NEW, &[ANNAS, UNKNOWN])
+            .is_err()
+    });
+    assert!(!annas.recovery_completed(NEW).unwrap());
+    assert_eq!(count(&db, "recovery_commit_test"), 0);
+    run(&db, "DROP TRIGGER fail_recovery_commit");
+    assert_eq!(
+        annas.recovered_device_with_confirmations(NEW, &[ANNAS, UNKNOWN]),
+        Ok(Ok(0b11))
+    );
 }
 
 fn install() -> Install {
@@ -1355,7 +1471,7 @@ fn the_cost_of_joining() {
         &db,
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<247) \
          INSERT INTO account SELECT randomblob(16),'m'||i,'member','active',1,1,NULL,1 FROM n; \
-         INSERT INTO device_index SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'",
+         INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'",
     );
     time("64 invites, one call each", &mut || {
         for n in 0x10..0x10 + 64 {

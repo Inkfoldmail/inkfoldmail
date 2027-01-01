@@ -8,6 +8,6 @@ mod handlers;
 mod method;
 mod table;
 
-pub use handlers::{Limits, handle};
+pub use handlers::{Limits, handle, query_accounts};
 pub use method::AdminMethod;
 pub use table::{ADMIN_TABLE, Allowed, Reach, Refusal, judge, reaches};

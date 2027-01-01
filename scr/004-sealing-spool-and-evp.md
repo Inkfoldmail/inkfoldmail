@@ -357,7 +357,7 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 
 # Part b: an account's keys at the edge
 
-- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, for test installs and disposable test keys only, after an independent check and a delta check (Fable 5.2, on pull request 253) and the CTO's read of the whole. **Not reviewed by a cryptographer.** K-O2 stays open and is the CEO's; WB-09 blocks use with real mail
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, for test installs and disposable test keys only, after an independent check and a delta check (Fable 5.2, on pull request 253) and the CTO's read of the whole. **Not reviewed by a cryptographer.** K-O2 was reserved to the CEO on acceptance. For the delegated ruling of 2027-01-01, see [SCR-195](195-private-test-install-enrolment.md). WB-09 blocks use with real mail
 - **Amended on 2026-12-30, accepted by the CTO under the CEO's delegation:** K2: the slip is bounded by one frame's write limit, 5 seconds (*judgment*). A yes of `still_allowed` is good for one frame, is asked for as the last step before the frame is handed to the writer, and is never used again. The limit runs from that question. When it passes before a byte was offered, the question is asked again; later, the frame is dropped and the connection closed (card T17e1). The limit bounds what the vault offers: what the system has taken by then can still arrive after it. Not reviewed by a human cryptographer
 - **Amended on 2026-12-30, accepted by the CTO under the CEO's delegation:** "Cards of part b", the row of `edge-spool`: that the check is shown to run under the sandbox, with its list of calls, is a condition of that card's merge and not of its release. Its layer line is granted. Not reviewed by a human cryptographer
 - Author: drafter for the CTO (Opus 5.6), on the CTO's rulings of 2026-12-30. Changed the same day after a Fable 5.2 check ("accept after changes", on pull request 253) and his rulings on it
@@ -375,7 +375,7 @@ Today a `KeyBundle` that reaches the edge is dropped (`plan/status/T15d2b.md:31`
 
 **The cost: each new member needs an owner's signature on a new configuration, a restart of the edge, and after it one request by the member's app.** The app's first `Key/set` always comes before the pin, so that first bundle is always refused (`NoPin`). Pins without a restart, a pin that changes, and an answer to the vault are part c.
 
-**Two things block use in the real programs:** no program shows the AIK to the owner yet (K-O1, ruled, not built), and nobody can enrol there (K-O2, a question for the CEO). A test harness can go round both.
+**When part b was accepted, two things blocked use in the running programs:** no program showed the AIK to the owner (K-O1), and the vault's authority check blocked enrolment (K-O2). SCR-195 allows the single-edge disposable test-install exception following the delegated ruling.
 
 ## Decisions
 
@@ -642,7 +642,7 @@ Numbers are the CTO's to give. Each card is released by the CTO when it is writt
 
 ## The points of part b, as ruled by the CTO on 2026-12-30
 
-K-O2 is open and is the CEO's.
+K-O2 was reserved to the CEO when part b was accepted. On 2027-01-01 the CEO delegated it to Astra, who ruled the private disposable single-edge case in [SCR-195](195-private-test-install-enrolment.md). SCR-195 was accepted after independent Astra review.
 
 **K-O1. How the owner gets the AIK without the vault's word. No accepted text gives a way.** If the bytes come from the vault, a vault that is taken over at that moment enters its own key and reads all new mail for the member. B0.6 names this limit (E-1); the pin in a signed file only helps if the bytes come another way.
 
@@ -654,7 +654,7 @@ K-O2 is open and is the CEO's.
 
 *Ruled:* (a). A small card of the command-line client comes first. (b) could later be a second check. **The code of a device link must not be reused for this:** it holds the AIK, but also the link's secret. Until that card is built, only a harness that makes the AIK itself can set a pin.
 
-**K-O2. Nobody can enrol in the real program yet.** The vault answers `x:edgeUnreachable` to an enrolment, a link and a recovery until the edge's authority is known, and today nothing can say so (SCR-070, decision 7; `plan/tasks/T37.md:41`). Part b has no answer from the edge, so it changes nothing there. *Ruled:* **that stays so until the CEO has answered.** Only tests with a fake go through. The other way changes how a directive of his is read, so it is a question under "For the CEO". Nothing in this text and no card of it rests on the answer.
+**K-O2. The ruling at part b's acceptance.** The vault answers `x:edgeUnreachable` to an enrolment, a link and a recovery until the edge's authority is known, and today nothing can say so (SCR-070, decision 7; `plan/tasks/T37.md:41`). Part b has no answer from the edge, so it changes nothing there. *Ruled:* **that stays so until the CEO has answered.** Only tests with a fake go through. The other way changes how a directive of his is read, so it is a question under "For the CEO". Nothing in this text and no card of it rests on the answer.
 
 **K-O3. When the bundle is sent again.** *Ruled:* at the member's first request with a token after each start of the link. It is now occasion 2 of K2, and the login is no occasion.
 
@@ -676,7 +676,7 @@ K-O2 is open and is the CEO's.
 >
 > I recommend yes, because otherwise no test with real people joining can start before that part is built. If you say no, only automatic tests go on.
 
-Until he answers, it stays "no" (K-O2).
+The CEO delegated the question and the CTO ruled the case described in [SCR-195](195-private-test-install-enrolment.md). The running program keeps its existing refusal until SCR-195 is implemented.
 
 ### Told, and not agreed by him yet
 

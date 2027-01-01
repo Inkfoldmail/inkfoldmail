@@ -2,7 +2,7 @@
 
 What a client app needs from the server: how it connects, signs in, and reads and sends mail. For developers who have not read the
 specification. Implementation status as of 2027-01-01. The listener first merged at `b1e6bce4`. This
-guide also covers the staged Train 26 and extended Train 27 changes in the local integration tree.
+guide also covers the local integration through Train 29.
 
 > **Private test-install HTTPS is available.** With `test-install` and disposable keys, `vault-core` serves the routes marked **Test HTTPS**
 > below on the private network. Use an already enrolled test device. Public mode binds no client listener, and ordinary release startup
@@ -59,7 +59,7 @@ The [enrolment routes](#65-adding-a-device) answer over test HTTPS with the limi
    keywords, mailbox roles, which message is in which mailbox, the hour and the rough size. The edge handles ordinary mail in plaintext for a
    moment, so do not write "end-to-end encrypted" in the UI.
 2. **There is no "name and password" screen for a new device.** A password signs in only on a device that the account already lists. A new
-   device needs an invite, a link from another device, or the recovery words. The test server cannot complete enrolment ([6.5](#65-adding-a-device)).
+   device needs an invite, a link from another device, or the recovery words. First-device enrolment is wired for connected disposable private test installs ([6.5](#65-adding-a-device)).
    One exception is proposed: the web page has a login with name and password, and asks for a confirmation besides, the first time in each browser (16.0).
 3. **Use the shared Rust crates** and do not write this again: `inkfold-wire` (values and strict JSON), `inkfold-crypto`,
    `inkfold-envelope`, `inkfold-pgp` and `inkfold-keybundle`. There are no JavaScript or Swift bindings yet. Not in them yet: making a proof
@@ -330,15 +330,24 @@ The password only signs in. It does not decrypt mail. That takes a trusted devic
 ### 6.5 Adding a device
 
 The private test listener routes `POST /enrol/password/start`, `POST /enrol/account` and `POST /enrol/activate`.
-The listener uses the `NoEdge` authority. A request that reaches that check receives `503`
-(`urn:x-inkfoldmail:error:edgeUnreachable`). Successful first-device enrolment awaits the edge authority integration.
+A disposable private test install can proceed through the existing enrolment checks when its verified
+configuration has exactly one edge pin and the current authenticated EVP connection has flushed a
+compatible `Welcome`. A disconnect or replacement clears that authority until a qualifying connection
+is ready again. If the authority check is reached while unavailable, the server returns `503`
+(`urn:x-inkfoldmail:error:edgeUnreachable`). Public mode and restored or unconfirmed routes keep the
+private listener closed. The positive first-device flow through the real daemons still awaits its
+Linux verification. [T37e5](../../plan/status/T37e5.md) · [SCR-195](../../scr/195-private-test-install-enrolment.md)
 
 `GET /.well-known/inkfoldmail/enrol` returns a plain-text instruction to install the app and scan the code.
 `GET /.well-known/inkfoldmail/install` returns the stored descriptor bytes when available and `404` otherwise.
 The server leaves signature verification to the client.
 Operators still need to supply the descriptor. T44e1a exercises first-owner founding only in a disposable fixture.
-The operator founding command (T44e1), device linking and recovery remain pending. The listener serves
-[`Invite/set`](#128-administration) for authorized callers under the install scope.
+The operator founding command (T44e1), device linking and recovery remain pending. The shared HTTP
+`409 stateMismatch` response is implemented for future linking and recovery calls, separate from
+JMAP method errors. [Joining response contract](../../scr/205-joining-state-mismatch-response.md)
+
+The listener serves [`Invite/set` and `Account/query`](#128-administration) for authorized
+callers under the install scope.
 [Enrolment contract](../../scr/070-invites-and-enrolment.md) · [HTTP routes and checks](../../crates/vault-core/src/http/joining.rs) ·
 [Descriptor loading](../../crates/vault-core/src/callers/joining.rs) · [Enrolment HTTP tests](../../crates/vault-core/src/http/joining/tests.rs)
 
@@ -427,8 +436,8 @@ The body has exactly `using` and `methodCalls`. A call is `[name, arguments, cal
 
 - `using` lists the capabilities required by the calls. `EmailSubmission/*` uses `urn:ietf:params:jmap:submission`,
   `PushSubscription/*` uses `urn:ietf:params:jmap:core`, and the other account-scoped methods use `urn:x-inkfoldmail:crypto`.
-  [`Invite/set`](#128-administration) is install-scoped. Send `urn:x-inkfoldmail:admin` in `using` and `accountId: "install"`
-  in its arguments. A method called without its required capability returns `unknownMethod`.
+  [`Invite/set` and `Account/query`](#128-administration) are install-scoped. Send `urn:x-inkfoldmail:admin` in `using` and `accountId: "install"`
+  in their arguments. A method called without its required capability returns `unknownMethod`.
 - Calls run in order. **A refused call does not stop the next one.** So a request can be half done.
 - `createdIds` and references to earlier results (`#ids`, `#k1`) are refused. Send a second request instead.
 - When the answers so far are above 7,339,008 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request. A call that gets `requestTooLarge` as the first call of its request is itself too large: make it smaller.
@@ -701,8 +710,8 @@ The private test listener serves these methods for the caller's own account:
 - `Thread/get`, `Quota/get`, `EmailSubmission/get`, `EmailSubmission/set`
 - `Key/get` and `Device/get` with the crypto capability, on the caller's own account
 
-For installation administration it also serves [`Invite/set`](#128-administration) with the admin capability
-and `accountId: "install"`. An otherwise valid call to an unserved method returns `unknownMethod`.
+For installation administration it also serves [`Invite/set` and `Account/query`](#128-administration)
+with the admin capability and `accountId: "install"`. An otherwise valid call to an unserved method returns `unknownMethod`.
 [Startup wiring](../../crates/vault-core/src/clients.rs) · [Method dispatch](../../crates/vault-core/src/methods.rs)
 
 ## 10. Reading mail
@@ -1088,7 +1097,9 @@ Send `ids: null` for every device present in both account stores, including revo
 A complete method answer above 8,388,608 bytes returns `requestTooLarge` ([SCR-187](../../scr/187-device-get-test-install.md)).
 Clients can request fewer properties or pass a subset of known ids.
 
-**`Device/set`**: `update` with `encName`; error `notFound`. It cannot add a device.
+**`Device/set`** is implemented on the private test-install TLS listener with disposable data ([T47b4b](../../plan/status/T47b4b.md)).
+Send `update` with `encName` to rename a stored device. Set it to `null` to clear the name or omit it to leave the name as it is.
+An id without a device row in the caller's account database returns `notFound`. The whole batch uses one transaction. After a `serverFail`, read the stored names again before retrying. [SCR-200](../../scr/200-device-set-test-install.md)
 
 ```json
 ["Device/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["encName","created","revoked"]},"c0"]
@@ -1230,11 +1241,16 @@ optional `create` entries with `accountUuid`, `inviteKey`, `login`, `role`, `quo
 `outboundPerDay` and `expiresIn` (1 to 86,400 seconds), or `destroy` with unused invite account IDs.
 A created entry returns its account ID and expiry in Unix seconds. An invalid server clock gives
 `serverFail`. This listener requires a native device access token and DPoP proof. A browser
-cookie alone receives the HTTP 401 DPoP challenge. [Section 6.5](#65-adding-a-device) covers the
-`NoEdge` refusal when the recipient tries to enrol.
+cookie alone receives the HTTP 401 DPoP challenge. Issuing an invite and using it on a device are separate operations.
+[Section 6.5](#65-adding-a-device) gives the live-edge requirement for the recipient.
 
-The administration design also covers `Account/*`, `Domain/*`, `Address/*`, `Device/revoke` for other
-accounts, `AuditLog/query`, `OrgRecovery/*` and `Install/*`. These methods await their runtime joins.
+Private test installs also serve `Account/query` with the same capability and install scope.
+The optional `position` (default 0) and `limit` (1–256, default 256) page ordered account IDs.
+The result contains `accountId`, `position`, `ids` and `total`. Owners and administrators
+see the installation's IDs and total. Members see only their own ID and a total of one.
+
+`Account/get`, `Account/set`, `Account/offboard`, `Domain/*`, `Address/*`, `Device/revoke` for
+other accounts, `AuditLog/query`, `OrgRecovery/*` and `Install/*` await their runtime joins.
 The specification plans three roles:
 
 | | Owner | Admin | Member |
@@ -1282,10 +1298,10 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 | How `threadHint` is computed | Show each message as a conversation of its own, or use test hints |
 | Permanent delete | Offer Trash |
 | Stored sent copies, drafts and import | 11.4 |
-| Completing enrolment, device link, recovery, reset | Mock successful flows. For the reachable enrolment routes and their limits, see 6.5 |
+| Completing enrolment, device link, recovery, reset | See 6.5 for the connected test-install enrolment path. Mock device link, recovery and reset |
 | A place for the keys that open old mail on a new device | Nothing. A new device could not read old mail yet |
 | The push relay | Poll `/changes` over JMAP while the app is open |
-| Administration beyond `Invite/set`, and making an alias | Use mocks for these screens |
+| Administration beyond `Invite/set` and `Account/query`, and making an alias | Use mocks for these screens |
 | When an unused upload expires | Create the submission right after the upload |
 | The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
 | How a device signs in after its certificate has run out (public mode) | Draw the screen only |
@@ -1311,7 +1327,8 @@ Use mocks for the remaining flows and for screens that need unimplemented client
 | Aliases: list, label, switch off | yes, with test labels |
 | "Revoked", "suspended", "server unavailable" and "failed its check" | yes. Build these early |
 | Create or withdraw an invite | Use `Invite/set` on the test listener with an owner or administrator |
-| Complete enrolment, recovery, remaining administration, push set-up | drawings only |
+| Complete enrolment | Test only within the disposable private boundary in 6.5. The real-daemon witness is pending |
+| Recovery, remaining administration, push set-up | drawings only |
 
 Build the mock strict: it should refuse unknown members, a second use of a proof, a request above 1,048,576 bytes and more than 256 entries,
 and now and then answer `use_dpop_nonce`. That shows early what the real server will refuse.
@@ -1340,7 +1357,7 @@ without which they do not open. On a shared computer the member chooses that not
 
 | Step | What happens | State |
 |---|---|---|
-| **The first device** | The owner makes an invite. The member scans it in an app (or uses the command-line client). The app makes the account key and shows 24 recovery words. This cannot be done on the page | Planned flow. The test listener has the routes and cannot complete enrolment (6.5) |
+| **The first device** | The owner makes an invite. The member scans it in an app (or uses the command-line client). The app makes the account key and shows 24 recovery words. This cannot be done on the page | Planned flow. The private test listener has the routes and requires the live single-edge connection. The real-daemon witness is pending (6.5) |
 | **Another app** | An app that is already in shows a QR code. The new one scans it, the member types the password, and the first hands over the account key, encrypted. The server passes it on and cannot open it | **Open** (6.5) |
 | **Signing in on an app again** | The password, on a device that the account lists | Server calls available over **Test HTTPS** (6.1) |
 | **Switching the page on** | Off at first. The member switches it on in an app, after reading what it costs | **Proposed** |

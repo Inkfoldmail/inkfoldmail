@@ -178,11 +178,11 @@ fn account_uri(value: &str) -> Option<String> {
     (fits && value.contains(':')).then(|| value.to_owned())
 }
 
-fn edge_v4(value: &str) -> Option<Ipv4Addr> {
+pub(crate) fn edge_v4(value: &str) -> Option<Ipv4Addr> {
     value.parse().ok().filter(|a| is_public_ipv4(*a))
 }
 
-fn edge_v6(value: &str) -> Option<Ipv6Addr> {
+pub(crate) fn edge_v6(value: &str) -> Option<Ipv6Addr> {
     value.parse().ok().filter(|a| is_public_ipv6(*a))
 }
 

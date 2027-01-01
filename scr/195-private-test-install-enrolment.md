@@ -54,6 +54,12 @@ The runtime join owns the narrow startup, client and edge join code in `vault-co
 
 Existing loopback fake-edge and fake-auth tests remain regression evidence for their own behavior. They do not substitute for running the daemons in the first-owner witness. T44e1 is needed for evidence that starts at the operator's `init` command. T51n is needed for evidence using the member's enrolment client. Neither is required to prove the server path with a generated founding fixture.
 
+## A1. Disposable witness dependencies and fixture reads
+
+Accepted by the CTO on 2027-01-01 after independent Astra review. The witness may add one development-only workspace dependency from `inkfold-testkit` to `inkfold-signed` to use the canonical `ENROLMENT_BINDING` label and its existing signing helpers. Record the same edge in the layer rules and lockfile. This adds no package, feature, production edge or reverse dependency.
+
+After both vault daemons stop, the witness may use existing typed fixture reads against the generated databases under the original DATA then LOGINS locks. This is a read of a disposable test install by its fixture. The amendment adds no production access or account grants.
+
 ## Production prerequisite and present status
 
 A production authority decision still needs an accepted snapshot acknowledgement and freshness contract with defined behavior for revocation, restoration and reconciliation. ADR-016 remains proposed, and SCR-087's proposed audit head covers different evidence. The edge's half of enrolment, recovery release conditions and all real-account and real-mail gates remain in force. This proposal authorizes no real account, release behavior or live operation.

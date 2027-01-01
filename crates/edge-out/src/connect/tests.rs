@@ -1,7 +1,8 @@
 use std::cell::RefCell;
-use std::future::{Ready, ready};
+use std::future::{Ready, pending, ready};
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+use std::pin::pin;
 
 use tokio::time::{Instant, advance};
 
@@ -104,6 +105,28 @@ async fn a_connect_ends_at_30_s_and_not_before() {
     let ended = timeout(Duration::from_secs(60), connect).await.unwrap();
     assert_eq!(ended.unwrap(), Err(NoConnection::TimedOut));
     assert_eq!(began.elapsed(), Duration::from_secs(30));
+}
+
+/// The bound is on the way that `mail` and `policy` take, not only in `bounded`.
+#[tokio::test(start_paused = true)]
+async fn a_connect_of_mail_and_of_the_policy_fetch_ends_at_30_s() {
+    let address: IpAddr = "2a00::4".parse().unwrap();
+    let never = |_| pending::<io::Result<()>>();
+    for port in [25, 443] {
+        let began = Instant::now();
+        let mut connect = pin!(async {
+            match port {
+                25 => mail_by(address, &[], never).await,
+                _ => policy_by(address, &[], never).await,
+            }
+        });
+        let early = timeout(Duration::from_millis(29_999), &mut connect).await;
+        assert!(early.is_err(), "{port}");
+        // The second bound is the test's own: without one of ours it would not end.
+        let ended = timeout(Duration::from_secs(60), connect).await.unwrap();
+        assert_eq!(ended, Err(NoConnection::TimedOut), "{port}");
+        assert_eq!(began.elapsed(), Duration::from_secs(30), "{port}");
+    }
 }
 
 #[tokio::test]

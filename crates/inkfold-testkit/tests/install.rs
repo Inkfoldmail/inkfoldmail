@@ -43,9 +43,9 @@ mod tests {
     };
 
     /// Positive login through the two real vault daemons in the disposable install (T31a4).
-    mod login {
-        include!("install/login.rs");
-    }
+    // Rustfmt and rustc resolve the inline module from different directories.
+    #[path = "../tests/login.rs"]
+    mod login;
 
     #[test]
     #[ignore = "root, on a machine that is thrown away"]

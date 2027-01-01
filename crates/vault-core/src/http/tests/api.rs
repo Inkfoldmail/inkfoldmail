@@ -73,6 +73,8 @@ struct Behind {
     login: Mutex<Option<String>>,
     /// The length of the text in the answer to `Quota/get`.
     long: Mutex<usize>,
+    /// The same for `Key/get`, which answers `{}` while it is 0.
+    later: Mutex<usize>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -81,6 +83,7 @@ impl Behind {
         Arc::new(Self {
             login: Mutex::new(Some("alice".into())),
             long: Mutex::default(),
+            later: Mutex::default(),
             calls: Mutex::default(),
         })
     }
@@ -100,6 +103,10 @@ impl Behind {
 
     fn long(&self, bytes: usize) {
         *self.long.lock().unwrap() = bytes;
+    }
+
+    fn later(&self, bytes: usize) {
+        *self.later.lock().unwrap() = bytes;
     }
 
     async fn vault(self: &Arc<Self>) -> Vault {
@@ -159,6 +166,10 @@ impl Handlers for OfOne {
         let mut answer = BTreeMap::new();
         if call.method() == Method::QuotaGet {
             answer.insert("x", "a".repeat(*self.0.long.lock().unwrap()));
+        }
+        let later = *self.0.later.lock().unwrap();
+        if call.method() == Method::KeyGet && later > 0 {
+            answer.insert("x", "a".repeat(later));
         }
         Answer::of(&answer).map_err(|_| MethodErrorType::ServerFail)
     }
@@ -533,7 +544,7 @@ fn a_refused_set_behind_a_long_answer_has_changed_nothing() {
         let vault = behind.vault().await;
         for (written, rest, ran) in [
             (
-                8_388_608,
+                7_339_008,
                 [
                     r#"["Mailbox/set",{},"c0"]"#.into(),
                     error("requestTooLarge"),
@@ -541,7 +552,7 @@ fn a_refused_set_behind_a_long_answer_has_changed_nothing() {
                 true,
             ),
             (
-                8_388_609,
+                7_339_009,
                 [error("requestTooLarge"), error("requestTooLarge")],
                 false,
             ),
@@ -556,6 +567,165 @@ fn a_refused_set_behind_a_long_answer_has_changed_nothing() {
             let set = format!("MailboxSet {ACCOUNT}");
             assert_eq!(behind.calls().contains(&set), ran, "{written}");
         }
+    });
+}
+
+/// SCR-143. The most bytes of entries behind which a call still runs, and the answer of one call at its largest.
+const AT_THE_BOUND: usize = 7_339_008;
+const FULL: usize = 8_388_608;
+/// The bytes of an answer besides its text, and of an entry of `Quota/get` with the id `c0` besides it.
+const ANSWER_AROUND: usize = r#"{"x":""}"#.len();
+const ENTRY_AROUND: usize = r#"["Quota/get",{"x":""},"c0"]"#.len();
+
+/// The entry whose answer has a text of this length.
+fn long_entry(name: &str, text: usize, id: &str) -> String {
+    format!(r#"["{name}",{{"x":"{}"}},"{id}"]"#, "a".repeat(text))
+}
+
+#[test]
+fn the_call_that_would_not_fit_is_refused_and_its_repeat_is_answered() {
+    let (quota, key) = (call("Quota/get", ACCOUNT, ""), call("Key/get", ACCOUNT, ""));
+    on_loopback(async {
+        let behind = Behind::new();
+        behind.long(FULL - ENTRY_AROUND);
+        behind.later(FULL - ANSWER_AROUND);
+        let vault = behind.vault().await;
+        let account = |call| format!("{call} {ACCOUNT}");
+
+        let reply = vault.ask_bytes(&post(&asking(&[&quota, &key]))).await;
+        let first = long_entry("Quota/get", FULL - ENTRY_AROUND, "c0");
+        assert_eq!(first.len(), FULL);
+        let expected = answered(&format!("{first},{}", error("requestTooLarge")));
+        assert!(reply == expected, "{}", reply.status);
+        assert_eq!(behind.calls(), ["login", "QuotaGet"].map(account));
+
+        let reply = vault.ask_bytes(&post(&asking(&[&key]))).await;
+        let alone = long_entry("Key/get", FULL - ANSWER_AROUND, "c0");
+        assert!(reply == answered(&alone), "{}", reply.status);
+        assert_eq!(behind.calls(), ["login", "KeyGet"].map(account));
+    });
+}
+
+/// SCR-143, section 2: the entries at the bound, one more full answer, fourteen refused calls, and call ids that
+/// take what is left of the largest request.
+#[test]
+fn the_longest_body_fits_its_share() {
+    // The first id is short, since it stands in the entries at the bound. The last takes the rest of the request.
+    let ids = |filler: &str| -> Vec<String> {
+        let mut ids: Vec<String> = (0..16).map(|n| format!("c{n}")).collect();
+        ids[15].push_str(filler);
+        ids
+    };
+    let body = |ids: &[String]| {
+        let calls: Vec<String> = ids
+            .iter()
+            .enumerate()
+            .map(|(n, id)| {
+                let name = if n == 1 { "Key/get" } else { "Quota/get" };
+                call(name, ACCOUNT, "").replace(r#""c0""#, &format!(r#""{id}""#))
+            })
+            .collect();
+        asking(&calls.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let filler = "i".repeat(LARGEST - body(&ids("")).len());
+    let ids = ids(&filler);
+    let request = body(&ids);
+    assert_eq!(request.len(), LARGEST);
+    on_loopback(async {
+        let behind = Behind::new();
+        behind.long(AT_THE_BOUND - ENTRY_AROUND);
+        behind.later(FULL - ANSWER_AROUND);
+        let vault = behind.vault().await;
+        let reply = vault.ask_bytes(&post(&request)).await;
+
+        let first = long_entry("Quota/get", AT_THE_BOUND - ENTRY_AROUND, "c0");
+        assert_eq!(first.len(), AT_THE_BOUND);
+        let mut entries = vec![first, long_entry("Key/get", FULL - ANSWER_AROUND, "c1")];
+        entries.extend(
+            ids[2..]
+                .iter()
+                .map(|id| error("requestTooLarge").replace("c0", id)),
+        );
+        let expected = answered(&entries.join(","));
+        assert!(expected.body.len() <= 16_777_216);
+        assert_eq!(reply.status, expected.status);
+        assert_eq!(reply.body.len(), expected.body.len());
+        assert!(reply == expected);
+        let ran = ["login", "QuotaGet", "KeyGet"].map(|call| format!("{call} {ACCOUNT}"));
+        assert_eq!(behind.calls(), ran);
+    });
+}
+
+#[test]
+fn a_set_that_ran_keeps_its_entry_in_front_of_long_calls() {
+    let calls = ["Mailbox/set", "Quota/get", "Key/get", "Quota/get"].map(|n| call(n, ACCOUNT, ""));
+    on_loopback(async {
+        let behind = Behind::new();
+        // With the entry of the `/set`, past the bound.
+        behind.long(AT_THE_BOUND);
+        behind.later(FULL - ANSWER_AROUND);
+        let vault = behind.vault().await;
+        let request = post(&asking(&calls.each_ref().map(String::as_str)));
+        let reply = vault.ask_bytes(&request).await;
+        let entries = [
+            r#"["Mailbox/set",{},"c0"]"#.to_owned(),
+            long_entry("Quota/get", AT_THE_BOUND, "c0"),
+            error("requestTooLarge"),
+            error("requestTooLarge"),
+        ];
+        assert!(reply == answered(&entries.join(",")), "{}", reply.status);
+        let ran = ["login", "MailboxSet", "QuotaGet"].map(|call| format!("{call} {ACCOUNT}"));
+        assert_eq!(behind.calls(), ran);
+    });
+}
+
+/// SCR-143, premise 1: the sum counts a call id once, as the request holds it.
+#[test]
+fn a_written_call_id_is_no_longer_than_it_was_sent() {
+    // As sent, and as written back.
+    let ids = [
+        ("é", "é"),
+        ("😀", "😀"),
+        (r"\u00e9", "é"),
+        (r"\ud83d\ude00", "😀"),
+        (r"\/", "/"),
+        (r"\u000a", r"\n"),
+        (r"\u0001", r"\u0001"),
+    ];
+    let quota = |id: &str| call("Quota/get", ACCOUNT, "").replace(r#""c0""#, &format!(r#""{id}""#));
+    on_loopback(async {
+        let vault = Behind::new().vault().await;
+        let calls = ids.map(|(sent, _)| quota(sent));
+        let request = post(&asking(&calls.each_ref().map(String::as_str)));
+        let entries = ids.map(|(sent, written)| {
+            assert!(written.len() <= sent.len(), "{sent}");
+            format!(r#"["Quota/get",{{"x":""}},"{written}"]"#)
+        });
+        assert_eq!(
+            vault.ask_bytes(&request).await,
+            answered(&entries.join(","))
+        );
+        for raw in ["\u{1}", "\n", "\u{1f}"] {
+            let reply = vault.ask_bytes(&post(&asking(&[&quota(raw)]))).await;
+            assert_eq!(reply, refused("notJSON"), "{raw:?}");
+        }
+    });
+}
+
+#[test]
+fn an_answer_that_passes_what_is_left_of_the_share_is_a_fault() {
+    let calls = ["Quota/get", "Key/get"].map(|n| call(n, ACCOUNT, ""));
+    on_loopback(async {
+        let behind = Behind::new();
+        behind.long(AT_THE_BOUND - ENTRY_AROUND);
+        behind.later(9_500_000);
+        let vault = behind.vault().await;
+        let request = post(&asking(&calls.each_ref().map(String::as_str)));
+        let reply = vault.ask_bytes(&request).await;
+        assert!(reply.status == fault().status, "{}", reply.status);
+        assert!(reply.body == fault().body);
+        let ran = ["login", "QuotaGet", "KeyGet"].map(|call| format!("{call} {ACCOUNT}"));
+        assert_eq!(behind.calls(), ran);
     });
 }
 

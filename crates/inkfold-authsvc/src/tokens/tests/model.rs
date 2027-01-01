@@ -111,6 +111,10 @@ enum Event {
     Thief(Theft),
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a thing that the client remembers"
+)]
 struct World {
     vault: Store,
     now: u64,

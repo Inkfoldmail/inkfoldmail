@@ -421,6 +421,7 @@ fn a_step_that_was_not_stored_gives_no_answer() {
 /// What a thief with the device's key and its pair does (SCR-091, "What the model shows"). At the end the device sends its
 /// own token, 120 s and 121 s later.
 #[test]
+#[allow(clippy::too_many_lines, reason = "the table of SCR-091, row by row")]
 fn inv_4_a_theft_before_a_logout_is_still_reused() {
     type Theft = fn(&mut Store, &Pair);
     // Whether the device is revoked after 120 s and after 121 s.

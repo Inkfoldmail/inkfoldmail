@@ -859,6 +859,8 @@ async fn inv_7_no_id_address_or_key_in_the_log() {
         secrets.push(format!("{:08x}", u32::from_be_bytes([id[0]; 4])));
         secrets.push(format!("{:08X}", u32::from_be_bytes([id[0]; 4])));
         secrets.push(u128::from_be_bytes(id).to_string());
+        secrets.push(u64::from_be_bytes([id[0]; 8]).to_string());
+        secrets.push(u32::from_be_bytes([id[0]; 4]).to_string());
         secrets.push(format!("{0}, {0}", id[0]));
         secrets.push(format!("{0:x}, {0:x}", id[0]));
     }

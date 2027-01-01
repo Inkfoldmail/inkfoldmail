@@ -196,7 +196,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | `392-t20d1a` | 278 | merged (278); the operator's group is 47205 (T20, OP-33) |
 | [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | `461-t20d1b` | 330 | merged (330, in train 10); released by the CTO on 2026-12-30 ([status](../plan/status/T20d1b.md)) |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | `474-t20d2` | 343 | merged (343, in train 15); T20d1b is merged (330, in train 10); T32b2 (merged, 273) and T32f (merged, 297) are done; SCR-110 is accepted (T20, OP-34) |
-| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | `562-t20d3` | 413 | merged (413, in train 25) ([status](../plan/status/T20d3.md)); it calls `with_push` only after the store call of SCR-159, point 2, has merged (SCR-159, point 3) |
+| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | `562-t20d3` | 413 | merged (413, in train 25) ([status](../plan/status/T20d3.md)); it calls `with_push` only after the store call of SCR-159, point 2, has merged (SCR-159, point 3); T26c2f owns the later push route join |
 | [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | `470-t20d3a` | 336 | merged (336, in train 11); released by the CTO on 2026-12-31 ([status](../plan/status/T20d3a.md)) |
 | [T20d3c](../plan/tasks/T20.md#t20d3c-measure-the-idle-vault-at-250-accounts) | server-side startup, RSS and idle CPU at 250 accounts (B1.3, T20d3 test 12) | `598-t20d3c` | 434 | open ([status](../plan/status/T20d3c.md)); in train 26, train checks pending; 250-account hosted Linux fixture passed on x86-64 and arm64 |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
@@ -263,6 +263,7 @@ with #413, #417, #419, #422, #424, #425 and #427.
 | [T26c2b](../plan/tasks/T26.md) | push: `PushSubscription/get` and `/set` | `552-t26c2b` | 401 | merged (401, in train 22) ([status](../plan/status/T26c2b.md)); SCR-159 is accepted (2027-01-01); not reachable before T20d3 and the store call of SCR-159, point 2 |
 | [T26c2c](../plan/tasks/T26.md) | push: the sink, the loop and the registration (outline) | none | none | waits for T26b, T26c2a, T20d2 (merged, 343, in train 15); O-31 for a real install; T27c for the relay's address |
 | [T26c2d](../plan/tasks/T26.md#t26c2d-the-create-and-the-destroy-of-a-push-subscription-in-one-transaction-store) | push: create and destroy in one store transaction | `581-t26c2d` | 422 | merged (422, in train 25) ([status](../plan/status/T26c2d.md)); SCR-159 and SCR-179 accepted and T26c2b merged |
+| [T26c2e](../plan/tasks/T26.md#t26c2e-pushsubscriptionset-uses-the-one-call-jmap) | push: serialize the reply within the transaction and notify the queue after commit | `601-t26c2e` | none | built and reviewed after train 25; SCR-183 accepted; startup follows in T26c2f ([status](../plan/status/T26c2e.md)) |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
@@ -457,7 +458,7 @@ here, so the heading stands for every split.
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b7 and T22d into T22d1 to T22d4, T22d4 into T22d4a to T22d4d. The card on `main` still
   has T22b and T22d as one row each. T22c was closed after T22c1: nothing was left for it.
-- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b, T26c2c and T26c2d by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
+- **T26** is split into T26a, T26b, T26c1, T26c2a, T26c2b, T26c2c, T26c2d and T26c2e by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) is
   split into T27c1 to T27c3 by its card. T27d (the audit record) is named in T27b's card and has no card yet. T27e (a log on

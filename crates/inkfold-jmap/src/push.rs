@@ -59,12 +59,12 @@ pub fn get(
 }
 
 /// `PushSubscription/set` for the calling `device`. `standing` are the devices of the account that are not
-/// revoked. The create runs first, then the destroys (SCR-061, 1.5).
+/// revoked. The create and destroy use one write transaction (SCR-061, 1.5). The reply is serialized
+/// before commit and the port is notified after commit.
 ///
 /// # Errors
-/// `forbidden` if `standing` has not `device`: nothing is done then (INV-4). Else a failure of the store. A
-/// failure in a destroy leaves the create of the same call done: the store's calls are transactions of their
-/// own (SCR-159).
+/// `forbidden` if `standing` has not `device`: nothing is done then (INV-4). Also reports store
+/// failures and `serverFail` if the reply cannot be serialized.
 pub fn set(
     call: PushSet,
     handle: &AccountHandle,
@@ -77,45 +77,52 @@ pub fn set(
         return Err(MethodErrorType::Forbidden);
     }
     let own = DeviceId(device);
-    let mut answer = PushSetAnswer {
-        account_id: call.account_id,
-        created: BTreeMap::new(),
-        not_created: BTreeMap::new(),
-        destroyed: Vec::new(),
-        not_destroyed: BTreeMap::new(),
+    let (creation, new) = call.create.into_iter().flatten().next().unzip();
+    let ids: BTreeSet<_> = call.destroy.into_iter().flatten().collect();
+    let destroy_own = ids.contains(&own);
+
+    let answer = |destroyed: bool| {
+        Answer::of(&PushSetAnswer {
+            account_id: call.account_id,
+            created: creation
+                .into_iter()
+                .map(|id| (id, PushObject { id: own }))
+                .collect(),
+            not_created: BTreeMap::new(),
+            destroyed: destroyed.then_some(own).into_iter().collect(),
+            not_destroyed: ids
+                .into_iter()
+                .filter(|id| !destroyed || *id != own)
+                .map(|id| (id, SetError::Only(SetErrorName::NotFound)))
+                .collect(),
+        })
+        .ok()
     };
-    // The wire type holds at most one.
-    for (creation, new) in call.create.into_iter().flatten() {
-        let bytes = &new.handle.0;
-        handle
-            .set_push_handle(device, &PushHandle::new(bytes), now, standing)
-            .map_err(|error| match error {
-                // The store asks the same list as the guard above, so this cannot come. Kept so that a change of the
-                // guard is not a `serverFail`.
-                StoreError::NoSuchDevice => MethodErrorType::Forbidden,
-                other => store_failed(other),
-            })?;
-        // With a full queue the row is kept, and the next `set` or the next mail binds (OP-5).
-        port.bind(device, bytes, now).ok();
-        answer.created.insert(creation, PushObject { id: own });
+
+    if new.is_none() && !destroy_own {
+        return answer(false).ok_or(MethodErrorType::ServerFail);
     }
-    let mut seen = BTreeSet::new();
-    for id in call.destroy.into_iter().flatten() {
-        if !seen.insert(id) {
-            continue;
-        }
-        let mut was_there = false;
-        if id == own {
-            was_there = handle.push_handle(device).map_err(store_failed)?.is_some();
-            handle.delete_push_handle(device).map_err(store_failed)?;
-            port.forget(&device);
-        }
-        if was_there {
-            answer.destroyed.push(id);
-        } else {
-            let error = SetError::Only(SetErrorName::NotFound);
-            answer.not_destroyed.insert(id, error);
-        }
+    let stored = new.as_ref().map(|new| PushHandle::new(&new.handle.0));
+    let written = handle
+        .change_push_handle(
+            device,
+            stored.as_ref().map(|handle| (handle, now)),
+            destroy_own,
+            standing,
+            |changed| answer(changed.destroyed),
+        )
+        .map_err(|error| match error {
+            StoreError::NoSuchDevice => MethodErrorType::Forbidden,
+            other => store_failed(other),
+        })?
+        .ok_or(MethodErrorType::ServerFail)?;
+
+    if let Some(new) = new {
+        // With a full queue the next `set` or the next mail can bind (T26c2b, OP-5).
+        port.bind(device, &new.handle.0, now).ok();
     }
-    Answer::of(&answer).map_err(|_| MethodErrorType::ServerFail)
+    if destroy_own {
+        port.forget(&device);
+    }
+    Ok(written)
 }

@@ -12,6 +12,6 @@ mod dns;
 #[cfg(unix)]
 pub mod install;
 
-pub use certificate::certificate;
+pub use certificate::{Signed, certificate, signed_certificate};
 pub use clock::FakeClock;
 pub use dns::{Answer, FakeDns, Question, Record, Records, reverse};

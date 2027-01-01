@@ -1082,9 +1082,12 @@ dependencies = [
  "inkfold-evp",
  "inkfold-mta",
  "inkfold-smtp-codec",
+ "inkfold-testkit",
  "proptest",
+ "rustls",
  "sha2 0.11.3",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

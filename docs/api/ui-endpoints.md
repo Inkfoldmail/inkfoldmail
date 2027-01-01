@@ -716,8 +716,8 @@ The private test listener serves these methods for the caller's own account:
 
 For installation administration it also serves [`Invite/set` and `Account/query`](#128-administration)
 with the admin capability and `accountId: "install"`. An authorized own-account call to an unserved method returns `unknownMethod`.
-`Key/set` and `Device/revoke` have entries in routing tables and appear in account-isolation tests. The private listener
-has no handlers for these methods in this candidate.
+`Key/set` and `Device/revoke` have test-only dispatcher implementations in the local Train 30 staging.
+The private TLS listener returns `unknownMethod` for an authorized own-account call to either method.
 [Startup wiring](../../crates/vault-core/src/clients.rs) · [Method dispatch](../../crates/vault-core/src/methods.rs)
 
 ## 10. Reading mail

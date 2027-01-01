@@ -13,6 +13,7 @@ use inkfold_obs::error;
 const NAME: &str = "socket";
 /// Constants of the edge image (SCR-059, S5). The group of each process has the number of its UID.
 pub const EDGE_SMTPD: u32 = 47_101;
+pub const EDGE_OUT: u32 = 47_102;
 pub const EDGE_KEYD: u32 = 47_104;
 pub const EDGE_SPOOL: u32 = 47_105;
 /// All twelve bits: the owner makes and removes files, the group passes through, nobody else gets in.

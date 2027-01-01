@@ -19,6 +19,7 @@ use crate::vault::Vault;
 mod attempts;
 mod keys;
 mod link;
+mod out;
 mod port;
 mod receive;
 mod routes;
@@ -38,13 +39,14 @@ mod vault;
 /// The name of the binary, in the log and in a refusal.
 const NAME: &str = "edge-spool";
 
-/// The root of the spool, the folders of the Directory and of the accounts' keys, and those of its own socket and of `edge-keyd`'s (SCR-059,
+/// The root of the spool, the folders of the Directory and of the accounts' keys, and those of its own two sockets and of `edge-keyd`'s (SCR-059,
 /// S1; SCR-084; SCR-088; SCR-004, part b, K5). The deployment makes them.
 const SPOOL: &str = "/var/spool/inkfoldmail";
 const ROUTES: &str = "/var/lib/inkfoldmail/routes";
 const KEYS: &str = "/var/lib/inkfoldmail/keys";
 const SOCKET: &str = "/run/inkfoldmail/spool-smtpd";
 const KEYD: &str = "/run/inkfoldmail/keyd-spool";
+const OUT: &str = "/run/inkfoldmail/spool-out";
 
 /// The limits of the listener (card T15g1, "Limits"; SCR-107 for the number of connections and the wait between two
 /// staging frames). To be measured with card T12c4.
@@ -76,6 +78,7 @@ fn main() -> ExitCode {
         keys: Path::new(KEYS),
         socket: Path::new(SOCKET),
         keyd: Some(Path::new(KEYD)),
+        out: Some(Path::new(OUT)),
         vault_port,
     };
     let abi = match sandbox::confine(&view) {
@@ -95,10 +98,15 @@ fn main() -> ExitCode {
     }
     // Steps 6 and 7. The socket is bound once `run` holds the lock of the spool.
     let socket = || socket::bind(Path::new(SOCKET), socket::EDGE_SPOOL, socket::EDGE_SMTPD);
+    let out = service::Out {
+        uid: socket::EDGE_OUT,
+        socket: Box::new(|| socket::bind(Path::new(OUT), socket::EDGE_SPOOL, socket::EDGE_OUT)),
+    };
     // Nothing reads it yet: the error line of a refusal is the alert (card T15k, deliverable 6).
     let registry = Registry::default();
     // A panic of this thread ends like a stop, or its line could be lost (card T27e).
-    let run = AssertUnwindSafe(|| service::run(settings, &registry, socket, vault, pending()));
+    let run =
+        AssertUnwindSafe(|| service::run(settings, &registry, socket, Some(out), vault, pending()));
     match catch_unwind(run) {
         Ok(end) => service::finish(end),
         Err(_) => stop::end_process(),
@@ -240,6 +248,8 @@ mod tests {
             ),
         );
         assert_eq!(keys, Path::new("/var/lib/inkfoldmail/keys"));
+        assert_eq!(OUT, "/run/inkfoldmail/spool-out");
+        assert_eq!(socket::EDGE_OUT, 47_102);
         let pins: Vec<_> = pins.iter().map(|pin| (pin.account, pin.aik)).collect();
         assert_eq!((pins, config_version), (vec![([3; 16], [4; 32])], 11));
         assert_eq!(root, Path::new("/var/spool/inkfoldmail"));

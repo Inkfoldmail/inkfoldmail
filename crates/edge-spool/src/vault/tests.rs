@@ -896,6 +896,7 @@ fn a_daemon_that_never_answers_holds_up_the_listener_for_s_and_no_longer() {
             settings,
             &inkfold_obs::Registry::default(),
             bind,
+            None,
             connector,
             async { drop(told.await) },
         )

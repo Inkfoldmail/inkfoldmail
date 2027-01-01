@@ -92,6 +92,7 @@ fn the_program() {
         settings,
         &inkfold_obs::Registry::default(),
         socket,
+        None,
         service::tests::NoVault,
         std::future::pending(),
     ));

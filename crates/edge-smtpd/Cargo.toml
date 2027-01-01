@@ -9,6 +9,8 @@ inkfold-authcheck = { path = "../inkfold-authcheck" }
 inkfold-classify = { path = "../inkfold-classify" }
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }
+# Card T33c (SCR-004, part b): the check of an account's KeyBundle.
+inkfold-keybundle = { path = "../inkfold-keybundle" }
 inkfold-mime-guard = { path = "../inkfold-mime-guard" }
 inkfold-obs = { path = "../inkfold-obs" }
 # Card T12c4b: staging (SCR-107). Its reader takes a buffer of `zeroize`.

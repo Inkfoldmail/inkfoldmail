@@ -1,5 +1,6 @@
 //! Submissions on the real store and the real pool, as whole requests. The expected bytes are typed from SCR-061.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,6 +55,21 @@ struct Joined {
     pool: AccountDbPool<AccountUuid>,
     /// How many connections were asked for.
     asked: Arc<AtomicUsize>,
+    /// At `n`, the `n`th connection asked for from now is refused as busy. At 0, none is.
+    busy: Arc<AtomicUsize>,
+}
+
+impl Joined {
+    fn ask(&self) -> Result<(), LeaseError> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        // A plain load and store: these tests ask from one thread.
+        let left = self.busy.load(Ordering::Relaxed);
+        self.busy.store(left.saturating_sub(1), Ordering::Relaxed);
+        if left == 1 {
+            return Err(LeaseError::Busy);
+        }
+        Ok(())
+    }
 }
 
 fn lease_error(error: PoolError) -> LeaseError {
@@ -67,13 +83,13 @@ fn lease_error(error: PoolError) -> LeaseError {
 
 impl Databases for Joined {
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        self.asked.fetch_add(1, Ordering::Relaxed);
+        self.ask()?;
         let lease = self.pool.writer(&a, Duration::from_secs(30));
         Ok(Lease::new(lease.map_err(lease_error)?))
     }
 
     fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        self.asked.fetch_add(1, Ordering::Relaxed);
+        self.ask()?;
         let lease = self.pool.reader(&a, Duration::from_secs(30));
         Ok(Lease::new(lease.map_err(lease_error)?))
     }
@@ -83,6 +99,7 @@ struct Vault {
     data: PathBuf,
     store: Arc<AccountStore>,
     asked: Arc<AtomicUsize>,
+    busy: Arc<AtomicUsize>,
 }
 
 impl Drop for Vault {
@@ -103,9 +120,11 @@ impl Vault {
         let path = move |a: &AccountUuid| database_path(Path::new(&root), *a);
         let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
         let asked = Arc::default();
+        let busy = Arc::default();
         let joined = Joined {
             pool,
             asked: Arc::clone(&asked),
+            busy: Arc::clone(&busy),
         };
         let store = AccountStore::new(&data, joined).unwrap();
         for &account in accounts {
@@ -114,7 +133,12 @@ impl Vault {
             let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
             assert_eq!(create.create(a, 100_000_000), Created::Made);
         }
-        Self { data, store, asked }
+        Self {
+            data,
+            store,
+            asked,
+            busy,
+        }
     }
 
     fn handle(&self, account: u8) -> AccountHandle {
@@ -589,6 +613,17 @@ fn each_state_has_its_word() {
     let fault = Err(MethodErrorType::ServerFail);
     assert_eq!(all(stored("lost", None)), fault);
     assert_eq!(all(stored("failed", Some("lost"))), fault);
+    // A stored number without a form on the wire.
+    let unwritable: [fn(&mut Submission); 3] = [
+        |s| s.recipients = 0,
+        |s| s.updated = -1,
+        |s| s.hold_until = Some(-1),
+    ];
+    for spoil in unwritable {
+        let mut submission = stored("queued", None);
+        spoil(&mut submission);
+        assert_eq!(all(submission), fault);
+    }
     // A value that was not asked for is not looked at.
     assert!(object(stored("lost", Some("lost")), [false; 5]).is_ok());
 }
@@ -669,4 +704,177 @@ fn inv_7_a_failure_shows_nothing() {
         let answer = vault.call(ME, method, more, None);
         assert_eq!(answer, error("invalidArguments"), "{method}");
     }
+}
+
+#[test]
+fn a_create_and_a_cancel_in_one_call() {
+    let vault = Vault::new(&[ME]);
+    let entry = entry("k1", SUB, &vault.blob(ME, 1), "");
+    let more = format!("{}{}", create(&[entry]), cancel(SUB));
+    let made = format!(
+        r#""k1":{{"id":"{SUB}","holdUntil":null,"state":"queued","failure":null,"updated":{NOW}}}"#
+    );
+    let canceled = format!(r#""{SUB}":null"#);
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/set", &more, Some(NOW)),
+        set_answer(ME, [&made, "", &canceled, ""])
+    );
+    let more = format!(r#","ids":["{SUB}"],"properties":["state"]"#);
+    let listed = vault.answer(ME, "EmailSubmission/get", &more, None);
+    assert!(listed.contains(r#""state":"canceled""#), "{listed}");
+}
+
+#[test]
+fn each_of_two_cancels_gets_its_own_result() {
+    let vault = Vault::new(&[ME]);
+    let (there, not_there) = (hex(1), hex(2));
+    let more = create(&[entry("k1", &there, &vault.blob(ME, 1), "")]);
+    vault.answer(ME, "EmailSubmission/set", &more, Some(NOW));
+    let both = format!(
+        r#","update":{{"{there}":{{"state":"canceled"}},"{not_there}":{{"state":"canceled"}}}}"#
+    );
+    let canceled = format!(r#""{there}":null"#);
+    let unknown = format!(r#""{not_there}":{{"type":"notFound"}}"#);
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/set", &both, Some(NOW)),
+        set_answer(ME, ["", "", &canceled, &unknown])
+    );
+}
+
+#[test]
+fn get_without_properties_gives_every_member() {
+    let vault = Vault::new(&[ME]);
+    let more = create(&[entry("k1", SUB, &vault.blob(ME, 1), "")]);
+    vault.answer(ME, "EmailSubmission/set", &more, Some(NOW));
+    let expected = format!(
+        r#"{{"accountId":"{}","list":[{{"id":"{SUB}","recipientCount":2,"holdUntil":null,"state":"queued","failure":null,"updated":{NOW}}}],"notFound":[]}}"#,
+        text_of(ME)
+    );
+    for properties in ["", r#","properties":null"#] {
+        let more = format!(r#","ids":["{SUB}"]{properties}"#);
+        assert_eq!(
+            vault.answer(ME, "EmailSubmission/get", &more, None),
+            expected,
+            "{properties:?}"
+        );
+    }
+}
+
+/// The port runs after the commit, so a second handle reads the new row from inside it.
+#[test]
+fn a_wake_finds_the_held_row_also_beside_a_refused_entry() {
+    let vault = Vault::new(&[ME]);
+    let more = create(&[
+        entry("a", &hex(1), &vault.blob(ME, 1), &hold(NOW + 60)),
+        entry("b", &hex(2), &hex(5), ""),
+    ]);
+    let body = format!(r#"{{"accountId":"{}"{more}}}"#, text_of(ME));
+    let mut budget = inkfold_wire::Budget {
+        bytes: 1_048_576,
+        items: 65_536,
+        depth: 16,
+    };
+    let call: SubmissionSet = inkfold_wire::read(body.as_bytes(), &mut budget).unwrap();
+    let heard = RefCell::new(Vec::new());
+    let port = |account: AccountId| {
+        let rows = vault.handle(ME).submissions(&[bytes(&hex(1))]).unwrap();
+        let states: Vec<String> = rows.into_iter().map(|row| row.state).collect();
+        heard.borrow_mut().push((account.0, states));
+    };
+    let now = UNIX_EPOCH + Duration::from_secs(NOW);
+    apply(&vault.handle(ME), call, now, &port).unwrap();
+    assert_eq!(
+        heard.into_inner(),
+        [(account_bytes(ME), vec!["held".to_owned()])]
+    );
+}
+
+#[test]
+fn the_key_id_is_stored() {
+    /// The bytes that `KEY` writes.
+    const KEY_BYTES: [u8; 32] = [
+        0x68, 0x7b, 0x9b, 0x2c, 0x70, 0xa5, 0xc6, 0x65, 0xce, 0xb2, 0x7f, 0xb2, 0x97, 0x61, 0xee,
+        0xd9, 0x16, 0x88, 0x65, 0x08, 0x51, 0x38, 0xfd, 0x6e, 0x12, 0xc1, 0x33, 0x62, 0xd7, 0x11,
+        0xff, 0x41,
+    ];
+    let vault = Vault::new(&[ME]);
+    let holds_the_key = || {
+        let files = vault.files(ME);
+        files
+            .values()
+            .any(|file| file.windows(32).any(|part| part == KEY_BYTES))
+    };
+    let more = create(&[entry("k1", SUB, &vault.blob(ME, 1), "")]);
+    assert!(!holds_the_key());
+    vault.answer(ME, "EmailSubmission/set", &more, Some(NOW));
+    assert!(holds_the_key());
+}
+
+/// `ids: null` gives 256 of the open submissions, those that changed last.
+#[test]
+fn get_without_ids_gives_256() {
+    let vault = Vault::new(&[ME]);
+    let id = |n: u32| format!("{n:032x}");
+    let entry_of = |n: u32| {
+        vault.upload(ME, &id(n), b"sealed", 4_000_000_000);
+        entry(&format!("k{n}"), &id(n), &id(n), "")
+    };
+    // The last id first and earlier, so it is the one that changed longest ago.
+    let first = create(&[entry_of(257)]);
+    vault.answer(ME, "EmailSubmission/set", &first, Some(NOW));
+    let rest = create(&(1..=256).map(entry_of).collect::<Vec<_>>());
+    vault.answer(ME, "EmailSubmission/set", &rest, Some(NOW + 1));
+    let listed: Vec<_> = (1..=256)
+        .map(|n| format!(r#"{{"id":"{}"}}"#, id(n)))
+        .collect();
+    assert_eq!(
+        vault.answer(
+            ME,
+            "EmailSubmission/get",
+            r#","ids":null,"properties":[]"#,
+            None
+        ),
+        format!(
+            r#"{{"accountId":"{}","list":[{}],"notFound":[]}}"#,
+            text_of(ME),
+            listed.join(",")
+        )
+    );
+}
+
+#[test]
+fn a_busy_store_is_not_told_as_server_fail() {
+    let vault = Vault::new(&[ME]);
+    let more = create(&[entry("k1", SUB, &vault.blob(ME, 1), "")]);
+    // Opening the account asks too: the connection refused is the first one after that.
+    let before = vault.asked.load(Ordering::Relaxed);
+    vault.handle(ME);
+    let opening = vault.asked.load(Ordering::Relaxed) - before;
+    for (method, more) in [
+        ("EmailSubmission/get", r#","ids":null"#),
+        ("EmailSubmission/set", more.as_str()),
+    ] {
+        vault.busy.store(opening + 1, Ordering::Relaxed);
+        assert_eq!(
+            vault.call(ME, method, more, None),
+            error("serverUnavailable"),
+            "{method}"
+        );
+        assert_eq!(vault.busy.load(Ordering::Relaxed), 0, "not asked: {method}");
+    }
+}
+
+#[test]
+fn a_null_hold_is_null_in_get() {
+    let vault = Vault::new(&[ME]);
+    let more = create(&[entry("k1", SUB, &vault.blob(ME, 1), r#","holdUntil":null"#)]);
+    vault.answer(ME, "EmailSubmission/set", &more, Some(NOW));
+    let more = format!(r#","ids":["{SUB}"],"properties":["holdUntil"]"#);
+    assert_eq!(
+        vault.answer(ME, "EmailSubmission/get", &more, None),
+        format!(
+            r#"{{"accountId":"{}","list":[{{"id":"{SUB}","holdUntil":null}}],"notFound":[]}}"#,
+            text_of(ME)
+        )
+    );
 }

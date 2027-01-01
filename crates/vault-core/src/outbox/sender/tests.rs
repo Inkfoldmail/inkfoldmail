@@ -914,6 +914,7 @@ fn two_thousand_final_codes_for_unknown_ids_do_not_stop_a_send() {
 fn at_most_128_out_dones_wait() {
     let (_vault, mut sender, _, mut edge) = up(&[1]);
     edge.run(&mut sender);
+    hold_the_summary(&mut sender);
     // The slot is taken by the first, and no frame is written from here on.
     for round in 0..3_u16 {
         for n in 0..100 {
@@ -923,6 +924,8 @@ fn at_most_128_out_dones_wait() {
         sender.step();
     }
     assert_eq!(sender.dones.len(), DONES);
+    // Of 300 one is in the slot and 128 wait.
+    assert_eq!(sender.counts.dropped, 171);
 }
 
 #[test]
@@ -1633,7 +1636,7 @@ fn a_look_that_finds_the_slot_taken_owes_one_more_pass() {
 #[test]
 fn an_owed_out_done_goes_before_the_next_piece() {
     let (vault, mut sender, _, mut edge) = up(&[1]);
-    vault.submit_body(1, 1, &[7; 70_000], None);
+    vault.submit_body(1, 1, &vec![7; 70_000], None);
     until_asked(&mut edge, &mut sender);
     // The `Send`: the first piece is in the slot, and not written while the final code comes.
     edge.push();
@@ -1834,6 +1837,451 @@ fn the_process_of_the_audit_heads() {
     edge.out.clear();
     edge.status((account(1), sid(1)), OutSaidCode::Delivered);
     edge.run(&mut sender);
+}
+
+/// An account that starts to wait while a submission is open has its turn in front of those behind it.
+#[test]
+fn a_submit_ends_the_send_pass_that_was_under_way() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2, 3]);
+    vault.submit(1, 1);
+    vault.submit(3, 1);
+    // Both accounts are known before anything may go.
+    let store: Vec<_> = edge.out.drain(..).collect();
+    edge.run(&mut sender);
+    edge.out.extend(store);
+    until_asked(&mut edge, &mut sender);
+    vault.submit(2, 1);
+    handle.woken(account(2));
+    edge.run(&mut sender);
+    let order: Vec<u8> = edge.asked.iter().map(|key| key.0.0[0]).collect();
+    assert_eq!(order, [1, 2, 3]);
+}
+
+/// F1: a woken account does not send out of turn, also when a wake of it comes before every step.
+#[test]
+fn a_wake_before_every_step_takes_no_turn() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2]);
+    edge.run(&mut sender);
+    for n in 1..=3 {
+        vault.submit(1, n);
+    }
+    vault.submit(2, 1);
+    pass(901);
+    sender.step();
+    sender.step();
+    for _ in 0..300 {
+        handle.woken(account(1));
+        edge.turn(&mut sender);
+    }
+    let order: Vec<u8> = edge.asked.iter().map(|key| key.0.0[0]).collect();
+    assert_eq!(order, [1, 2, 1, 1]);
+}
+
+/// Looks once at each of the accounts 1, 2 and 3 that the round has now, then wakes account 1 before each of 600 turns:
+/// the accounts of the `Submit`s, in order.
+fn under_wakes(sender: &mut TestSender, handle: &Handle, edge: &mut Edge) -> Vec<u8> {
+    for _ in 0..3 {
+        sender.step();
+    }
+    for _ in 0..600 {
+        handle.woken(account(1));
+        edge.turn(sender);
+    }
+    edge.asked.iter().map(|key| key.0.0[0]).collect()
+}
+
+/// Accounts 1, 2 and 3 with so many ready rows, after the first round and with a new round owed.
+fn three(rows: [u16; 3]) -> (Vault, TestSender, Handle, Edge) {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2, 3]);
+    edge.run(&mut sender);
+    for (a, rows) in (1..).zip(rows) {
+        for n in 1..=rows {
+            vault.submit(a, n);
+        }
+    }
+    pass(901);
+    (vault, sender, handle, edge)
+}
+
+/// The turns are turns of submissions: each account that has one due sends one, then the next.
+#[test]
+fn woken_and_pass_looks_give_three_accounts_their_turns() {
+    let (_vault, mut sender, handle, mut edge) = three([3, 2, 2]);
+    assert_eq!(
+        under_wakes(&mut sender, &handle, &mut edge),
+        [1, 2, 3, 1, 2, 3, 1]
+    );
+}
+
+/// A woken look sends nothing while a pass is owed, so an account that cannot send, in front of the next one, gives the
+/// woken account no turn twice. No final code follows the `Accepted`: the slot is free for the woken look.
+#[test]
+fn a_woken_account_does_not_pass_one_that_waits_behind_a_blocked_one() {
+    for held in [false, true] {
+        let (vault, mut sender, handle, mut edge) = three([5, 0, 1]);
+        edge.ends = None;
+        if held {
+            vault.submit_body(2, 1, b"held", Some(NOW + 901 + 3600));
+        } else {
+            vault.submit(2, 1);
+            vault.set_state(2, "suspended");
+        }
+        assert_eq!(
+            under_wakes(&mut sender, &handle, &mut edge),
+            [1, 3, 1, 1, 1, 1],
+            "held: {held}"
+        );
+    }
+}
+
+/// One wake, before each step in turn, also the step in which another account's submission closes.
+#[test]
+fn one_wake_at_any_step_takes_no_turn() {
+    for at in 0..60 {
+        let (_vault, mut sender, handle, mut edge) = three([3, 1, 1]);
+        edge.ends = None;
+        for _ in 0..3 {
+            sender.step();
+        }
+        for step in 0..120 {
+            if step == at {
+                handle.woken(account(1));
+            }
+            edge.turn(&mut sender);
+        }
+        let order: Vec<u8> = edge.asked.iter().map(|key| key.0.0[0]).collect();
+        assert_eq!(order, [1, 2, 3, 1, 1], "a wake before step {at}");
+    }
+}
+
+/// When nothing went before, the pass goes first.
+#[test]
+fn the_first_turn_is_the_send_pass_s() {
+    let vault = Vault::new(&[1, 2]);
+    vault.submit(1, 1);
+    vault.submit(2, 1);
+    let (mut sender, handle) = vault.sender();
+    let mut edge = Edge::new();
+    edge.connect(&handle);
+    // The round makes both known while the `OutStore` is on its way.
+    sender.step();
+    sender.step();
+    vault.hooks.calls.lock().unwrap().clear();
+    edge.push();
+    handle.woken(account(2));
+    sender.step();
+    assert_eq!(
+        (vault.hooks.count("due 1"), vault.hooks.count("due 2")),
+        (1, 0)
+    );
+}
+
+/// A look of the pass counts as one also while the pass has more accounts: the woken account does not wait for its end.
+#[test]
+fn a_woken_account_does_not_wait_for_a_whole_pass() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2, 3]);
+    for a in [1, 3] {
+        vault.set_state(a, "suspended");
+        for n in 1..=100 {
+            vault.submit_body(a, n, b"held", Some(NOW + u64::from(n)));
+        }
+    }
+    edge.run(&mut sender);
+    let dues = || vault.hooks.count("due 2");
+    for _ in 0..20 {
+        handle.woken(account(2));
+        let before = dues();
+        for _ in 0..2 {
+            pass(1);
+            sender.step();
+        }
+        assert!(dues() > before);
+    }
+}
+
+/// No send pass is looked at while a submission is open: those looks are the round's and the woken accounts'.
+#[test]
+fn an_open_submission_leaves_the_pass_owed() {
+    let (vault, mut sender, _, mut edge) = up(&[1, 2]);
+    vault.submit(1, 1);
+    vault.submit_body(2, 1, b"held", Some(NOW + 5));
+    until_asked(&mut edge, &mut sender);
+    sender.step();
+    sender.step();
+    vault.hooks.calls.lock().unwrap().clear();
+    pass(5);
+    sender.step();
+    sender.step();
+    assert_eq!(
+        (vault.hooks.count("due 1"), vault.hooks.count("due 2")),
+        (0, 0)
+    );
+}
+
+/// A row that nobody wakes goes under a wake before every step. The round has one look in nine, so its third account is
+/// looked at in step 27, and the pass that this look owes sends in step 28.
+#[test]
+fn a_row_with_no_wake_goes_within_28_steps_under_a_wake_before_every_step() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2, 3]);
+    edge.run(&mut sender);
+    vault.submit(3, 1);
+    pass(901);
+    for _ in 0..28 {
+        handle.woken(account(1));
+        edge.turn(&mut sender);
+    }
+    assert_eq!(edge.asked, [(account(3), sid(1))]);
+}
+
+/// And under the pass alone: a suspended account has a hold that ends before every step, so a pass is owed each time.
+#[test]
+fn a_row_with_no_wake_goes_while_holds_keep_ending() {
+    let (vault, mut sender, _, mut edge) = up(&[1, 2]);
+    vault.set_state(1, "suspended");
+    for n in 1..=100 {
+        vault.submit_body(1, n, b"held", Some(NOW + 900 + u64::from(n)));
+    }
+    edge.run(&mut sender);
+    vault.submit(2, 1);
+    pass(900);
+    for _ in 0..28 {
+        pass(1);
+        edge.turn(&mut sender);
+    }
+    assert_eq!(edge.asked, [(account(2), sid(1))]);
+}
+
+/// The count starts again at each look of the round, also the last one of a round.
+#[test]
+fn the_round_has_every_ninth_look_and_the_count_starts_again() {
+    let vault = Vault::new(&[1, 2, 3]);
+    let (mut sender, handle) = vault.sender();
+    // Account 9 is not listed, so each `due` is a look of the round.
+    let mut rounds_looks = |steps: usize| -> Vec<usize> {
+        let dues = || (1..=3).map(|n| vault.hooks.count(&format!("due {n}")));
+        (1..=steps)
+            .filter(|_| {
+                let before: usize = dues().sum();
+                handle.woken(account(9));
+                sender.step();
+                dues().sum::<usize>() > before
+            })
+            .collect()
+    };
+    assert_eq!(rounds_looks(50), [9, 18, 27]);
+    pass(901);
+    assert_eq!(rounds_looks(10), [9]);
+}
+
+/// The look that the round has by its count sends nothing: the account sends in its turn of the pass.
+#[test]
+fn the_round_s_counted_look_sends_nothing() {
+    let (vault, mut sender, handle, mut edge) = up(&[1]);
+    vault.submit(1, 1);
+    edge.push();
+    for _ in 0..8 {
+        handle.woken(account(9));
+        sender.step();
+    }
+    assert_eq!(vault.hooks.count("due 1"), 0);
+    handle.woken(account(9));
+    sender.step();
+    assert_eq!(vault.hooks.count("due 1"), 1);
+    assert_eq!(vault.hooks.count("begin sending"), 0);
+    sender.step();
+    assert_eq!(vault.hooks.count("begin sending"), 1);
+}
+
+/// One row of the current store, answered at its `Submit` with this code: how the row reads afterwards.
+fn answered(code: OutSaidCode) -> String {
+    let (vault, mut sender, _, mut edge) = up(&[1]);
+    edge.instead = [code].into();
+    vault.submit(1, 1);
+    edge.run(&mut sender);
+    vault.state(1, 1)
+}
+
+#[test]
+fn an_undelivered_row_is_written_as_failed() {
+    assert_eq!(
+        answered(OutSaidCode::Undelivered),
+        "failed undelivered gone"
+    );
+}
+
+#[test]
+fn a_row_whose_key_the_edge_finds_expired_is_written_as_failed() {
+    assert_eq!(answered(OutSaidCode::KeyExpired), "failed keyExpired gone");
+}
+
+#[test]
+fn a_refused_row_is_written_as_failed() {
+    assert_eq!(answered(OutSaidCode::Refused), "failed refused gone");
+}
+
+/// A quiet sender whose counts start at nothing and stay to be read.
+fn counting(sender: &mut TestSender) {
+    hold_the_summary(sender);
+    sender.counts = Counts::default();
+}
+
+#[test]
+fn a_status_with_no_store_to_judge_it_by_is_counted() {
+    let (vault, mut sender, _, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    counting(&mut sender);
+    *vault.hooks.edge_store_fails_after.lock().unwrap() = Some(0);
+    edge.status((account(1), sid(1)), OutSaidCode::Delivered);
+    edge.push();
+    sender.step();
+    assert_eq!(sender.counts.failed, 1);
+}
+
+#[test]
+fn a_contradiction_is_counted() {
+    let (vault, mut sender, _, mut edge) = up(&[1]);
+    counting(&mut sender);
+    // Accepted, and then said to be of an expired key.
+    edge.ends = Some(OutSaidCode::KeyExpired);
+    vault.submit(1, 1);
+    edge.run(&mut sender);
+    assert_eq!(sender.counts.contradictions, 1);
+}
+
+/// `created` is made a number that cannot be.
+fn spoil(vault: &Vault, a: u8, n: u16) {
+    let database = open_database(&vault.path(a)).unwrap();
+    let id = format!("{:032x}", u128::from_be_bytes(sid(n).0));
+    database
+        .execute_batch(&format!(
+            "PRAGMA ignore_check_constraints=ON; UPDATE submission SET created = -1 WHERE id = x'{id}'"
+        ))
+        .unwrap();
+}
+
+#[test]
+fn a_row_that_cannot_be_is_counted_in_a_look_and_in_a_status() {
+    let (vault, mut sender, handle, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    vault.submit(1, 1);
+    spoil(&vault, 1, 1);
+    counting(&mut sender);
+    handle.woken(account(1));
+    sender.step();
+    assert_eq!((sender.counts.rows_left, sender.counts.failed), (1, 0));
+    counting(&mut sender);
+    edge.status((account(1), sid(1)), OutSaidCode::Delivered);
+    edge.push();
+    sender.step();
+    // Left, and not failed as well.
+    assert_eq!((sender.counts.rows_left, sender.counts.failed), (1, 0));
+}
+
+#[test]
+fn a_status_whose_store_cannot_be_read_in_settle_is_counted() {
+    let (vault, mut sender, _, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    counting(&mut sender);
+    *vault.hooks.edge_store_fails_after.lock().unwrap() = Some(1);
+    edge.status((account(1), sid(1)), OutSaidCode::Delivered);
+    edge.push();
+    sender.step();
+    assert_eq!(sender.counts.failed, 1);
+}
+
+/// One look at account 1 by a new sender with no link: what it counts as busy and as failed.
+fn one_look(vault: &Vault) -> (u64, u64) {
+    let (mut sender, handle) = vault.sender();
+    hold_the_summary(&mut sender);
+    handle.woken(account(1));
+    sender.step();
+    (sender.counts.busy, sender.counts.failed)
+}
+
+#[test]
+fn an_account_whose_state_cannot_be_read_is_counted() {
+    let vault = Vault::new(&[1]);
+    vault.hooks.state_fails.store(true, SeqCst);
+    assert_eq!(one_look(&vault), (0, 1));
+}
+
+#[test]
+fn an_account_with_no_database_is_counted_as_failed() {
+    let vault = Vault::new(&[]);
+    vault.list(1);
+    assert_eq!(one_look(&vault), (0, 1));
+}
+
+#[test]
+fn a_busy_account_is_counted_as_busy() {
+    let (vault, mut sender, handle, mut edge) = up(&[1]);
+    edge.run(&mut sender);
+    vault.submit(1, 1);
+    counting(&mut sender);
+    let held = open_database(&vault.path(1)).unwrap();
+    held.execute_batch("BEGIN IMMEDIATE").unwrap();
+    handle.woken(account(1));
+    sender.step();
+    assert_eq!((sender.counts.busy, sender.counts.failed), (1, 0));
+}
+
+#[test]
+fn a_body_that_does_not_fit_its_row_is_counted() {
+    let (vault, mut sender, _, mut edge) = up(&[1]);
+    counting(&mut sender);
+    vault.submit(1, 1);
+    *vault.hooks.body.lock().unwrap() = Some(b"seale".to_vec());
+    edge.run(&mut sender);
+    assert_eq!(sender.counts.failed, 1);
+}
+
+/// One line a minute: at the minute itself the next one is written.
+#[test]
+fn a_line_is_written_again_after_exactly_a_minute() {
+    let (_vault, mut sender, _, _) = up(&[1]);
+    assert!(sender.say(Line::WentBack));
+    pass(59);
+    assert!(!sender.say(Line::WentBack));
+    pass(1);
+    assert!(sender.say(Line::WentBack));
+}
+
+/// A pass is owed at every step: a suspended account has a hold that ends each second. A wake is still looked at.
+#[test]
+fn a_woken_account_is_looked_at_while_holds_keep_ending() {
+    let (vault, mut sender, handle, mut edge) = up(&[1, 2]);
+    vault.set_state(1, "suspended");
+    for n in 1..=100 {
+        vault.submit_body(1, n, b"held", Some(NOW + u64::from(n)));
+    }
+    edge.run(&mut sender);
+    let dues = |n: u8| vault.hooks.count(&format!("due {n}"));
+    let first = dues(1);
+    for _ in 0..20 {
+        handle.woken(account(2));
+        let before = dues(2);
+        for _ in 0..2 {
+            pass(1);
+            sender.step();
+        }
+        assert!(dues(2) > before);
+    }
+    // And the pass has its looks beside them.
+    assert!(dues(1) >= first + 20);
+}
+
+/// The round has its look when neither a pass nor a wake is there.
+#[test]
+fn the_round_looks_when_no_pass_and_no_wake_waits() {
+    let vault = Vault::new(&[1, 2]);
+    let (mut sender, handle) = vault.sender();
+    let dues = |n: u8| vault.hooks.count(&format!("due {n}"));
+    handle.woken(account(2));
+    sender.step();
+    assert_eq!((dues(1), dues(2)), (0, 1));
+    sender.step();
+    sender.step();
+    assert_eq!((dues(1), dues(2)), (1, 2));
 }
 
 /// Of the two constants the one in the `impl` for the type wins, where its bound holds.

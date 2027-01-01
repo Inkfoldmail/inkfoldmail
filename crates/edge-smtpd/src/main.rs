@@ -6,11 +6,14 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use inkfold_config::{Error, HostName, Program, TEST_MARKER, installed};
-use inkfold_obs::{error, info, log_to_stderr, log_written_within, refuse};
+use inkfold_obs::{Registry, error, info, log_to_stderr, log_written_within, refuse};
 use tokio::net::TcpSocket;
+
+use crate::keys::KeyStore;
+use crate::routes::Folder;
 
 #[cfg_attr(
     not(test),
@@ -42,6 +45,11 @@ mod envelope;
     expect(dead_code, reason = "card T12c4e hands a message over in a session")
 )]
 mod handover;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T12c5b starts the first session")
+)]
+mod keys;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c starts the first session")
@@ -111,6 +119,10 @@ const NAME: &str = "edge-smtpd";
 
 /// The directory of the Directory (SCR-088, decision 7).
 const ROUTES: &str = "/var/lib/inkfoldmail/routes";
+/// The directory of the key bundles (SCR-004, part b, K5), and the UID of `edge-spool`, which owns it, in the edge
+/// image (`plan/status/T15g2.md`).
+const KEYS: &str = "/var/lib/inkfoldmail/keys";
+const EDGE_SPOOL: u32 = 47_105;
 /// The directories of the sockets of `edge-spool` and `edge-keyd` for this process (SCR-059, S1).
 const SPOOL: &str = "/run/inkfoldmail/spool-smtpd";
 const KEYD: &str = "/run/inkfoldmail/keyd-smtpd";
@@ -126,13 +138,14 @@ const MARKER: &str = match TEST_MARKER {
 /// The steps of SCR-074, part 1, in their order. Up to the log there is one thread, and a refusal is one line.
 fn main() -> ExitCode {
     // The name is for the sessions of card T12c5b, which also calls `listen` on the port.
-    let (_host_name, _port, resolver) = match start() {
+    // The keys are for the sessions of card T12c5b too.
+    let (_host_name, _port, resolver, _keys) = match start() {
         Ok(started) => started,
         Err(line) => return refuse(NAME, line),
     };
     // Step 4. From here on the process makes no file and reaches only these places (INV-1).
     let view = sandbox::View {
-        read_only: &[Path::new(ROUTES)],
+        read_only: &[Path::new(ROUTES), Path::new(KEYS)],
         calls: [Path::new(SPOOL), Path::new(KEYD)],
         dns_port: resolver.port(),
     };
@@ -155,16 +168,51 @@ fn main() -> ExitCode {
 }
 
 /// Steps 1 to 3: the locks, the configuration, and the port, bound and not listening. Also gives the address of the local
-/// DNS. An error is the line to end with.
-fn start() -> Result<(HostName, TcpSocket, SocketAddr), &'static str> {
+/// DNS, and the pins with their folder, which is looked at before the sandbox. An error is the line to end with.
+fn start() -> Result<(HostName, TcpSocket, SocketAddr, KeyStore), &'static str> {
     memory::lock().map_err(memory::Refused::line)?;
-    let (host_name, address, resolver) = installed(Program::EdgeSmtpd, |config| {
-        let edge = config.edge()?;
-        Ok((edge.host_name.clone(), edge.smtp_listen, edge.resolver))
-    })
-    .map_err(Error::line)?;
+    let (host_name, address, resolver, pins, install_id, version) =
+        installed(Program::EdgeSmtpd, |config| {
+            let edge = config.edge()?;
+            Ok((
+                edge.host_name.clone(),
+                edge.smtp_listen,
+                edge.resolver,
+                config.pins()?.to_vec(),
+                *config.install_id(),
+                config.version(),
+            ))
+        })
+        .map_err(Error::line)?;
     let port = port::bind(address)?;
     port::give_up_capabilities()?;
     memory::no_dump_again().map_err(memory::Refused::line)?;
-    Ok((host_name, port, resolver))
+    let folder = Folder {
+        path: Path::new(KEYS),
+        owner: EDGE_SPOOL,
+        group: own_group(),
+    };
+    // Nobody serves the numbers of the edge yet (T15g1, OP-7).
+    let keys = KeyStore::open(
+        folder,
+        &pins,
+        install_id,
+        version,
+        SystemTime::now,
+        &Registry::default(),
+    )
+    .map_err(keys::Refused::line)?;
+    Ok((host_name, port, resolver, keys))
+}
+
+/// The group that this process runs under: that of its folders.
+#[cfg(target_os = "linux")]
+fn own_group() -> u32 {
+    rustix::process::getgid().as_raw()
+}
+
+/// Off Linux `memory::lock` has refused before.
+#[cfg(not(target_os = "linux"))]
+fn own_group() -> u32 {
+    u32::MAX
 }

@@ -26,6 +26,7 @@ pub static HANDLERS: &[(Method, Handler)] = &[
     (Method::ThreadGet, mail::list::threads),
     (Method::EmailSubmissionGet, submission::get),
     (Method::EmailSubmissionSet, submission::set),
+    (Method::QuotaGet, crate::keys::get),
 ];
 
 /// What the client hears when the store fails (SCR-060, decision 3).

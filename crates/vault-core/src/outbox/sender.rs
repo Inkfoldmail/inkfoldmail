@@ -29,6 +29,8 @@ const NAP: Duration = Duration::from_secs(1);
 const DONES: usize = 128;
 /// One line of each message in this time.
 const LINE_EVERY: Duration = Duration::from_mins(1);
+/// After so many looks of the send pass and the woken accounts the round has one (a judgment, as `PERIOD` is).
+const ROUND_AFTER: u8 = 8;
 
 /// The messages of the lines.
 #[derive(Clone, Copy)]
@@ -95,6 +97,12 @@ struct Body {
     reader: Option<Box<dyn Read + Send>>,
 }
 
+/// Which of the send pass and the woken accounts had the last look.
+enum Turn {
+    Pass,
+    Woken,
+}
+
 /// The one sender. No `Debug`.
 pub struct Sender<Q, S, K> {
     queue: Q,
@@ -122,6 +130,10 @@ pub struct Sender<Q, S, K> {
     /// The send pass, and whether one more is owed.
     pass: VecDeque<AccountId>,
     pass_due: bool,
+    went_last: Turn,
+    /// The looks of the pass and the woken accounts since the round's last, made while the round had an account or was
+    /// owed. It is 0 whenever the round has nothing, as only a look of the round empties it.
+    others: u8,
     /// The full round, whether one more is owed, and when the last one began.
     round: VecDeque<AccountId>,
     round_due: bool,
@@ -159,6 +171,8 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             woken: BTreeSet::new(),
             pass: VecDeque::new(),
             pass_due: false,
+            went_last: Turn::Woken,
+            others: 0,
             round: VecDeque::new(),
             round_due: true,
             round_began: None,
@@ -514,11 +528,12 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         read.then_some(bytes)
     }
 
-    /// Looks at one account: a woken one, else the next of the send pass, else the next of the round.
+    /// Looks at one account: of the send pass or a woken one, else the next of the round. When a `Submit` could go for
+    /// the pass and an account is woken too, they take turns, so that neither keeps the other waiting. After
+    /// [`ROUND_AFTER`] such looks the round has one, whatever else waits.
     fn look(&mut self) {
-        if let Some(account) = self.woken.pop_first() {
-            return self.account(account);
-        }
+        let by_count = self.others >= ROUND_AFTER;
+        let mut pass_can = false;
         if self.can_try() {
             if self.pass.is_empty() && std::mem::take(&mut self.pass_due) {
                 // Behind the account of the last `Submit`, then from the start.
@@ -527,10 +542,27 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
                 let (before, behind): (Vec<_>, Vec<_>) = ids.partition(|id| Some(*id) <= last);
                 self.pass = behind.into_iter().chain(before).collect();
             }
-            if let Some(account) = self.pass.pop_front() {
-                return self.account(account);
+            pass_can = !self.pass.is_empty();
+        }
+        if !by_count {
+            let round_waits = !self.round.is_empty() || self.round_due;
+            if pass_can
+                && (self.woken.is_empty() || matches!(self.went_last, Turn::Woken))
+                && let Some(account) = self.pass.pop_front()
+            {
+                self.went_last = Turn::Pass;
+                self.others += u8::from(round_waits);
+                return self.account(account, true);
+            }
+            if let Some(account) = self.woken.pop_first() {
+                // While a pass is owed or under way, a woken account sends in its turn of the pass and not now.
+                let may_send = !self.pass_due && self.pass.is_empty();
+                self.went_last = Turn::Woken;
+                self.others += u8::from(round_waits);
+                return self.account(account, may_send);
             }
         }
+        self.others = 0;
         if self.round.is_empty() && std::mem::take(&mut self.round_due) {
             self.round_began = Some((self.clock)());
             match self.system.account_ids() {
@@ -541,13 +573,14 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             }
         }
         if let Some(account) = self.round.pop_front() {
-            self.account(account);
+            // A look that the round has by its count is out of turn: it sends nothing.
+            self.account(account, !by_count);
         }
     }
 
     /// One account's error stops no other; it is looked at again in the next round.
-    fn account(&mut self, account: AccountId) {
-        if let Err(why) = self.try_account(account) {
+    fn account(&mut self, account: AccountId, may_send: bool) {
+        if let Err(why) = self.try_account(account, may_send) {
             self.waiting.remove(&account);
             match why {
                 Trouble::Store(why) => self.account_failed(&why),
@@ -556,7 +589,8 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         }
     }
 
-    fn try_account(&mut self, account: AccountId) -> Result<(), Trouble> {
+    /// `may_send: false` does all but the `Submit`, and owes a send pass in its place.
+    fn try_account(&mut self, account: AccountId, may_send: bool) -> Result<(), Trouble> {
         let Some(state) = self.system.account_state(account)? else {
             self.waiting.remove(&account);
             self.talk.keep_only(account, &[]);
@@ -601,6 +635,10 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             return Ok(());
         };
         if !self.heard() {
+            return Ok(());
+        }
+        if !may_send {
+            self.pass_due = true;
             return Ok(());
         }
         if !self.can_try() {

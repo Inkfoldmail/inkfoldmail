@@ -14,6 +14,7 @@
 mod changes;
 mod door;
 mod handlers;
+mod keys;
 mod mail;
 mod method;
 mod session;

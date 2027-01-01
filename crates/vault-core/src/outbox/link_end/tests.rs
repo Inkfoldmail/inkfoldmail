@@ -219,3 +219,19 @@ fn a_wait_ends_with_news_and_not_only_after_its_time() {
     handle.wait(Duration::from_secs(60));
     assert!(started.elapsed() < Duration::from_secs(30));
 }
+
+/// The old link's `ready`, polled late, does not take the place of the live link's waker.
+#[test]
+fn a_replaced_link_s_ready_keeps_no_waker() {
+    let handle = Handle::default();
+    let old = handle.start(0);
+    let new = handle.start(0);
+    let woken = Arc::new(Woken(AtomicUsize::new(0)));
+    let waker = Arc::clone(&woken).into();
+    let mut context = Context::from_waker(&waker);
+    let mut ready = pin!(new.ready());
+    assert!(ready.as_mut().poll(&mut context).is_pending());
+    assert!(poll(old.ready()).is_none());
+    handle.fill(2, Frame::Stop);
+    assert_eq!(woken.0.load(SeqCst), 1);
+}

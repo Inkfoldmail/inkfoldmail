@@ -27,6 +27,10 @@ Directory intake (T15n). Merge all server delivery pull requests and pass the fu
 server end-to-end suite before starting work in the separate client repository. After
 developing the client, run the full local end-to-end suite with both in a test install.
 
+Astra 6.3 leads as CTO, with separate Astra 6.3 reviewers and Sol 6.2 engineers at medium effort.
+Run 20 agents in parallel when independent work permits. See the [CEO's decision](company/decisions.md)
+for the scope of the delegation.
+
 [Train 25 (#431)](https://github.com/Inkfoldmail/inkfoldmail/pull/431) merged as `b1e6bce4`
 with #413, #417, #419, #422, #424, #425 and #427 after all four required checks passed. The
 post-merge run on `main` was still in progress at the last check.
@@ -36,8 +40,7 @@ post-merge run on `main` was still in progress at the last check.
 
 The first six changes in Train 27 are #426 (kept submission keys), #436 (T24e decisions), #437
 (push subscription transaction), #438 (private test-install endpoint documentation), #439
-(founding preflight) and #440 (pinned DSN references). It has no pull request and waits for
-train 26 to merge to `main`.
+(founding preflight) and #440 (pinned DSN references). The local branch is `629-train-27`. It waits for Train 26 to merge to `main`.
 
 Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM parser split),
 #442 (disposable founder fixture), #443 (private `Invite/set`), #444 (private `Device/get`)

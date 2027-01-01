@@ -55,7 +55,7 @@ pub use routes::{Routed, Routes, Routing};
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
-const MIGRATIONS: [Migration<'static>; 5] = [
+const MIGRATIONS: [Migration<'static>; 6] = [
     Migration {
         version: 1,
         sql: include_str!("system/001.sql"),
@@ -75,6 +75,10 @@ const MIGRATIONS: [Migration<'static>; 5] = [
     Migration {
         version: 5,
         sql: include_str!("system/005.sql"),
+    },
+    Migration {
+        version: 6,
+        sql: include_str!("system/006.sql"),
     },
 ];
 

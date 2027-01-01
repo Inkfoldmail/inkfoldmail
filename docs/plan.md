@@ -231,7 +231,7 @@ card's own branch and arrives here when that card merges.
 | [T24d1](../plan/tasks/T24.md#t24d1-the-ascii-report-writer) | pure ASCII delay and terminal report writer | `620-t24d-report` | none | built for fixture-only use under SCR-194 ([status](../plan/status/T24d1.md)); product caller comes with B1/T24f2b |
 | [T24d2](../plan/tasks/T24.md#t24d2-durable-report-reservation-and-settlement) | report reservation and durable settlement | `630-t24d-b1` | none | built for fixtures under SCR-198 §1 ([status](../plan/status/T24d2.md)). B1 transport and startup remain separate |
 | [T24d3](../plan/tasks/T24.md#t24d3-outgoing-store-report-caller) | outgoing-store report caller | `651-t24d3` | none | built under accepted SCR-198 §3 ([status](../plan/status/T24d3.md)). B1 transport and activation remain separate |
-| [T24d4](../plan/tasks/T24.md#t24d4-disposable-report-handover-with-current-roles) | disposable report handover using current roles | `656-t24d4` | none | proposed in SCR-198 §4. Any installed report path remains gated |
+| [T24d4](../plan/tasks/T24.md#t24d4-disposable-report-handover-with-current-roles) | disposable report handover using current roles | `656-t24d4` | none | built for disposable fixtures under SCR-198 §4 ([status](../plan/status/T24d4.md)). Any installed report path remains gated |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | `570-t24f2a` | 418 | merged (418, in train 23) |

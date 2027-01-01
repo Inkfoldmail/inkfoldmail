@@ -14,7 +14,7 @@ use crate::guard;
 use crate::sha256;
 
 /// The programs of B4.
-const PROGRAMS: [&str; 11] = [
+pub(crate) const PROGRAMS: [&str; 11] = [
     "edge-gate",
     "edge-keyd",
     "edge-out",
@@ -37,7 +37,7 @@ const TARGETS: [(&str, u16); 2] = [
 /// B1.3: under 25 MB.
 const LIMIT: usize = 25_000_000;
 
-const SUMS: &str = "SHA256SUMS";
+pub(crate) const SUMS: &str = "SHA256SUMS";
 
 /// `target` is one of `TARGETS`, or nothing is built. The C compiler for musl is `TARGET_CC`'s.
 pub fn release(root: &Path, target: &str, out: &Path) -> Outcome {

@@ -10,6 +10,7 @@ inkfold-wire = { path = "../inkfold-wire" }
 sha2 = { version = "0.11.3", default-features = false }
 
 [dev-dependencies]
+inkfold-tenancy = { path = "../inkfold-tenancy" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]

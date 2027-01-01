@@ -12,6 +12,8 @@ mod logging;
 #[cfg(test)]
 mod memory;
 #[cfg(test)]
+mod padding;
+#[cfg(test)]
 mod properties;
 #[cfg(test)]
 mod refusals;

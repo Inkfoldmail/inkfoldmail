@@ -231,7 +231,7 @@ Every place where SCR-108 is silent or two texts differ. **None is answered here
 | 13 | SCR-108's test 8 for this object | Section 7. The label guards it by construction (SCR-007, Change 1, `:53-56`); no test of card T25f shows it |
 | 14 | "1,216 raw bytes" | SCR-108 does not say what "raw" excludes. Read here as: the bytes of `pub.key`, without the suite and without a prefix. `pkRm` of the pinned vector has 1,216 bytes, and its SHA-256 is SCR-108's `key_id` (section 4) |
 | 15 | Is the record's hash right? | Not recomputed by anybody but SCR-108's author (section 4) |
-| 16 | **In which section of the spec does the label stand?** | SCR-108: "**B6.12:** the labels" (`:374`), the section that SCR-007 adds. `spec/SPEC.md:928` is "B6.2 Labels", and SCR-089 lists its label under "B6.2 (one label, and who holds the registry)" (`scr/089-edge-seal-bytes.md:5`) |
+| 16 | **In which section of the spec does the label stand?** | SCR-108: "**B6.12:** the labels" (`:374`), the section that SCR-007 adds. `spec/SPEC.md:928` is "B6.2 Labels", and SCR-089 lists its label under "B6.2 (one label, and who holds the registry)" (`scr/089-edge-seal-bytes.md:6`) |
 
 ## Not checked
 

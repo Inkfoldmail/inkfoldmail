@@ -538,7 +538,12 @@ fn an_older_system_db_is_migrated_and_old_copies_go() {
     older(&home);
     let old = home.path("data/snapshots/20000101T000000Z");
     fs::create_dir_all(&old).unwrap();
+    // A set that a kill left half made (card T28e2: it is removed under the sandbox too).
+    let partial = home.path("data/snapshots/19990101T000000Z.partial");
+    fs::create_dir(&partial).unwrap();
+    fs::write(partial.join("system.db"), "half a copy").unwrap();
     let started = vault(&home, 0, &[]);
+    assert!(!partial.exists());
     assert_eq!(version(&home), 5);
     until("the old copy goes", || !old.exists());
     let kept = fs::read_dir(home.path("data/snapshots")).unwrap().count();

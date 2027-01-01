@@ -337,8 +337,8 @@ The listener uses the `NoEdge` authority. A request that reaches that check rece
 `GET /.well-known/inkfoldmail/install` returns the stored descriptor bytes when available and `404` otherwise.
 The server leaves signature verification to the client.
 Operators still need to supply the descriptor. T44e1a exercises first-owner founding only in a disposable fixture.
-The operator founding command (T44e1), device linking and recovery remain pending. The listener serves
-[`Invite/set`](#128-administration) for authorized callers under the install scope.
+The operator founding command (T44e1), device linking and recovery remain pending. The listener serves [`Invite/set` and `Account/query`](#128-administration) for authorized
+callers under the install scope.
 [Enrolment contract](../../scr/070-invites-and-enrolment.md) · [HTTP routes and checks](../../crates/vault-core/src/http/joining.rs) ·
 [Descriptor loading](../../crates/vault-core/src/callers/joining.rs) · [Enrolment HTTP tests](../../crates/vault-core/src/http/joining/tests.rs)
 
@@ -427,8 +427,8 @@ The body has exactly `using` and `methodCalls`. A call is `[name, arguments, cal
 
 - `using` lists the capabilities required by the calls. `EmailSubmission/*` uses `urn:ietf:params:jmap:submission`,
   `PushSubscription/*` uses `urn:ietf:params:jmap:core`, and the other account-scoped methods use `urn:x-inkfoldmail:crypto`.
-  [`Invite/set`](#128-administration) is install-scoped. Send `urn:x-inkfoldmail:admin` in `using` and `accountId: "install"`
-  in its arguments. A method called without its required capability returns `unknownMethod`.
+  [`Invite/set` and `Account/query`](#128-administration) are install-scoped. Send `urn:x-inkfoldmail:admin` in `using` and `accountId: "install"`
+  in their arguments. A method called without its required capability returns `unknownMethod`.
 - Calls run in order. **A refused call does not stop the next one.** So a request can be half done.
 - `createdIds` and references to earlier results (`#ids`, `#k1`) are refused. Send a second request instead.
 - When the answers so far are above 7,339,008 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request. A call that gets `requestTooLarge` as the first call of its request is itself too large: make it smaller.
@@ -701,8 +701,8 @@ The private test listener serves these methods for the caller's own account:
 - `Thread/get`, `Quota/get`, `EmailSubmission/get`, `EmailSubmission/set`
 - `Key/get` and `Device/get` with the crypto capability, on the caller's own account
 
-For installation administration it also serves [`Invite/set`](#128-administration) with the admin capability
-and `accountId: "install"`. An otherwise valid call to an unserved method returns `unknownMethod`.
+For installation administration it also serves [`Invite/set` and `Account/query`](#128-administration)
+with the admin capability and `accountId: "install"`. An otherwise valid call to an unserved method returns `unknownMethod`.
 [Startup wiring](../../crates/vault-core/src/clients.rs) · [Method dispatch](../../crates/vault-core/src/methods.rs)
 
 ## 10. Reading mail
@@ -1233,8 +1233,13 @@ A created entry returns its account ID and expiry in Unix seconds. An invalid se
 cookie alone receives the HTTP 401 DPoP challenge. [Section 6.5](#65-adding-a-device) covers the
 `NoEdge` refusal when the recipient tries to enrol.
 
-The administration design also covers `Account/*`, `Domain/*`, `Address/*`, `Device/revoke` for other
-accounts, `AuditLog/query`, `OrgRecovery/*` and `Install/*`. These methods await their runtime joins.
+Private test installs also serve `Account/query` with the same capability and install scope.
+The optional `position` (default 0) and `limit` (1–256, default 256) page ordered account IDs.
+The result contains `accountId`, `position`, `ids` and `total`. Owners and administrators
+see the installation's IDs and total. Members see only their own ID and a total of one.
+
+`Account/get`, `Account/set`, `Account/offboard`, `Domain/*`, `Address/*`, `Device/revoke` for
+other accounts, `AuditLog/query`, `OrgRecovery/*` and `Install/*` await their runtime joins.
 The specification plans three roles:
 
 | | Owner | Admin | Member |
@@ -1285,7 +1290,7 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 | Completing enrolment, device link, recovery, reset | Mock successful flows. For the reachable enrolment routes and their limits, see 6.5 |
 | A place for the keys that open old mail on a new device | Nothing. A new device could not read old mail yet |
 | The push relay | Poll `/changes` over JMAP while the app is open |
-| Administration beyond `Invite/set`, and making an alias | Use mocks for these screens |
+| Administration beyond `Invite/set` and `Account/query`, and making an alias | Use mocks for these screens |
 | When an unused upload expires | Create the submission right after the upload |
 | The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
 | How a device signs in after its certificate has run out (public mode) | Draw the screen only |

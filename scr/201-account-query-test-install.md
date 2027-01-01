@@ -1,6 +1,6 @@
 # SCR-201: Serve Account/query on the private test-install listener
 
-- Status: **proposed**. Independent review and CTO acceptance are required before implementation.
+- Status: **accepted by the CTO under the CEO’s delegation**, 2027-01-01, after independent Astra approval at `7b6d8f79`. T34d released.
 - Date: 2027-01-01. Baseline: Train 27, `75d51935`. Card: [T34d](../plan/tasks/T34.md#t34d-accountquery-on-the-private-test-install-listener).
 - Amends: the staged method set of [SCR-185](185-invite-set-test-install-join.md). The protected B5.6 boundary is which names reach the administration door.
 - Sources: [SCR-073, changes 2 and 3](073-admin-methods.md#change-2-the-door), [T34b status](../plan/status/T34b.md), and [SCR-060, decision 3](060-http-binding.md).

@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::{env, fs};
 
 use inkfold_jmap::{Caller, DeviceStanding, HANDLERS, serve};
-use inkfold_wire::{Budget, Call, FixedBytes, InviteSetAnswer, read};
+use inkfold_wire::{AccountQueryAnswer, Budget, Call, FixedBytes, InviteSetAnswer, read};
 
 use super::*;
 use crate::callers::tests::fixture::{OWNER, OWNERS_PHONE, plain_store, system_db};
@@ -93,9 +93,13 @@ impl Fixture {
     }
 
     fn ask(&self, role: Role, members: &str) -> Call {
+        self.ask_method(role, "Invite/set", members)
+    }
+
+    fn ask_method(&self, role: Role, method: &str, members: &str) -> Call {
         let checked = Checked(role);
         let body = format!(
-            r#"{{"using":["{ADMIN}"],"methodCalls":[["Invite/set",{{"accountId":"install"{members}}},"x"]]}}"#
+            r#"{{"using":["{ADMIN}"],"methodCalls":[["{method}",{{"accountId":"install"{members}}},"x"]]}}"#
         );
         let bytes = serve(
             Caller {
@@ -209,4 +213,24 @@ fn create(number: u8, lifetime: u64) -> String {
     format!(
         r#","create":{{"x":{{"accountUuid":"{id}","inviteKey":"{key}","login":"i{number}@example.org","role":"member","quotaBytes":1,"outboundPerDay":1,"expiresIn":{lifetime}}}}}"#
     )
+}
+
+#[test]
+fn account_query_uses_the_current_role_and_needs_no_wall_clock() {
+    let f = Fixture::with_wall(|| panic!("query must not read the wall clock"));
+    inkfold_tenancy::open_database(&f.data.join("system.db"))
+        .unwrap()
+        .execute_batch(
+            "UPDATE account SET role='owner' WHERE login='a@example.org'; \
+             UPDATE account SET role='member' WHERE login='o@example.org'",
+        )
+        .unwrap();
+    let before = f.rows();
+    let Call(name, args, _) = f.ask_method(Role::Owner, "Account/query", "");
+    assert_eq!(name, "Account/query");
+    let answer: AccountQueryAnswer = args.into_type().unwrap();
+    assert_eq!(answer.ids, [AccountId(OWNER)]);
+    assert_eq!(answer.total.get(), 1);
+    assert_eq!(f.rows(), before);
+    assert_eq!(f.standing.attempts.load(Ordering::Relaxed), 0);
 }

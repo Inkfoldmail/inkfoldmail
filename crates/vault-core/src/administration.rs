@@ -1,12 +1,12 @@
-//! Install-scoped Invite/set on the private listener (SCR-185).
+//! Install-scoped methods on the private listener (SCR-185, SCR-201).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use inkfold_admin_api::{Refusal, judge};
+use inkfold_admin_api::{AdminMethod, Refusal, judge, query_accounts};
 use inkfold_jmap::{AdminCall, Role};
-use inkfold_tenancy::system::{self as tenancy, SystemDb};
+use inkfold_tenancy::system::{self as tenancy, AdminScope, SystemDb};
 use inkfold_wire::{AccountId, Answer, Arguments, DeviceId, MethodErrorType};
 
 use crate::invites::invite_set;
@@ -38,6 +38,18 @@ impl Administration {
             Refusal::RoleTooLow => MethodErrorType::Forbidden,
             Refusal::TooManyObjects => MethodErrorType::RequestTooLarge,
         })?;
+        match allowed.method() {
+            AdminMethod::AccountQuery => {
+                let scope = AdminScope::new(
+                    &self.system,
+                    tenancy::AccountId(actor.0),
+                    tenancy::DeviceId(device.0),
+                );
+                return query_accounts(&allowed, &scope, arguments);
+            }
+            AdminMethod::InviteSet => {}
+            _ => return Err(MethodErrorType::UnknownMethod),
+        }
         standing()?;
         let seconds = (self.wall)()
             .duration_since(UNIX_EPOCH)

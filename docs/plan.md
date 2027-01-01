@@ -333,7 +333,7 @@ for combined verification.
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | `178-t34a-admin-table` | 145 | merged (145) |
 | [T34b](../plan/tasks/T34.md) | the handlers of administration | `402-t34b` | 289 | merged (289); T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | `179-t34c-install-door` | 144 | merged (144) |
-| [T34d](../plan/tasks/T34.md#t34d-accountquery-on-the-private-test-install-listener) | Serve `Account/query` on the private test listener | `633-t37e-next` | — | draft, awaits review and [SCR-201](../scr/201-account-query-test-install.md) |
+| [T34d](../plan/tasks/T34.md#t34d-accountquery-on-the-private-test-install-listener) | Serve `Account/query` on the private test listener | `633-t37e-next` | — | implemented for private test installs under [SCR-201](../scr/201-account-query-test-install.md); [status](../plan/status/T34d.md) |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | `420-t35a` | 299 | merged (299); T34b, which it waited for, is merged (289) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | not built now; whether V1 may be without it is open with the CEO (FR-20) |
 | [T35c](../plan/tasks/T35.md) | an invite counts only while its maker may still make it (outline) | none | none | outline, not released: waits for SCR-115 to be accepted, which waits for the CEO's answer (the account-data rule) |

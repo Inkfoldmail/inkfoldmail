@@ -557,6 +557,27 @@ fn a_logout_ends_the_token_and_a_lost_one_is_our_fault() {
     });
 }
 
+#[test]
+fn inv_4_a_login_service_that_is_away_at_a_logout_or_a_password_call_is_503() {
+    run(async {
+        // The question for the call is the sixth.
+        for route in [LOGOUT, START, FINISH] {
+            let vault = Vault::new().await;
+            let nonce = vault.nonce(ANNAS).await;
+            vault.wrong(6, Wrong::Away);
+            let reply = vault
+                .send(&vault.signed(ANNAS, 1, route, Some(&nonce)))
+                .await;
+            assert_eq!(
+                reply.said(),
+                "503 serverUnavailable nonce",
+                "{}",
+                route.path
+            );
+        }
+    });
+}
+
 /// A question that is sent holds its place without its client.
 #[test]
 fn a_logout_keeps_the_accounts_place_until_it_is_answered() {

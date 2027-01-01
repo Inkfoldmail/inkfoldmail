@@ -689,6 +689,8 @@ The CTO gives the new ids. **None is released by this text.**
 
 **2027-01-01 owner decision note.** The CEO answered yes to both questions within their stated scope. The [decision log](../docs/company/decisions.md) records both answers. Part b remains proposed. SCR-088 P8 remains a separate question before real mail.
 
+**Separate CTO ruling, 2027-01-01, after independent Astra review.** On disposable installs only, the submitting account may use only its normalized active primary Directory row. Alias rows, pending domains, catch-all matches and overrides confer no authority. This clears the scoped Directory prerequisite for T24e1. It grants no Directory wiring or transport and does not accept the rest of part b.
+
 1. **When someone is invited with an address, may they send from it at once, with no separate permission?** *I recommend yes.* You asked for explicit permission to send from each address, and I read the invite as that permission for the member's main address. Extra addresses do not exist yet. When they come, whoever makes one will have to say whether it may send.
 2. **May a third program on the rented server read the key that recognises your addresses?** Two programs there can read it today, in test installs. The one that sends mail needs it to check that a member uses only their own address. The key opens no mail. Whoever breaks into that program could test guesses at your addresses. *I recommend yes for test installs.* It goes together with a question on the same key that is already owed to you before real mail (SCR-088, P8): may this key lie in a file on the rented server at all?
 

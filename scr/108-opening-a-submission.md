@@ -1,7 +1,7 @@
 # SCR-108: Opening a submission (SCR-004, part d)
 
-- Status: **proposed**, changed on 2026-12-30 after an independent check (Fable 5.2, on pull request 266: "approve after fixes"). Astra approved the reconciliation for documentation on 2027-01-01. Protected acceptance still needs an independent Fable 5.2 delta review and CTO approval. **For disposable test keys only. Not reviewed by a cryptographer.** Nothing is released by this text. **It adds no words to an invariant.** The readings of INV-2 (decision 3) and INV-11 (decision 8) received scoped answers on 2027-01-01 ([owner decision note](#for-the-ceo))
-- **A condition: `edge-out` locks its memory** (decision 10). Without that this request must not be accepted
+- Status: **accepted by the CTO under the CEO's delegation on 2027-01-01 for T24e1 only**, after the CTO read the whole at `2687b9c7` and Astra independently approved the protected whole-text review. Acceptance covers the statement format, label, writer, strict reader and the submission-only bounded structural lookup exception to SCR-007 Change 2. All other SCR-108 proposals remain held. **Disposable test keys only. Not reviewed by a cryptographer.** This decision changes no invariant wording.
+- **Before any future opening:** `edge-out` must lock its whole memory and refuse startup if that is unavailable. The memory limit must come from the measured Linux full-size path, with supervised failure evidence. This is a condition on future opening work. T24e1 grants only the statement library.
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - **This is part d of SCR-004, kept in a file of its own**, because parts a and b were being changed in other pull requests when it was written. It answers rows 19 and 20 of the appendix of SCR-004, O-23, and "What this needs from other requests", points 1 and 2, of SCR-005
@@ -152,7 +152,7 @@ Label `inkfoldmail/v1/sig/submission`, the form of SCR-007, then 64 bytes of Ed2
 | 6 | `envelope_from` | text, 1 to 254 bytes for a valid statement. Decision 7 specifies the diagnostic for a structurally readable empty field |
 | 7 | `recipients` | list of 1 to 100 UTF-8 SMTP envelope address strings, each 1 to 254 bytes and encoded as `LP(text)`. Blind copies are included |
 | 8 | `message_hash` | SHA-256 of the message |
-| 9 | `needs_smtputf8` | boolean |
+| 9 | `needs_smtputf8` | One byte: `0x00` is false and `0x01` is true |
 | 10 | `install_id` | 16 |
 
 Fields 1 to 8 and 10 are ADR-018's, point 1. Preserve each recipient's original position, starting at zero, for the SCR-097 journal slots. Reject a zero or 255-byte item, an empty or over-limit list, and any duplicate. For this statement, duplicate means exact equality of the UTF-8 bytes. Do not normalize, reorder or deduplicate the signed list. Row 21 still checks that each address is a valid submission path.
@@ -161,9 +161,9 @@ The reader's maximum is **26,700 signed bytes**, plus the **64-byte signature** 
 
 SCR-061 limits a submission's API hold to 604,800 seconds after the vault's clock when created. The edge uses the verified signed absolute time for SCR-005 section 4, row 8. Zero or a time at or before the edge's current time adds no wait. A future time yields `NotYet` for the remaining seconds, subject to SCR-005's existing vault retry bounds. The edge does not apply a second seven-day admission limit. The unknown-device wait is a separate one-hour retry before verification. It derives no delay from the unverified hold field.
 
-**Verification boundary.** SCR-007 Change 2 requires verification of the original received signed bytes before reading semantic fields. This proposal requires an explicit, submission-statement-only exception to SCR-007 Change 2 for routing verification through a bounded untrusted structural scan: split off the fixed signature, require the statement label and reject the known longer record label before lookup, check length framing within the byte and field budgets, and locate the fixed-width device ID. Use that ID only as a lookup hint in the already validated pair for the account of the outer frame. The scan must not use the statement's account to select another pair, decode addresses, decide a hold, expose fields to callers or produce an acceptance. Compare every length as u64 against its available slice and budget before conversion or allocation. An unknown hint can trigger the fixed retry in decision 7. For a known device, verify strictly under its key and only then read and release typed fields from the same bytes. No semantic decision from the statement or positive acceptance may use unverified fields.
+**Verification boundary.** SCR-007 Change 2 requires verification of the original received signed bytes before reading semantic fields. This proposal requires an explicit, submission-statement-only exception to SCR-007 Change 2 for routing verification through a bounded untrusted structural scan: split off the fixed signature, require the statement label and reject the known longer record label before lookup, check length framing within the byte and field budgets, and locate the fixed-width device ID. Use that ID only as a lookup hint in the caller-supplied, already validated device view for the outer frame account, bounded to 16 current entries and 256 revoked IDs (SCR-069). No storage, live-list or lookup-service access is granted. The scan must not use the statement's account to select another pair, decode addresses, decide a hold, expose fields to callers or produce an acceptance. Compare every length as u64 against its available slice and budget before conversion or allocation. An unknown hint can trigger the fixed retry in decision 7. For a known device, verify strictly under its key and only then read and release typed fields from the same bytes. No semantic decision from the statement or positive acceptance may use unverified fields.
 
-**Field 9 is new.** SCR-098 (O-2b) wants `edge-out`'s reader to say whether a message needs `SMTPUTF8`, and that takes the headers at every level of its MIME structure.
+**Field 9 is new.** The CTO confirms these values for this statement alone after independent Astra review of the exact rule. After successful signature verification, reject a field of any other length or with any other byte value. The shared fields API gains no boolean form. SCR-098 (O-2b) wants `edge-out`'s reader to say whether a message needs `SMTPUTF8`, and that takes the headers at every level of its MIME structure.
 
 The signed client flag and outer header bytes cannot establish the inner-header requirement. SCR-098 O-2b remains in force until an explicit reviewed amendment replaces it. The bounded inner-header check is owed before release.
 
@@ -369,7 +369,7 @@ The length of *P* that fills each bucket: 2,827; 15,115; 64,267; 260,827; 1,047,
 
 **B5.4,** instead of "The client seals `{mail_from, rcpt[], mime}` to the current submission key": "The client signs the statement of SCR-108, decision 6, with its device key, and seals statement and message as decision 1 of that request says. `edge-keyd` opens the head and gives `edge-out` the key of that message. `edge-out` reads the body in chunks, checks it whole before it says `Accepted` and again before each attempt, and writes nothing that it opened to the disk."
 
-**B6.2 Labels:** add the statement label `inkfoldmail/v1/sig/submission` to the SCR-007 registry. SCR-149 already registers `inkfoldmail/v1/sig/submission-key`. Record this exact prefix pair in the registry check. The encoding remains SCR-007 Change 2. Add only the scoped verification-lookup exception in decision 6 to Change 2. It takes effect only upon protected acceptance of this request.
+**B6.2 Labels:** add the statement label `inkfoldmail/v1/sig/submission` to the SCR-007 registry. SCR-149 already registers `inkfoldmail/v1/sig/submission-key`. Record this exact prefix pair in the registry check. The encoding remains SCR-007 Change 2. Add only the scoped verification-lookup exception in decision 6 to Change 2. The scoped T24e1 acceptance covers this label and exception only.
 
 **B10.1,** the line of SCR-058: "`edge-keyd` and `edge-smtpd` lock their whole memory" becomes "`edge-keyd`, `edge-smtpd` and `edge-out` lock their whole memory".
 
@@ -413,7 +413,7 @@ The others are not touched (*judgment*).
 
 | Card | Part | Waits for |
 |---|---|---|
-| T24e1 | `inkfold-signed`: the remaining statement label, statement and reader | acceptance of SCR-108 **and** either acceptance of SCR-003 part b or the scoped test-only Directory ruling. SCR-149 and T25f own the record and its reader |
+| T24e1 | `inkfold-signed`: statement label, format, strict reader and writer | Released on 2027-01-01 for disposable test keys after scoped protected acceptance and the separate scoped Directory ruling. SCR-149 and T25f own the record and its reader |
 | T24e2 | `inkfold-pgp`: the writer that gives up its key once, the reader from a key | T06b |
 | T24e3 | The head: sealing (for clients) and opening in `inkfold-crypto`; `0x14`, `0x94`, `0x16`, `0x96` and `0x8c` in `inkfold-evp` | T24e1 |
 | T13g | `edge-keyd`: submission service. Before release, specify per-operation limits, startup item order, restart continuity and replacement-store behavior. T13c2 already covers test seal-key input | separate release and review |
@@ -457,7 +457,7 @@ The table records working choices for the delta check. Owner decisions on the re
 | Q4 | An unknown device waits instead of being refused | One hour after form validation |
 | Q5 | A blocked device's accepted mail stops | Yes |
 | Q6 | `edge-out` locks its memory | Mandatory before any opening. Require SCR-058 start refusal, measured Linux peak at full size, limits and supervised failure evidence |
-| Q7 | The Directory's row as the right to send, for tests only | Yes, by SCR-003 part b |
+| Q7 | The Directory row as the right to send on disposable installs | Scoped ruling: only the submitting account's normalized active primary row. See SCR-003 part b |
 | Q8 | The mark of a member's own submission (SCR-004, O7) | **Later.** It can be written only by a program that ran these checks and seals the local copy. That is T24d, which has no accepted seal for `edge-out` yet |
 | Q9 | Where R1 lives for `edge-out` | Existing T06b module, subject to review of the permitted interface and binary footprint. Staging authority stays as approved |
 | Q10 | From what does the edge know whose list it is? | (a), see below |
@@ -483,7 +483,7 @@ The table records working choices for the delta check. Owner decisions on the re
 
 ## For the CEO
 
-**2027-01-01 owner decision note.** The CEO delegated question 1 to Astra, who ruled yes as CTO. The CEO answered yes to question 2 within its stated scope. The [decision log](../docs/company/decisions.md) records the scope of both decisions. SCR-108 remains proposed and its protected delta review is still due.
+**2027-01-01 owner decision note.** The CEO delegated question 1 to Astra, who ruled yes as CTO. The CEO answered yes to question 2 within its stated scope. The [decision log](../docs/company/decisions.md) records the scope of both decisions. Only the T24e1 scope in the status above is accepted. Review and acceptance of the remaining proposed design are still owed.
 
 1. INV-2:
 
@@ -519,8 +519,8 @@ The table records working choices for the delta check. Owner decisions on the re
 - Whether a member's app can sign and seal 50 MB in a browser without holding all of it.
 - That no text outside this repository uses `0x16`, `0x96` or `0x8c`.
 
-## Row for `docs/company/decisions.md`, if accepted
+## Draft decision-log row for possible future review of the remaining proposal
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| | SCR-108 accepted, for building with disposable test keys only. **The scoped decisions on INV-2 and INV-11 were recorded on 2027-01-01.** The invariants retain their wording. `edge-out` locks its memory. A submission is a small head, sealed to the weekly key and opened by `edge-keyd`, and a body in chunks that `edge-out` reads in parts. The device signs what it asks for. The signed device list goes to the edge before each KeyBundle while the member is signed in. | CTO, under the CEO's delegation | 50 MB must open within B1.3, and without the checks any member can send as another (AF-05). | HPKE over the whole message; the list inside each submission. | |
+| | If the remaining proposal is accepted in a later decision, record its exact approved scope. The original broad recommendation follows for reference. **The scoped decisions on INV-2 and INV-11 were recorded on 2027-01-01.** The invariants retain their wording. `edge-out` locks its memory. A submission is a small head, sealed to the weekly key and opened by `edge-keyd`, and a body in chunks that `edge-out` reads in parts. The device signs what it asks for. The signed device list goes to the edge before each KeyBundle while the member is signed in. | CTO, under the CEO's delegation | 50 MB must open within B1.3, and without the checks any member can send as another (AF-05). | HPKE over the whole message; the list inside each submission. | |

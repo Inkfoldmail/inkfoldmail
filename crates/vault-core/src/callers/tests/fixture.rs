@@ -594,7 +594,6 @@ impl Drop for Vault {
 }
 
 /// The store of the members in `data`, as [`Vault::new`] makes it but with nothing counted.
-#[cfg(feature = "test-install")]
 pub fn plain_store(data: &std::path::Path) -> Arc<AccountStore> {
     let (root, started) = (data.to_path_buf(), Instant::now());
     let path = move |a: &AccountUuid| database_path(&root, *a);

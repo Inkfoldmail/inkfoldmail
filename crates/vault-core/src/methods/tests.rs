@@ -339,7 +339,8 @@ fn the_largest_key_answer_fits_the_scr_143_bound() {
     }
     row.push('}');
 
-    assert!(entry(&response) == answer(ANNA, &row, &unknown));
+    let expected = answer(ANNA, &row, &unknown);
+    assert!(entry(&response).bytes().eq(expected.bytes()));
     assert_eq!(response.len(), 1_596_223);
     assert!(response.len() <= 8_388_608);
 }

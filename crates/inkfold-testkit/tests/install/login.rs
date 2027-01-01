@@ -1,3 +1,7 @@
+pub(super) mod enrol {
+    include!("enrol.rs");
+}
+
 use ed25519_dalek::Signer;
 use std::fmt::Write as _;
 use std::os::fd::AsFd;
@@ -70,16 +74,7 @@ pub(super) fn run() {
         install.start_borrowed(&folder, "vault-auth", &[setup.as_bytes()])?;
         drop(setup);
         install.ready("vault-auth", || Path::new(AUTH_SOCKET).exists(), LIMIT)?;
-        {
-            let link_key = Zeroizing::new(pkcs8(&install.keys.vault_link));
-            let directory_key = Zeroizing::new(install.keys.directory.to_bytes());
-            install.start_borrowed(
-                &folder,
-                "vault-core",
-                &[link_key.as_ref(), CLIENT_KEY, directory_key.as_ref()],
-            )?;
-        }
-        install.ready("vault-core", || TcpStream::connect(LISTENER).is_ok(), LIMIT)?;
+        start_private_vault(install, &folder)?;
 
         let mut client = FixtureClient::new(install, device);
         let tokens = client.login(password.as_ref())?;
@@ -97,33 +92,24 @@ pub(super) fn run() {
     nothing_is_left();
 }
 
+fn start_private_vault(install: &mut Install, folder: &Path) -> io::Result<()> {
+    let link_key = Zeroizing::new(pkcs8(&install.keys.vault_link));
+    let directory_key = Zeroizing::new(install.keys.directory.to_bytes());
+    install.start_borrowed(
+        folder,
+        "vault-core",
+        &[link_key.as_ref(), CLIENT_KEY, directory_key.as_ref()],
+    )?;
+    install.ready("vault-core", || TcpStream::connect(LISTENER).is_ok(), LIMIT)
+}
+
 pub(super) fn make_account() {
     check_install(Program::VaultCore);
     let now = i64::try_from(now()).unwrap();
     let path = Path::new(DATA).join("system.db");
-    let founding = Founding::create(&path, now).unwrap();
-    let owner = NewInvite {
-        account: system::AccountId(ACCOUNT.0),
-        has_folder: false,
-        key: [1; 32],
-        login: ADDRESS.into(),
-        role: system::Role::Owner,
-        quota: QuotaLimit::new(ROOM).unwrap(),
-        outbound_per_day: QuotaLimit::new(1).unwrap(),
-        lifetime: Lifetime::new(3600).unwrap(),
-    };
-    founding
-        .found(
-            &Zeroizing::new([0; 32]),
-            &["example.org".into()],
-            &owner,
-            now,
-        )
-        .unwrap()
-        .unwrap();
-    drop(founding);
+    let account = found_owner(&path, [1; 32], now);
     let system = SystemDb::open(&path).unwrap();
-    let joining = Joining::new(&system, owner.account);
+    let joining = Joining::new(&system, account);
     joining
         .first_device(system::DeviceId(DEVICE.0), &[1; 32], &[2; 32], now)
         .unwrap()
@@ -140,10 +126,34 @@ pub(super) fn make_account() {
     joining.activate(now).unwrap().unwrap();
     let standing = system.device(system::DeviceId(DEVICE.0)).unwrap();
     assert!(
-        matches!(standing, Some(device) if device.account == owner.account && !device.revoked
+        matches!(standing, Some(device) if device.account == account && !device.revoked
         && device.state == system::AccountState::Active && device.role == system::Role::Owner),
         "the fixture device belongs to the active owner"
     );
+}
+
+fn found_owner(path: &Path, invite: [u8; 32], now: i64) -> system::AccountId {
+    let founding = Founding::create(path, now).unwrap();
+    let owner = NewInvite {
+        account: system::AccountId(ACCOUNT.0),
+        has_folder: false,
+        key: invite,
+        login: ADDRESS.into(),
+        role: system::Role::Owner,
+        quota: QuotaLimit::new(ROOM).unwrap(),
+        outbound_per_day: QuotaLimit::new(1).unwrap(),
+        lifetime: Lifetime::new(3600).unwrap(),
+    };
+    founding
+        .found(
+            &Zeroizing::new([0; 32]),
+            &["example.org".into()],
+            &owner,
+            now,
+        )
+        .unwrap()
+        .unwrap();
+    owner.account
 }
 
 pub(super) fn make_record() {
@@ -422,17 +432,33 @@ impl FixtureClient {
         body: &[u8],
         token: Option<&str>,
     ) -> io::Result<Zeroizing<Vec<u8>>> {
+        let reply = self.exchange(method, path, body, token)?;
+        assert_eq!(reply.status, 200, "{method} {path}");
+        Ok(reply.body)
+    }
+
+    fn exchange(
+        &mut self,
+        method: &str,
+        path: &str,
+        body: &[u8],
+        token: Option<&str>,
+    ) -> io::Result<Reply> {
         let nonce = self.nonce.take();
         let first = self.send(method, path, body, token, nonce.as_deref())?;
-        let reply = if first.status == 401 && first.nonce_challenge {
+        let mut reply = if first.status == 401 && first.nonce_challenge {
             let nonce = first.nonce.as_deref().expect("a nonce challenge");
             self.send(method, path, body, token, Some(nonce))?
         } else {
             first
         };
-        assert_eq!(reply.status, 200, "{method} {path}");
-        self.nonce = reply.nonce;
-        Ok(reply.body)
+        self.nonce = reply.nonce.take();
+        Ok(reply)
+    }
+
+    fn signer(&mut self, key: SigningKey) {
+        self.device = key;
+        self.nonce = None;
     }
 
     fn send(

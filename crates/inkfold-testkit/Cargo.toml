@@ -14,6 +14,7 @@ zeroize = "=1.9.2"
 inkfold-authsvc = { path = "../inkfold-authsvc" }
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }
+inkfold-signed = { path = "../inkfold-signed" }
 inkfold-store = { path = "../inkfold-store" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
 inkfold-wire = { path = "../inkfold-wire" }

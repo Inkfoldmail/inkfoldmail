@@ -1,11 +1,11 @@
 # SCR-205: One HTTP stateMismatch response for device joining
 
-- Status: **proposed**. Independent protected review and CTO acceptance are required before T37f0 is released.
+- Status: **accepted by the CTO under the CEO’s delegation**, after independent Astra approval at `79f3e697`. T37f0 is released for the response mapping only.
 - Date: 2027-01-01. Baseline: `75d51935`. Card: [T37f0](../plan/tasks/T37.md#t37f0-shared-http-statemismatch-response).
 - Protected part: the closed standalone HTTP problem-name set and error mapping of B5.6.
 - Sources: [SCR-071, decisions 5 and 6](071-device-link-and-recovery.md), [SCR-101, point 6](101-enrolment-wire-forms.md), the proposed shared-response paragraph of SCR-192, and [SCR-060, decision 3](060-http-binding.md).
 
-## Proposed decision
+## Decision
 
 When a changed signed device list fails the accepted precondition in
 `/link/approve` or `/recovery/device`, the standalone HTTP response is
@@ -29,7 +29,7 @@ and the nonce and connection behavior selected by the caller. The strict reader
 recognizes the exact namespace and spelling. Existing general status validation
 stays in place.
 
-On acceptance, this decides only the shared HTTP response proposed in SCR-192
+This decides only the shared HTTP response proposed in SCR-192
 and T37f OP-7. The separate recovery storage and revocation confirmations already
 approved in SCR-192 retain their own grants. The recovery routes and other open
 rulings stay held. No new account data read, credential handling, schema, write,

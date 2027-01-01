@@ -59,6 +59,11 @@ pub enum Refusal {
     InviteUsed,
     DeviceExists,
     EdgeUnreachable,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "T37f and T37g supply the call sites")
+    )]
+    StateMismatch,
     Fault,
 }
 
@@ -149,6 +154,10 @@ impl Refusal {
             Self::EdgeUnreachable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 r#"{"type":"urn:x-inkfoldmail:error:edgeUnreachable","status":503}"#,
+            ),
+            Self::StateMismatch => (
+                StatusCode::CONFLICT,
+                r#"{"type":"urn:ietf:params:jmap:error:stateMismatch","status":409}"#,
             ),
             Self::Fault => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -415,6 +424,45 @@ mod tests {
     use std::future::poll_fn;
 
     use super::*;
+
+    #[test]
+    fn joining_state_mismatch_preserves_refusal_headers_and_exact_bytes() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        for closes in [false, true] {
+            for nonce in [None, Some("fixture-nonce")] {
+                let mut response = respond(
+                    Answer::Refused(Refusal::StateMismatch),
+                    None,
+                    nonce.and_then(Nonce::new),
+                    closes,
+                );
+                assert_eq!(response.status(), StatusCode::CONFLICT);
+                let headers = response.headers();
+                assert_eq!(headers[CONTENT_TYPE], "application/problem+json");
+                assert_eq!(headers[CACHE_CONTROL], "no-store");
+                assert_eq!(headers[X_CONTENT_TYPE_OPTIONS], "nosniff");
+                assert_eq!(
+                    headers.get(CONNECTION).map(|value| value.to_str().unwrap()),
+                    closes.then_some("close")
+                );
+                assert_eq!(
+                    headers.get(DPOP_NONCE).map(|value| value.to_str().unwrap()),
+                    nonce
+                );
+                assert!(!headers.contains_key(WWW_AUTHENTICATE));
+                let frame = runtime
+                    .block_on(poll_fn(|cx| Pin::new(response.body_mut()).poll_frame(cx)))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    frame.into_data().unwrap().as_ref(),
+                    br#"{"type":"urn:ietf:params:jmap:error:stateMismatch","status":409}"#
+                );
+            }
+        }
+    }
 
     /// The bytes of an answer with tokens are wiped when the last of them is dropped, and not before.
     #[test]

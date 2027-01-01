@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use inkfold_store::{Edit, MailboxPatch, MailboxRefused, MailboxSet, NewMailbox, SetDone};
 use inkfold_wire::{
-    Answer, Arguments, Given, MailboxCreate, MailboxId, MailboxObject, MailboxSort,
+    Answer, Arguments, CreationId, Given, MailboxCreate, MailboxId, MailboxObject, MailboxSort,
     MethodErrorType, SetError, SetErrorName, Updated,
 };
 
@@ -30,11 +30,15 @@ pub(super) fn once<Id: Ord + Copy>(mut ids: Vec<Id>) -> Vec<Id> {
 }
 
 /// The results of the store, which are in the order of `keys`: the done ones in that order, and the refused.
+/// `None` for another number of results than keys: an entry would be in neither.
 pub(super) fn split<K: Ord + Clone, T, E: Copy>(
-    keys: impl Iterator<Item = K>,
+    keys: impl ExactSizeIterator<Item = K>,
     results: &[Result<T, E>],
     refused: fn(E) -> SetError,
-) -> (Vec<K>, BTreeMap<K, SetError>) {
+) -> Option<(Vec<K>, BTreeMap<K, SetError>)> {
+    if keys.len() != results.len() {
+        return None;
+    }
     let mut done = Vec::new();
     let mut not_done = BTreeMap::new();
     for (key, result) in keys.zip(results) {
@@ -45,7 +49,34 @@ pub(super) fn split<K: Ord + Clone, T, E: Copy>(
             }
         }
     }
-    (done, not_done)
+    Some((done, not_done))
+}
+
+type Made = (
+    BTreeMap<CreationId, MailboxObject>,
+    BTreeMap<CreationId, SetError>,
+);
+
+/// `created` and `notCreated`, joined as [`split`] joins.
+fn made(
+    create: &BTreeMap<CreationId, MailboxCreate>,
+    results: &[Result<i64, MailboxRefused>],
+) -> Option<Made> {
+    if create.len() != results.len() {
+        return None;
+    }
+    let (mut created, mut not_created) = (BTreeMap::new(), BTreeMap::new());
+    for ((key, new), result) in create.iter().zip(results) {
+        match result {
+            Ok(id) => {
+                created.insert(key.clone(), defaulted(*id, new)?);
+            }
+            Err(why) => {
+                not_created.insert(key.clone(), refused(*why));
+            }
+        }
+    }
+    Some((created, not_created))
 }
 
 /// The `updated` of an answer.
@@ -99,20 +130,10 @@ pub(crate) fn set(args: Arguments) -> Result<Ready, MethodErrorType> {
         // Written before the commit: if it cannot be, nothing is done. A failed commit is `serverFail`, and
         // then nobody here knows whether the call took effect (T16, C4).
         let answer = |done: &SetDone<MailboxRefused>| {
-            let (mut created, mut not_created) = (BTreeMap::new(), BTreeMap::new());
-            for ((key, new), made) in create.iter().zip(&done.created) {
-                match made {
-                    Ok(id) => {
-                        created.insert(key.clone(), defaulted(*id, new)?);
-                    }
-                    Err(why) => {
-                        not_created.insert(key.clone(), refused(*why));
-                    }
-                }
-            }
-            let (updated, not_updated) = split(update.keys().copied(), &done.updated, refused);
+            let (created, not_created) = made(&create, &done.created)?;
+            let (updated, not_updated) = split(update.keys().copied(), &done.updated, refused)?;
             let (destroyed, not_destroyed) =
-                split(destroy.iter().copied(), &done.destroyed, refused);
+                split(destroy.iter().copied(), &done.destroyed, refused)?;
             Answer::of(&inkfold_wire::MailboxSetAnswer {
                 account_id,
                 old_state: on_wire(done.old_state).ok()?,
@@ -179,5 +200,35 @@ fn refused(why: MailboxRefused) -> SetError {
         Why::Protected => SetError::Only(SetErrorName::Forbidden),
         Why::HasChild => SetError::Only(SetErrorName::MailboxHasChild),
         Why::HasMail => SetError::Only(SetErrorName::MailboxHasEmail),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No store that is there gives another number of results, so the joins are asked here.
+    #[test]
+    fn another_number_of_results_than_entries_has_no_answer() {
+        let done: Result<i64, MailboxRefused> = Ok(1);
+        for results in [&[done][..], &[done; 3][..]] {
+            assert!(split([1, 2].into_iter(), results, refused).is_none());
+        }
+        let mut budget = inkfold_wire::Budget {
+            bytes: 1_024,
+            items: 64,
+            depth: 4,
+        };
+        let create: BTreeMap<CreationId, MailboxCreate> = [r#""a""#, r#""b""#]
+            .map(|key| {
+                let key = inkfold_wire::read(key.as_bytes(), &mut budget).unwrap();
+                let new = inkfold_wire::read(br#"{"encName":"AQ"}"#, &mut budget).unwrap();
+                (key, new)
+            })
+            .into();
+        for results in [&[done][..], &[done; 3][..]] {
+            assert!(made(&create, results).is_none());
+        }
+        assert!(made(&create, &[done; 2]).is_some());
     }
 }

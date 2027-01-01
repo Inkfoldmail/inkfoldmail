@@ -42,9 +42,9 @@ pub(crate) fn set(args: Arguments) -> Result<Ready, MethodErrorType> {
         // Written before the commit: if it cannot be, nothing is done. A failed commit is `serverFail`, and
         // then nobody here knows whether the call took effect (T16, C4).
         let answer = |done: &SetDone<EmailRefused>| {
-            let (updated, not_updated) = split(update.keys().copied(), &done.updated, refused);
+            let (updated, not_updated) = split(update.keys().copied(), &done.updated, refused)?;
             let (destroyed, not_destroyed): (Vec<EmailId>, BTreeMap<_, _>) =
-                split(destroy.iter().copied(), &done.destroyed, refused);
+                split(destroy.iter().copied(), &done.destroyed, refused)?;
             Answer::of(&inkfold_wire::EmailSetAnswer {
                 account_id,
                 old_state: on_wire(done.old_state).ok()?,

@@ -54,7 +54,7 @@ against the running vault daemons in both Linux musl jobs.
 Train 29 stages #455 and #456 for the SCR-192 tenancy work, plus #457 for live-edge
 enrolment on a disposable private install. The #449 login witness hold still applies.
 Train 29 is also held until #457's first-enrolment witness passes with real daemons
-in both Linux musl jobs. Train 29 also stages #458, #459, #460 and #461.
+in both Linux musl jobs. Train 29 also stages #458, #459, #460, #461 and #462.
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -414,6 +414,7 @@ in both Linux musl jobs. Train 29 also stages #458, #459, #460 and #461.
 | [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | open ([status](../plan/status/T47b1a.md)); in train 26, train checks pending; private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
 | [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | staged locally in train 27 at `13932d97` for disposable data ([status](../plan/status/T47b4a.md)); hosted checks pending |
 | [T47b4b](../plan/tasks/T47.md#t47b4b-deviceset-on-the-private-test-install-listener) | `Device/set` on the private test-install TLS listener | `632-t47b-next` | 454 | reviewed and staged locally in train 28 for disposable data under SCR-200 ([status](../plan/status/T47b4b.md)). Joined private-client checks passed locally |
+| [T47b5](../plan/tasks/T47.md#t47b5-write-the-enrolled-members-key-row) | write the enrolled member's key row in test-only dispatch | `638-t47b5-key` | 462 | staged at `50fd5903` for test-only dispatch under SCR-203 ([status](../plan/status/T47b5.md)). Private startup waits for T17e2 |
 | [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set`, `Device/revoke`, and doctor diagnostics | none | none | unreleased; writes wait for T47b1 and the account lock in T37 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |

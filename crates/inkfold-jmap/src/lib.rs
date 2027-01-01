@@ -29,7 +29,7 @@ pub use door::{
     read_request, run_request, serve,
 };
 pub use handlers::{HANDLERS, Handler, Ready, store_failed};
-pub use keys::key_get;
+pub use keys::{key_get, key_set};
 pub use method::Method;
 pub use push::{Full, PushPort, get as push_get, set as push_set};
 pub use session::{

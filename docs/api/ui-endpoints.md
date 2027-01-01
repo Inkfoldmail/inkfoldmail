@@ -1063,6 +1063,9 @@ message sizes beside it, because the two will not agree.
 
 **`Key/get`**: `ids` may be `null`; the example is in 11.1.
 
+The `Key/set` implementation is available to the test dispatcher. Private TLS still returns
+`unknownMethod` for `Key/set` while T17e2 is pending.
+
 **`Key/set`**: `update` with the id `singleton`, and `ifUnchanged`, which is required. The new value of a member is never
 `null`. For each member that you write, and no other,
 `ifUnchanged` has the SHA-256 (bytes 32) of the bytes that you read, or `null` if there were none. If another device was faster, the answer is

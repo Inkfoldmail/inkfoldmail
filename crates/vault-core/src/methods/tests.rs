@@ -708,6 +708,8 @@ fn device_get_accepts_the_exact_limit_and_refuses_one_byte_more() {
     assert_eq!(projected.matches(r#""id":"#).count(), 5747);
 }
 
+mod key_set;
+
 const DEVICE_SET: &str = "Device/set";
 
 impl DeviceFixture {

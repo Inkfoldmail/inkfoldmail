@@ -13,6 +13,8 @@ use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, Messa
 use inkfold_tenancy::system::{self, AdminError, MemberScope, SystemDb};
 use inkfold_wire::{AccountId, Answer, Arguments, Budget, DeviceId, MethodErrorType};
 
+#[cfg(test)]
+use crate::account_locks::AccountLocks;
 use crate::administration::Administration;
 use crate::http::api::{Member, Methods};
 
@@ -42,6 +44,8 @@ pub struct StoreMethods<S, C> {
     key_system: Option<Arc<SystemDb>>,
     device_get_enabled: bool,
     device_set_enabled: bool,
+    #[cfg(test)]
+    key_set_locks: Option<Arc<AccountLocks>>,
     administration: Option<Administration>,
     callers: PhantomData<fn(C)>,
 }
@@ -60,6 +64,8 @@ impl<S, C> StoreMethods<S, C> {
             key_system: None,
             device_get_enabled: false,
             device_set_enabled: false,
+            #[cfg(test)]
+            key_set_locks: None,
             administration: None,
             callers: PhantomData,
         }
@@ -98,6 +104,14 @@ impl<S, C> StoreMethods<S, C> {
         self
     }
 
+    /// Enables Key/set for tests exercising the write without a live publication path.
+    #[cfg(test)]
+    #[must_use]
+    fn with_key_set_for_test(mut self, locks: Arc<AccountLocks>) -> Self {
+        self.key_set_locks = Some(locks);
+        self
+    }
+
     /// Enables the install-scoped invite method.
     #[cfg(any(test, feature = "test-install"))]
     #[must_use]
@@ -121,6 +135,10 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             key_system: self.key_system.clone(),
             device_get_enabled: self.device_get_enabled,
             device_set_enabled: self.device_set_enabled,
+            #[cfg(test)]
+            key_set_locks: self.key_set_locks.clone(),
+            #[cfg(test)]
+            from_login: caller.is_login_origin(),
             administration: self.administration.clone(),
             account,
             device: caller.device(),
@@ -141,9 +159,13 @@ pub struct OfOne<S> {
     key_system: Option<Arc<SystemDb>>,
     device_get_enabled: bool,
     device_set_enabled: bool,
+    #[cfg(test)]
+    key_set_locks: Option<Arc<AccountLocks>>,
     administration: Option<Administration>,
     account: AccountId,
     device: DeviceId,
+    #[cfg(test)]
+    from_login: bool,
     auth: AuthContext,
     /// Opened by the first call that needs it. After a failure the next one tries again.
     handle: Option<AccountHandle>,
@@ -241,6 +263,20 @@ impl<S: Standing> Handlers for OfOne<S> {
         arguments: Arguments,
     ) -> Result<Answer, MethodErrorType> {
         let method = call.method();
+        #[cfg(test)]
+        if let Some(locks) = self
+            .key_set_locks
+            .as_ref()
+            .filter(|_| method == Method::KeySet)
+        {
+            let runtime =
+                tokio::runtime::Handle::try_current().map_err(|_| MethodErrorType::ServerFail)?;
+            let _guard = runtime.block_on(locks.lock(self.account));
+            self.require_standing()?;
+            let ready = inkfold_jmap::key_set(arguments, self.from_login)?;
+            let handle = self.open(call.account())?;
+            return ready(&handle);
+        }
         let row = self.table.iter().find(|row| row.0 == method);
         let push = self.system.is_some()
             && matches!(

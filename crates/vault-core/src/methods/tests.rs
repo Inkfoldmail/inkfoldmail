@@ -647,17 +647,18 @@ fn device_get_fails_closed_on_damaged_rows_and_read_failures() {
 }
 
 #[test]
-fn device_get_refuses_an_oversized_complete_answer_and_runs_the_next_call() {
+fn device_get_accepts_the_exact_limit_and_refuses_one_byte_more() {
     let f = DeviceFixture::new();
     let device = DeviceId(ANNA.0).to_text();
     let account = ANNA.to_text();
-    let ids = "WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<6000)";
+    let ids = "WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<5746)";
     let make_id = "CAST(printf('%016d',n) AS BLOB)";
     f.inner.account_sql(
         ANNA,
         &format!(
             "{ids} INSERT INTO device(id,pubkey,name_enc,created)
-             SELECT {make_id},zeroblob(32),zeroblob(1024),0 FROM ids;"
+             SELECT {make_id},zeroblob(32),
+               CASE WHEN n=5746 THEN zeroblob(481) ELSE zeroblob(1024) END,0 FROM ids;"
         ),
     );
     f.system_sql(&format!(
@@ -665,6 +666,20 @@ fn device_get_refuses_an_oversized_complete_answer_and_runs_the_next_call() {
          SELECT {make_id},x'{device}',1 FROM ids;"
     ));
 
+    // The empty method answer is 76 bytes, Anna's device adds 96, the
+    // 5,745 full revoked rows add 1,460 each, and the last row adds 736.
+    let full = f.get(r#","ids":null"#);
+    let answer = full
+        .strip_prefix(r#"["Device/get","#)
+        .and_then(|body| body.strip_suffix(r#","c0"]"#));
+    assert_eq!(answer.map(str::len), Some(8_388_608));
+    assert_eq!(full.matches(r#""id":"#).count(), 5747);
+    drop(full);
+
+    f.inner.account_sql(
+        ANNA,
+        "UPDATE device SET name_enc=zeroblob(482) WHERE id=CAST(printf('%016d',5746) AS BLOB);",
+    );
     let calls = format!(
         r#"["Device/get",{{"accountId":"{account}","ids":null}},"c0"],["Device/get",{{"accountId":"{account}","ids":["{device}"],"properties":[]}},"c1"]"#
     );
@@ -676,5 +691,5 @@ fn device_get_refuses_an_oversized_complete_answer_and_runs_the_next_call() {
     assert_eq!(entry(&response), expected);
 
     let projected = f.get(r#","ids":null,"properties":[]"#);
-    assert_eq!(projected.matches(r#""id":"#).count(), 6001);
+    assert_eq!(projected.matches(r#""id":"#).count(), 5747);
 }

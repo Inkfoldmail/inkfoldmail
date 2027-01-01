@@ -502,6 +502,13 @@ async fn the_addresses_in_order_within_the_60_s() {
         (3, "200 OK", 4, true),
         (4, "200 OK", 4, false),
         (0, "500 Internal Server Error", 1, false),
+        // No redirect is followed: no second connection, to this address or another.
+        (
+            0,
+            "301 Moved Permanently\r\nLocation: https://example.net/",
+            1,
+            false,
+        ),
     ] {
         let head = format!(
             "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}",

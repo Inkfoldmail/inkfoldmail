@@ -146,12 +146,17 @@ impl Limits {
 pub struct Freshness<'a> {
     /// The server's time, in seconds since 1970.
     pub now: u64,
-    /// The nonces that are valid now. None may be older than the [`ReplayCache`] given with them.
+    /// The nonces that are valid now. None may have been made before a cache of this account was lost. A cache may be
+    /// dropped while they live only when its device is refused before the `jti`. The cache given with them may be
+    /// younger than a nonce when it is the first of its device or of the account's callers without a device: no proof
+    /// of that caller was forgotten. One made again after such a drop, by a request that asked the standing just before
+    /// the revocation, has forgotten that device's proofs: a noted corner (SCR-091, part 2). A cache that is thrown
+    /// away, for a device that is unknown or revoked, stores nothing.
     pub nonces: &'a [&'a str],
 }
 
-/// The `jti`s that one account has used, and the latest time it was given. One for each account: the
-/// caller keeps it and locks it over the one call of [`check`].
+/// The `jti`s that one device has used, and the latest time it was given. One for each registered device, and one of
+/// the account for callers without a device (SCR-091): the caller keeps it and locks it over the one call of [`check`].
 ///
 /// The [`Limits`] are the cache's and never change: under other limits, a proof whose entry has gone could be
 /// young again. New limits need a new cache, which ends every nonce of the account.
@@ -244,7 +249,8 @@ pub fn check(
 }
 
 /// [`check`] for a call that has no access token. The device is the one that the body names, so the caller
-/// has read the body. The cache is the one that the account's other requests use.
+/// has read the body. The cache is the one that the device's other requests use, or that of the account's callers
+/// without a device.
 ///
 /// `RevokedDevice` and `UnknownDevice` go to a sender who has shown nothing yet: the caller decides what a
 /// client may hear of them.

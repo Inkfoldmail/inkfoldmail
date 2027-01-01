@@ -327,3 +327,29 @@ fn inv_4_a_spent_token_never_gives_a_pair_to_a_suspended_account() {
         }
     }
 }
+
+/// The thief's order of SCR-091: refresh, use, logout. The device comes back 121 s later.
+#[test]
+fn inv_4_a_theft_before_a_logout_is_still_reused() {
+    for (late, answer) in [(120, INVALID), (121, REUSED)] {
+        let (vault, first) = Vault::logged_in();
+        let thiefs = good(vault.refresh(&first.refresh_token, NOW));
+        let caller = good(vault.request(&thiefs.access_token, Purpose::Any, NOW));
+        let _done = good(run(vault.gate.log_out(caller)));
+        let sent = vault.refresh(&first.refresh_token, NOW + late);
+        assert_eq!(refusal(sent), answer, "{late}");
+    }
+}
+
+/// The gate's row 14 spends the replaced token first; the logout spends it itself all the same
+/// (`tokens::tests::rules`).
+#[test]
+fn inv_4_a_logout_alone_spends_the_replaced_token() {
+    let (vault, first) = Vault::logged_in();
+    let second = good(vault.refresh(&first.refresh_token, NOW));
+    let caller = good(vault.request(&second.access_token, Purpose::Any, NOW));
+    let _done = good(run(vault.gate.log_out(caller)));
+    let [newest, replaced, spent, access] = vault.stored();
+    assert!(newest.is_empty() && replaced.is_empty() && access.is_empty());
+    assert_eq!(spent, [sha256(first.refresh_token.as_bytes())]);
+}

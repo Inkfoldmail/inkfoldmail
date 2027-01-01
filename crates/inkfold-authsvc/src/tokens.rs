@@ -314,16 +314,16 @@ impl Tokens {
         }
     }
 
-    /// A logout with this access token. One that a login has overtaken changes nothing.
+    /// A logout with this access token. One that a login has overtaken changes nothing. Every live token ends. The
+    /// *spent* ones stay until their own end or the next login, so a reuse is still seen (SCR-091).
     pub fn logout(self, hash: &TokenHash, now: u64) -> Step<Result<(), InvalidToken>> {
-        if self.access(hash, now).is_none() {
-            return self.unchanged(Err(InvalidToken));
+        let (account, device) = (self.account, self.device);
+        // A logout is a use of its token: it spends the replaced one itself, and does not rest on an earlier use.
+        let mut step = self.use_access(hash, now);
+        if step.answer.is_ok() {
+            step.tokens = Self::new(account, device);
         }
-        Step {
-            tokens: Self::new(self.account, self.device),
-            spent: SpentChange::ForgetAll,
-            answer: Ok(()),
-        }
+        step
     }
 
     /// The password of the account was changed. For every device of the account, the one that did it too.

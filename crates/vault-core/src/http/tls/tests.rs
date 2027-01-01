@@ -835,7 +835,7 @@ fn an_input_that_cannot_be_read_to_its_end_gives_no_key() {
     let (file, _open) = fails_after(&input(&[&ed25519_key(), CLIENT_KEY]));
     assert_eq!(unlock_both(file, &link(), &cert).err(), Some(Locked::Cut));
     let (file, _open) = fails_after(&input(&[&ed25519_key()]));
-    assert_eq!(unlock(file, &link()).err(), Some(Locked::Cut));
+    assert_eq!(unlock(file, &link(), &[0; 32]).err(), Some(Locked::Cut));
 }
 
 /// Each row of SCR-112, decision 3, that is found at step 6.

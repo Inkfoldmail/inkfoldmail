@@ -221,7 +221,7 @@ impl SealKeys {
         self.0.iter().map(|(_, key)| key)
     }
 
-    fn of_epoch(&self, epoch: u32) -> Option<&[u8; 32]> {
+    pub(crate) fn of_epoch(&self, epoch: u32) -> Option<&[u8; 32]> {
         self.0
             .iter()
             .find(|(known, _)| known.get() == epoch)

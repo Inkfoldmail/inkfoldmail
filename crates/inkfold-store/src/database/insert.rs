@@ -12,6 +12,9 @@ use super::{AccountStore, Step, seconds};
 use crate::blobs::BlobStore;
 use crate::{AccountUuid, BlobId, Budget, StoreError};
 
+/// The most bytes of `pkesk` and `envelope` together (SCR-054, decision 3).
+pub const LARGEST_PKESK_AND_ENVELOPE: usize = 1_048_576;
+
 /// The two mailboxes that mail from the edge goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -66,6 +69,8 @@ pub enum Inserted {
     NoSuchAccount,
     /// No connection, or no lock on the database, in time.
     Busy,
+    /// The budget does not cover the delivery, or `pkesk` and `envelope` together are longer than
+    /// [`LARGEST_PKESK_AND_ENVELOPE`]. Nothing was stored.
     OverBudget,
     /// The body's reader failed, or the body has not the announced length.
     BodyFailed,
@@ -188,6 +193,10 @@ impl AccountStore {
         blob: BlobId,
         delivery: &mut Delivery<'_>,
     ) -> Result<(), Inserted> {
+        let sealed = delivery.pkesk.len().saturating_add(delivery.envelope.len());
+        if sealed > LARGEST_PKESK_AND_ENVELOPE {
+            return Err(Inserted::OverBudget);
+        }
         for field in [delivery.pkesk, delivery.envelope, delivery.routing] {
             if !delivery.budget.charge(field.len()) {
                 return Err(Inserted::OverBudget);

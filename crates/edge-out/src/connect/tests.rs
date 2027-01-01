@@ -51,7 +51,7 @@ async fn a_refused_address_gets_no_socket() {
         "::ffff:198.41.0.4",
     ] {
         let address: IpAddr = text.parse().unwrap();
-        let mail = mail_by(address, &own, |to| asked.open(to)).await;
+        let mail = mail_by(address, &own, &Known, |to| asked.open(to)).await;
         assert_eq!(mail.err(), Some(NoConnection::NotPublic), "{text}");
         let policy = policy_by(address, &own, |to| asked.open(to)).await;
         assert_eq!(policy.err(), Some(NoConnection::NotPublic), "{text}");
@@ -74,7 +74,7 @@ async fn a_refused_address_gets_no_socket() {
 async fn mail_goes_to_port_25_and_the_policy_fetch_to_443() {
     let address: IpAddr = "2a00::4".parse().unwrap();
     let asked = Asked::default();
-    let mail = mail_by(address, &[], |to| asked.open(to)).await;
+    let mail = mail_by(address, &[], &Known, |to| asked.open(to)).await;
     assert_eq!(mail.err(), Some(NoConnection::Failed));
     assert_eq!(*asked.0.borrow(), [SocketAddr::new(address, 25)]);
 
@@ -116,8 +116,8 @@ async fn a_connect_of_mail_and_of_the_policy_fetch_ends_at_30_s() {
         let began = Instant::now();
         let mut connect = pin!(async {
             match port {
-                25 => mail_by(address, &[], never).await,
-                _ => policy_by(address, &[], never).await,
+                25 => mail_by(address, &[], &Known, never).await.map(drop),
+                _ => policy_by(address, &[], never).await.map(drop),
             }
         });
         let early = timeout(Duration::from_millis(29_999), &mut connect).await;

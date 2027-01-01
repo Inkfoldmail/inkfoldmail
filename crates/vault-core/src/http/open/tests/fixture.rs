@@ -562,3 +562,24 @@ pub fn request(path: &str, fields: &str, body: &str) -> Vec<u8> {
     )
     .into_bytes()
 }
+
+/// A second device of Anna (card T22d4e), and the seed of its key.
+pub const TABLET: [u8; 16] = [0xd1; 16];
+pub const TABLET_SEED: u8 = 2;
+
+pub fn tablet_refresh_body() -> String {
+    refresh_body(REFRESH).replace(&hex(PHONE), &hex(TABLET))
+}
+
+impl Vault {
+    /// Puts the second device into both stores.
+    pub fn add_tablet(&self) {
+        let pubkey = key(TABLET_SEED).verifying_key().to_bytes();
+        self.state().devices.insert(TABLET, (ANNA, pubkey));
+        self.sql(&format!(
+            "INSERT INTO device_index(device_id,account_uuid) VALUES(x'{}',x'{}')",
+            hex(TABLET),
+            hex(ANNA)
+        ));
+    }
+}

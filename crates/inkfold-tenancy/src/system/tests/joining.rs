@@ -1681,6 +1681,84 @@ fn a_taken_address_with_a_free_login_is_refused_and_holds_up_no_other() {
     assert_eq!(set, Ok(()));
 }
 
+#[test]
+fn can_found_an_empty_database_or_one_with_only_its_install() {
+    let dir = Dir::new();
+    let init = Founding::create(&dir.file(), NOW).unwrap();
+    assert_eq!(init.can_found(), Ok(true));
+    assert_eq!(init.write_install(&install()), Ok(Ok(())));
+    drop(init);
+
+    let init = Founding::open(&dir.file()).unwrap();
+    let before = contents(&dir);
+    assert_eq!(init.can_found(), Ok(true));
+    assert!(
+        contents(&dir) == before,
+        "the founding check changed a file"
+    );
+}
+
+#[test]
+fn can_found_is_false_for_any_foundation_row() {
+    for (table, insert) in [
+        (
+            "directory",
+            "INSERT INTO main.directory(id, dir_key) VALUES(1, zeroblob(32))",
+        ),
+        (
+            "domain",
+            "INSERT INTO main.domain VALUES(1, 'example.org', 'pending', '')",
+        ),
+        (
+            "account",
+            "INSERT INTO main.account VALUES(zeroblob(16), 'owner@example.org', 'owner', 'invited', 1, 1, NULL, 1)",
+        ),
+    ] {
+        let dir = Dir::new();
+        let init = Founding::create(&dir.file(), NOW).unwrap();
+        run(&init.0, insert);
+        assert_eq!(init.can_found(), Ok(false), "{table}");
+    }
+}
+
+#[test]
+fn can_found_propagates_a_database_error() {
+    let dir = Dir::new();
+    let init = Founding::create(&dir.file(), NOW).unwrap();
+    run(&init.0, "DROP TABLE main.directory");
+    drop(init);
+
+    let init = Founding::open(&dir.file()).unwrap();
+    let before = contents(&dir);
+    let error = init.can_found().unwrap_err();
+    assert_eq!(
+        error,
+        SystemError::Database(crate::Error::Sqlite { code: 1 })
+    );
+    assert_eq!(error.to_string(), "SQLite failed with code 1");
+    assert!(
+        contents(&dir) == before,
+        "the failed founding check changed a file"
+    );
+}
+
+#[test]
+fn can_found_true_does_not_override_the_transactional_refusal() {
+    let dir = Dir::new();
+    let first = Founding::create(&dir.file(), NOW).unwrap();
+    assert_eq!(first.can_found(), Ok(true));
+
+    let other = Founding::open(&dir.file()).unwrap();
+    assert_eq!(
+        other.found(&dir_key(), &names(&["example.org"]), &founder(), NOW),
+        Ok(Ok(OVER)),
+    );
+    assert_eq!(first.can_found(), Ok(false));
+    refused(&first.0, &Ok(Err(FoundRefusal::Again)), || {
+        first.found(&dir_key(), &[], &founder(), NOW)
+    });
+}
+
 /// SCR-003, part a, test 5, on `Founding`.
 #[test]
 fn founding_is_once_and_whole() {

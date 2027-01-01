@@ -27,6 +27,10 @@ Directory intake (T15n). Merge all server delivery pull requests and pass the fu
 server end-to-end suite before starting work in the separate client repository. After
 developing the client, run the full local end-to-end suite with both in a test install.
 
+Astra 6.3 leads as CTO, with separate Astra 6.3 reviewers and Sol 6.2 engineers at medium effort.
+Run 20 agents in parallel when independent work permits. See the [CEO's decision](company/decisions.md)
+for the scope of the delegation.
+
 [Train 25 (#431)](https://github.com/Inkfoldmail/inkfoldmail/pull/431) merged as `b1e6bce4`
 with #413, #417, #419, #422, #424, #425 and #427 after all four required checks passed. The
 post-merge run on `main` was still in progress at the last check.
@@ -36,8 +40,7 @@ post-merge run on `main` was still in progress at the last check.
 
 The first six changes in Train 27 are #426 (kept submission keys), #436 (T24e decisions), #437
 (push subscription transaction), #438 (private test-install endpoint documentation), #439
-(founding preflight) and #440 (pinned DSN references). It has no pull request and waits for
-train 26 to merge to `main`.
+(founding preflight) and #440 (pinned DSN references). The local branch is `629-train-27`. It waits for Train 26 to merge to `main`.
 
 Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM parser split),
 #442 (disposable founder fixture), #443 (private `Invite/set`), #444 (private `Device/get`)
@@ -264,7 +267,8 @@ in both Linux musl jobs.
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: the seal and spool authority are proposed in [SCR-198](../scr/198-t24d-report-reservation-and-handoff.md); B3 is accepted under [SCR-194](../scr/194-t24d-report-format.md) (T24d1 covers fixtures); T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md), with five more references under [SCR-197](../scr/197-t24d-pin-more-dsn-texts.md); not on the first-delivery path |
 | [T24d1](../plan/tasks/T24.md#t24d1-the-ascii-report-writer) | pure ASCII delay and terminal report writer | `620-t24d-report` | 446 | staged locally in train 28 for fixture use under SCR-194 ([status](../plan/status/T24d1.md)). The product caller comes with B1/T24f2b |
 | [T24d2](../plan/tasks/T24.md#t24d2-durable-report-reservation-and-settlement) | report reservation and durable settlement | `630-t24d-b1` | 451 | reviewed and staged locally in train 28 for fixtures under SCR-198 §1 ([status](../plan/status/T24d2.md)). B1 transport and startup remain separate |
-| [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436 on 2027-01-01. Still not ready: SCR-108 and its delta check, SCR-003 part b, ADR-018, delivery of the device list to the edge, and the submission key (T13g). T13c2's test-install seal-key work is merged (358) |
+| [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436. Only T24e1 released. The full T24e remains held for the remaining protected proposals, delivery of the device list and T13g. A future opening requires whole-memory locking, startup refusal if unavailable and a measured limit |
+| [T24e1](../plan/tasks/T24.md#t24e1-signed-submission-statement) | signed submission statement reader and writer | none | none | released, not started, 2027-01-01, for disposable test keys. CTO scoped acceptance after independent Astra review and separate disposable primary-only Directory ruling |
 | [T24e6a](../plan/tasks/T24.md#t24e6a-split-dkim-header-reading-from-body-feeding) | internal DKIM header and body split | `616-t24e6a` | 441 | staged locally in train 27 at `142c00bd` ([status](../plan/status/T24e6a.md)). T24e6 still owes the SMTP piece source |
 | [T24e6b](../plan/tasks/T24.md#t24e6b-bounded-message-pieces-in-the-smtp-writer) | bounded pieces in the existing SMTP writer | `627-t24e6b` | 448 | staged locally in train 28 ([status](../plan/status/T24e6b.md)). The production reader and joining remain T24e7 and T24f2b work |
 | [T24e7a](../plan/tasks/T24.md#t24e7a-dkim-and-smtp-message-checks-on-one-cleartext-traversal) | DKIM and SMTP message checks on one cleartext traversal | `631-t24e7-brief` | 450 | reviewed and staged locally in train 28 ([status](../plan/status/T24e7a.md)). The full first pass remains T24e7 work |

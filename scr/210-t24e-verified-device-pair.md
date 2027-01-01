@@ -1,6 +1,6 @@
 # SCR-210 — T24e4a verifies one supplied device-list pair
 
-- Status: proposed. Independent protected review and CTO release pending.
+- Status: accepted by the CTO under the CEO's delegation, 2027-01-01, after full read and independent Astra review of `3c71c2b8`. T24e4a is released only for verification of a supplied pair with disposable test keys.
 - Date: 2027-01-01
 - Affected scope: SCR-108 decision 8 and Q10(a), only the validation of a supplied KeyBundle and DeviceList. The remaining SCR-108 proposal stays held.
 - Protected boundary: authorization evidence for the outbound path in B5.4. No change to signed formats, labels, algorithms, lookup rules, account access, or invariant wording.

@@ -603,6 +603,11 @@ fn a_ready_that_is_dropped_keeps_the_step_that_it_began() {
         assert_eq!(sent.version, vault.last_version());
         // The same one until it is written, and then none.
         assert!(link.ask().await.is_some());
+        // What the edge says of outgoing mail never ends the link.
+        assert!(link.heard(OutSaid::Store {
+            store: [0; 16],
+            accepted: 0
+        }));
         link.written();
         assert!(link.ask().await.is_none());
         assert!(

@@ -17,6 +17,10 @@ use zeroize::Zeroizing;
 
 use super::*;
 use crate::attempts::{Connect, keep_up};
+use crate::keys::Keys;
+use crate::keys::tests::{
+    ANN, CONFIG, INSTALL as KEYS_INSTALL, Says as BundleSays, bundle, says as bundle_says,
+};
 use crate::link::Link;
 use crate::link::tests::fakes::REAL;
 use crate::port::{OFFERED, SpoolPort};
@@ -45,6 +49,9 @@ pub fn service(place: &Place) {
         routes_owner: (made.uid(), made.gid()),
         directory_key: [0; 32],
         install_id: [0; 16],
+        keys: place.keys(),
+        pins: Vec::new(),
+        config_version: 0,
         root: place.spool(),
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -116,6 +123,30 @@ fn keep_up_on_the_spool(place: &Place, vault: &impl Connect) {
     panic!("the spool has stopped");
 }
 
+/// The start's sweep, one turn of the worker and its look (card T15m), with the real clock and disk.
+pub fn keys(place: &Place) {
+    let sent = fs::read(place.routes().join("sent")).unwrap();
+    confine(place);
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&notices);
+    let keys = Keys::new(
+        place.keys(),
+        vec![ANN.pin()],
+        KEYS_INSTALL,
+        CONFIG,
+        HOST,
+        &inkfold_obs::Registry::default(),
+        move |notice| heard.lock().unwrap().push(notice),
+    );
+    let keys = keys.unwrap();
+    keys.sweep();
+    keys.take(0, &sent);
+    keys.look();
+    let out = fs::rename(place.keys().join(ANN.name()), place.routes().join("out"));
+    let out = out.err().and_then(|error| error.raw_os_error());
+    println!("\nresult: {:?} {out:?}", notices.lock().unwrap());
+}
+
 /// The check of a Directory and the replacement of its file (card T15k), with the real clock and disk.
 pub fn directory(place: &Place) {
     // What the vault sent, which the test lays beside the file.
@@ -163,6 +194,36 @@ fn a_directory_is_replaced_under_the_filter() {
     let made = fs::metadata(routes.join("directory")).unwrap();
     assert_eq!(made.mode() & 0o7777, 0o644);
     assert!(!routes.join("directory.new").exists());
+}
+
+/// Card T15m, test 13: the start's listing and deletion, the check, the write, the rename and the look, under the
+/// filter that ends the process.
+#[test]
+fn a_key_bundle_is_checked_and_stored_under_the_filter() {
+    let place = Place::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let new = |version| {
+        bundle(BundleSays {
+            expires: now + 30 * 86_400,
+            ..bundle_says(ANN, version)
+        })
+    };
+    let keys = place.keys();
+    let stale = keys.join("c3".repeat(16));
+    fs::write(keys.join(ANN.name()), new(1)).unwrap();
+    fs::write(keys.join("new"), "left").unwrap();
+    fs::write(&stale, "no pin").unwrap();
+    fs::write(place.routes().join("sent"), new(2)).unwrap();
+    let output = place.program("the keys").output().unwrap();
+    // The move out of the folder is Landlock's `EXDEV`, and there is nothing else to tell.
+    assert_eq!(result(&output), "[] Some(18)");
+    assert_eq!(fs::read(keys.join(ANN.name())).unwrap(), new(2));
+    let made = fs::metadata(keys.join(ANN.name())).unwrap();
+    assert_eq!(made.mode() & 0o7777, 0o644);
+    assert!(!keys.join("new").exists() && !stale.exists());
 }
 
 // The session's side.

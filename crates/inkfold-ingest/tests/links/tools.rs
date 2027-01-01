@@ -19,6 +19,7 @@ use tokio::runtime::Builder;
 use tokio::select;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinHandle, yield_now};
+use zeroize::Zeroizing;
 
 pub use inkfold_ingest::Terms;
 pub use std::time::Duration;
@@ -346,6 +347,8 @@ pub struct Mine {
 #[derive(Default)]
 pub struct Holding {
     pub bytes: Option<Vec<u8>>,
+    /// The bytes are a `Directory`, not a `KeyBundle`.
+    pub directory: bool,
     /// `ask` does not return.
     pub ask_hangs: bool,
     pub lives: Vec<Life>,
@@ -358,7 +361,17 @@ pub struct Holding {
 
 impl Mine {
     pub fn has(&self, bytes: &[u8]) {
-        self.state.lock().unwrap().bytes = Some(bytes.to_vec());
+        self.give(bytes, false);
+    }
+
+    pub fn has_directory(&self, bytes: &[u8]) {
+        self.give(bytes, true);
+    }
+
+    fn give(&self, bytes: &[u8], directory: bool) {
+        let mut state = self.state.lock().unwrap();
+        state.bytes = Some(bytes.to_vec());
+        state.directory = directory;
         self.given.notify_waiters();
     }
 
@@ -412,9 +425,16 @@ impl OwnLink for Object {
         let mut state = self.mine.state.lock().unwrap();
         state.asked.push(self.number);
         let answer = (!state.ask_hangs).then(|| state.bytes.clone());
-        async {
+        let directory = state.directory;
+        async move {
             match answer {
-                Some(answer) => answer.map(OwnFrame::KeyBundle),
+                Some(answer) => answer.map(|bytes| {
+                    if directory {
+                        OwnFrame::Directory(Zeroizing::new(bytes))
+                    } else {
+                        OwnFrame::KeyBundle(bytes)
+                    }
+                }),
                 None => std::future::pending().await,
             }
         }

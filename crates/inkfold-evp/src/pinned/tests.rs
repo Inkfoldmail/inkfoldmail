@@ -431,6 +431,21 @@ fn inv_9_the_worked_example_of_the_change_request_makes_a_link_from_each_side() 
     Link::new(edge_with(shown()), vault).is_up();
 }
 
+/// The certificate that `edge-keyd` makes for the key of TEST 1, the one literal of both crates (card T13d2a, test 4).
+#[test]
+fn inv_9_the_pin_verifier_accepts_the_certificate_that_edge_keyd_makes() {
+    let made: &[u8] = include_bytes!("link-certificate.der");
+    let shown = || {
+        let key = load(PKCS8, &TEST_1);
+        Arc::new(CertifiedKey::new(vec![made.to_vec().into()], key))
+    };
+    let pin = Pin::new(TEST_1_PIN).unwrap();
+    let edge = edge_side(pin.clone(), own(EDGE)).unwrap();
+    Link::new(edge, vault_with(shown())).is_up();
+    let vault = vault_side(vec![pin], own(VAULT)).unwrap();
+    Link::new(edge_with(shown()), vault).is_up();
+}
+
 #[test]
 fn inv_9_a_key_that_differs_in_one_bit_is_refused_by_each_side() {
     for bit in 0..32 * 8 {

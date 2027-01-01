@@ -6,13 +6,14 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use inkfold_jmap::{
-    AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, key_get, push_get, push_set,
-    store_failed,
+    AdminCall, AllowedCall, Full, Handler, Handlers, Method, PushPort, Ready, key_get, push_get,
+    push_set, store_failed,
 };
 use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
 use inkfold_tenancy::system::{self, AdminError, MemberScope, SystemDb};
 use inkfold_wire::{AccountId, Answer, Arguments, Budget, DeviceId, MethodErrorType};
 
+use crate::administration::Administration;
 use crate::http::api::{Member, Methods};
 
 /// The device could not be looked up.
@@ -39,6 +40,7 @@ pub struct StoreMethods<S, C> {
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
     key_system: Option<Arc<SystemDb>>,
+    administration: Option<Administration>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -54,6 +56,7 @@ impl<S, C> StoreMethods<S, C> {
             table,
             system: None,
             key_system: None,
+            administration: None,
             callers: PhantomData,
         }
     }
@@ -74,6 +77,14 @@ impl<S, C> StoreMethods<S, C> {
         self.key_system = Some(system);
         self
     }
+
+    /// Enables the install-scoped invite method.
+    #[cfg(any(test, feature = "test-install"))]
+    #[must_use]
+    pub fn with_invites(mut self, administration: Administration) -> Self {
+        self.administration = Some(administration);
+        self
+    }
 }
 
 impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S, C> {
@@ -88,6 +99,7 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             table: self.table,
             system: self.system.clone(),
             key_system: self.key_system.clone(),
+            administration: self.administration.clone(),
             account,
             device: caller.device(),
             // `account` comes from a checked token only.
@@ -105,6 +117,7 @@ pub struct OfOne<S> {
     table: &'static [(Method, Handler)],
     system: Option<PushParts>,
     key_system: Option<Arc<SystemDb>>,
+    administration: Option<Administration>,
     account: AccountId,
     device: DeviceId,
     auth: AuthContext,
@@ -113,6 +126,14 @@ pub struct OfOne<S> {
 }
 
 impl<S: Standing> OfOne<S> {
+    fn require_standing(&self) -> Result<(), MethodErrorType> {
+        match self.standing.stands(self.device, self.account) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(MethodErrorType::Forbidden),
+            Err(NotKnown) => Err(MethodErrorType::ServerFail),
+        }
+    }
+
     /// The account that the door has allowed. The store holds it against `auth`.
     fn open(&self, allowed: &str) -> Result<AccountHandle, MethodErrorType> {
         let mut budget = Budget {
@@ -202,11 +223,7 @@ impl<S: Standing> Handlers for OfOne<S> {
         }
         // Before each call, and before its arguments (SCR-060, decision 3): a call before it may have revoked.
         if method.changes_state() {
-            match self.standing.stands(self.device, self.account) {
-                Ok(true) => {}
-                Ok(false) => return Err(MethodErrorType::Forbidden),
-                Err(NotKnown) => return Err(MethodErrorType::ServerFail),
-            }
+            self.require_standing()?;
         }
         let ready = if let Some((_, handler)) = row {
             handler(arguments)?
@@ -225,6 +242,28 @@ impl<S: Standing> Handlers for OfOne<S> {
             None => self.open(call.account())?,
         };
         ready(self.handle.insert(handle))
+    }
+
+    fn administers(&self, name: &str) -> bool {
+        self.administration.is_some() && name == "Invite/set"
+    }
+
+    fn administer(
+        &mut self,
+        call: AdminCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        let administration = self
+            .administration
+            .as_ref()
+            .ok_or(MethodErrorType::UnknownMethod)?;
+        administration.run(
+            &call,
+            self.account,
+            self.device,
+            || self.require_standing(),
+            arguments,
+        )
     }
 }
 

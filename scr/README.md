@@ -211,6 +211,7 @@ The requests that came with the combined card text of 2026-12-30:
 | [182](182-t20d3c-idle-measurement.md) | none | T20d3c adds Linux idle CPU and RSS samples to the existing ignored 250-account test. Existing assertions stay | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [183](183-t26c2e-changed-test.md) | none | Card T26c2e changes the combined create/destroy test to observe the final absent row at bind; it retains the reply, handle, order and final row assertions | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [184](184-disposable-first-foundation.md) | none | T44e1a runs initial owner founding on a disposable vault through a test-only host fixture | Accepted by the CTO under the CEO’s delegation, 2027-01-01, following independent design review |
+| [185](185-invite-set-test-install-join.md) | B5.6 staging through SCR-073 | Serve only `Invite/set` under the admin capability on the native private test listener, and record the changed startup tests | Accepted by the CTO under the CEO's delegation, 2027-01-01 |
 | [188](188-t24d-pin-dsn-texts.md) | none | Pin the original RFC 3464 and RFC 6522 texts and their provenance README for T24d. Three new `contracts.lock` entries | Accepted by the CTO under the CEO's delegation, 2027-01-01, after independent Astra review |
 
 Where a request of an earlier date names T11b, T12c5b, T17d, T24f, T25c, T26c2, T44d4 or T44e2, the parts in `docs/plan.md` are meant.

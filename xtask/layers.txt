@@ -278,6 +278,7 @@ allow vault-core hyper inkfold-obs sha2 tokio
 # Card T20c3: the text forms of an account id and a blob id.
 allow vault-core inkfold-wire
 # Card T18b2b: the door of the API and the Session.
+allow vault-core inkfold-admin-api
 allow vault-core inkfold-jmap
 # Card T37c, ruled by the CTO on 2026-12-30: zeroize, because the link in memory wipes `r` and what is sealed.
 allow vault-core zeroize

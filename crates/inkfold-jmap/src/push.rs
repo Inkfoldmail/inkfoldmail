@@ -90,7 +90,8 @@ pub fn set(
         handle
             .set_push_handle(device, &PushHandle::new(bytes), now, standing)
             .map_err(|error| match error {
-                // Revoked between the look before the call and this one.
+                // The store asks the same list as the guard above, so this cannot come. Kept so that a change of the
+                // guard is not a `serverFail`.
                 StoreError::NoSuchDevice => MethodErrorType::Forbidden,
                 other => store_failed(other),
             })?;

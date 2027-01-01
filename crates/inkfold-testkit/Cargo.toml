@@ -12,10 +12,16 @@ sha2 = { version = "0.11.3", default-features = false }
 [dev-dependencies]
 inkfold-authsvc = { path = "../inkfold-authsvc" }
 inkfold-config = { path = "../inkfold-config" }
+inkfold-crypto = { path = "../inkfold-crypto" }
+inkfold-envelope = { path = "../inkfold-envelope" }
 inkfold-evp = { path = "../inkfold-evp" }
+inkfold-keybundle = { path = "../inkfold-keybundle" }
+inkfold-pgp = { path = "../inkfold-pgp" }
+inkfold-signed = { path = "../inkfold-signed" }
 inkfold-store = { path = "../inkfold-store" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
 
 [lints]
 workspace = true

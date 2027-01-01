@@ -441,7 +441,8 @@ fn features_of_rustls(edges: &str) -> Vec<String> {
     let output = Command::new("cargo")
         .args(["tree", "--locked", "--workspace", "--all-features"])
         .args(["--edges", edges, "--invert", "rustls", "--depth", "0"])
-        .args(["--format", "{f}"])
+        // Bare output omits dependency-kind headings such as [dev-dependencies].
+        .args(["--prefix", "none", "--format", "{f}"])
         .current_dir(root())
         .output()
         .unwrap();

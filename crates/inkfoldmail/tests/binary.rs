@@ -21,6 +21,25 @@ fn init_is_not_built_yet() {
     assert_eq!(output.stderr, b"inkfoldmail: init is not built yet\n");
 }
 
+#[test]
+fn init_vault_not_as_root_is_refused() {
+    use std::os::unix::fs::MetadataExt;
+    // As root the command would go on: the ignored test below is the one for that.
+    if std::fs::metadata("/proc/self").is_ok_and(|found| found.uid() == 0) {
+        return;
+    }
+    let output = run(&[
+        "init".as_ref(),
+        "vault".as_ref(),
+        "--vault".as_ref(),
+        "/nonexistent/vault".as_ref(),
+    ])
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(output.stderr, b"inkfoldmail: init vault: run it as root\n");
+}
+
 /// Without a web name nothing is asked, so no socket is opened.
 #[test]
 fn the_vault_form_without_a_web_name_ends_with_the_two_web_lines() {

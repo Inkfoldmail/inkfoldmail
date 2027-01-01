@@ -2,8 +2,8 @@
 //! root can give a file away. The real ids are held by the test of `tests/binary.rs` that is run as root.
 
 use super::{
-    ABOVE, BUSY, MADE_ALREADY, NOT_A_FOLDER, NOT_ROOT, OWNERS, Owner, Owners, STRANGER, make,
-    own_names, remove,
+    ABOVE, BUSY, MADE_ALREADY, NOT_A_FOLDER, NOT_ROOT, OWNERS, Owner, Owners, STRANGER,
+    above_is_roots, from_the_root, make, own_names, remove,
 };
 use crate::options::{Command, parse};
 use inkfold_authsvc::database::AuthDb;
@@ -428,6 +428,47 @@ fn a_link_above_is_refused() {
     scratch.folder("elsewhere/b", 0o755);
     symlink(scratch.path("elsewhere"), scratch.path("a")).unwrap();
     refused_below(&scratch, scratch.owners());
+}
+
+#[test]
+fn the_next_folder_above_is_a_link_or_open() {
+    let linked = Scratch::new();
+    linked.folder("a", 0o755);
+    linked.folder("elsewhere", 0o755);
+    symlink(linked.path("elsewhere"), linked.path("a/b")).unwrap();
+    refused_below(&linked, linked.owners());
+
+    for mode in [0o775, 0o757, 0o1777] {
+        let open = Scratch::new();
+        open.folder("a", 0o755);
+        open.folder("a/b", mode);
+        refused_below(&open, open.owners());
+    }
+}
+
+/// The scratch folder is the test's own, and `/` is never that user's, also when the suite is run as root.
+#[test]
+fn the_commands_walk_starts_at_the_root() {
+    let scratch = Scratch::new();
+    let mut owners = scratch.owners();
+    owners.root.uid += 1;
+    let before = scratch.tree();
+    let refused = from_the_root(&scratch.path("vault"), owners, Some(owners.root.uid));
+    assert_eq!(refused.unwrap_err().to_string(), ABOVE);
+    assert_eq!(scratch.tree(), before);
+}
+
+#[test]
+fn a_path_that_is_not_below_the_top_is_refused() {
+    let scratch = Scratch::new();
+    scratch.folder("a", 0o755);
+    let root = scratch.owners().root;
+    for (vault, top) in [
+        (PathBuf::from("no-such/vault"), PathBuf::from("/")),
+        (scratch.path("a/vault"), scratch.path("b")),
+    ] {
+        assert!(!above_is_roots(&vault, &top, root).unwrap(), "{vault:?}");
+    }
 }
 
 /// Runs the command on a missing `vault` and calls `swap` after step `at`.

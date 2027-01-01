@@ -77,8 +77,13 @@ const STRANGER: &str = "inkfoldmail: init vault: the folder holds something that
 pub(crate) fn run(vault: &Path) -> Result<u8, Box<dyn Error>> {
     // The owner of this folder is the user that the process acts as. It is there on Linux.
     let me = fs::metadata("/proc/self").ok().map(|found| found.uid());
-    make(vault, OWNERS, me, Path::new("/"), &mut || Ok(()))?;
+    from_the_root(vault, OWNERS, me)?;
     Ok(0)
+}
+
+/// [`make`] with every folder above `<vault>` looked at.
+fn from_the_root(vault: &Path, owners: Owners, me: Option<u32>) -> Result<(), Box<dyn Error>> {
+    make(vault, owners, me, Path::new("/"), &mut || Ok(()))
 }
 
 /// Every refusal of what is found comes before the first write. `top` is the highest folder above `<vault>` that is
@@ -197,8 +202,12 @@ fn make(
 }
 
 /// Whether every folder above `vault`, up to `top`, is root's, and only root may write in it. From the top down,
-/// so that no link is followed on the way to the next one.
+/// so that no link is followed on the way to the next one. A path that is not below `top` has nothing that
+/// could be looked at, and is refused.
 fn above_is_roots(vault: &Path, top: &Path, root: Owner) -> io::Result<bool> {
+    if !vault.starts_with(top) {
+        return Ok(false);
+    }
     let above: Vec<&Path> = vault
         .ancestors()
         .skip(1)

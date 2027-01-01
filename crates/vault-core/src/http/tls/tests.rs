@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use inkfold_authsvc::gate::Purpose;
 use inkfold_config::{Access, Link};
 use inkfold_jmap::BaseAddress;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -35,7 +36,7 @@ use super::{Refused, Tls, config, mode_allows};
 use crate::http::answer::{Answer, Refusal};
 use crate::http::path::Route;
 use crate::http::serve::{
-    Caller, Checks, Ended, FirstStep, Limits, Listener, Settings, Work, listen,
+    Caller, Checks, Ended, FirstStep, Limits, Listener, Looked, Settings, Told, Work, listen,
 };
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 use crate::unlock::{Locked, client_certificate, unlock, unlock_both};
@@ -235,8 +236,8 @@ impl Checks for Nothing {
     fn serving(&self) -> impl Future<Output = bool> + Send {
         ready(true)
     }
-    fn token(&self, _: &str) -> impl Future<Output = Option<()>> + Send {
-        ready(None)
+    fn token(&self, _: &str) -> impl Future<Output = Result<Option<()>, Ended>> + Send {
+        ready(Ok(None))
     }
     fn first_step(
         &self,
@@ -244,18 +245,24 @@ impl Checks for Nothing {
         _: &str,
         _: &str,
         _: &str,
+        _: Purpose,
     ) -> impl Future<Output = FirstStep<()>> + Send {
-        ready(FirstStep::NotValid)
+        ready(FirstStep::Refused(Ended::NotValid, None))
     }
-    fn second_step(
-        &self,
-        _: Caller<()>,
-        _: [u8; 32],
-    ) -> impl Future<Output = Result<(), Ended>> + Send {
-        ready(Err(Ended::Fault))
+    fn second_step(&self, _: Caller<()>, _: [u8; 32]) -> impl Future<Output = Looked<()>> + Send {
+        ready((Err(Ended::Fault), None))
     }
-    fn still_allowed(&self, (): ()) -> impl Future<Output = Result<(), Ended>> + Send {
-        ready(Err(Ended::Fault))
+    fn still_allowed(&self, (): ()) -> impl Future<Output = Looked<()>> + Send {
+        ready((Err(Ended::Fault), None))
+    }
+    fn log_out(&self, (): ()) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+    fn password_start(&self, (): (), _: Vec<u8>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
+    }
+    fn password_finish(&self, (): (), _: Zeroizing<Vec<u8>>) -> impl Future<Output = Told> + Send {
+        ready((Answer::Refused(Refusal::Fault), None))
     }
 }
 

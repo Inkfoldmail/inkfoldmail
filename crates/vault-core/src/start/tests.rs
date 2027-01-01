@@ -351,7 +351,8 @@ fn the_start_that_a_test_runs() {
             since_the_start
         },
         idle_every: Duration::from_millis(10),
-        look: Duration::from_secs(1),
+        // Longer than `until` waits: a slow disk is no line in the log, and a call that hangs ends the test there.
+        look: Duration::from_secs(60),
         busy_pause: Duration::from_millis(10),
         wall,
         sweep_every: env::var(SWEEP_MS).map_or(Duration::from_hours(24), |ms| {

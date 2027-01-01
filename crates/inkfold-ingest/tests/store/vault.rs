@@ -16,7 +16,8 @@ use inkfold_evp::{Deliver, Uuid};
 use inkfold_ingest::{Checked, Ingest, Outcome, Take, Why, Work};
 use inkfold_store::{
     AccountHandle, AccountStore, AccountUuid, AuthContext, CreateAccount, Created, Databases,
-    InsertDelivery, ItemType, Lease, LeaseError, MessageStore, Role, database_path,
+    InsertDelivery, ItemType, Lease, LeaseError, MessageStore, PushHandle, PushHandles, PushSink,
+    Role, database_path,
 };
 use inkfold_tenancy::{AccountDbPool, Error};
 
@@ -111,10 +112,26 @@ impl Drop for Data {
     }
 }
 
+/// What a call of the sink gave: the account, and each device with its handle.
+pub type Call = ([u8; 16], Vec<([u8; 16], [u8; 32])>);
+
+/// A sink that writes down its calls.
+#[derive(Default)]
+struct Sink(Mutex<Vec<Call>>);
+
+impl PushSink for Sink {
+    fn committed(&self, account: AccountUuid, handles: PushHandles) {
+        let handles = PushHandles::open(handles);
+        let handles = handles.iter().map(|(d, h)| (*d, *h.bytes())).collect();
+        self.0.lock().unwrap().push((account.0, handles));
+    }
+}
+
 /// The store of a data directory with an [`Ingest`] on it. Dropped, it closes them.
 pub struct Vault {
     store: Arc<AccountStore>,
     pool: Arc<Pool>,
+    sink: Arc<Sink>,
     pub ingest: Arc<Ingest>,
 }
 
@@ -141,10 +158,12 @@ impl Vault {
             Some(u128::from(name).to_le_bytes())
         };
         let insert = InsertDelivery::made_by_vault_core(Arc::clone(&store), random);
+        let sink = Arc::new(Sink::default());
         Self {
             store,
             pool,
-            ingest: Arc::new(Ingest::new(insert)),
+            ingest: Arc::new(Ingest::new(insert, Arc::clone(&sink) as Arc<dyn PushSink>)),
+            sink,
         }
     }
 
@@ -168,6 +187,31 @@ impl Vault {
         let a = AccountUuid(a);
         let auth = AuthContext::made_by_vault_core(a);
         self.store.account(a, &auth).ok().unwrap()
+    }
+
+    /// Gives `device` the handle of 32 times `byte`. `standing` are the devices that stand.
+    pub fn set_push(&self, a: [u8; 16], device: [u8; 16], byte: u8, standing: &[[u8; 16]]) {
+        let handle = PushHandle::new(&[byte; 32]);
+        let set = self.handle(a).set_push_handle(device, &handle, 1, standing);
+        set.ok().unwrap();
+    }
+
+    /// A second [`Ingest`] on the same store, with another sink.
+    pub fn ingest_with(&self, sink: Arc<dyn PushSink>) -> Arc<Ingest> {
+        let insert = InsertDelivery::made_by_vault_core(Arc::clone(&self.store), || Some([9; 16]));
+        Arc::new(Ingest::new(insert, sink))
+    }
+
+    /// A second [`Ingest`] on the same store and sink, whose source of random bytes gives none.
+    pub fn ingest_without_random(&self) -> Arc<Ingest> {
+        let insert = InsertDelivery::made_by_vault_core(Arc::clone(&self.store), || None);
+        let sink = Arc::clone(&self.sink) as Arc<dyn PushSink>;
+        Arc::new(Ingest::new(insert, sink))
+    }
+
+    /// The calls of the sink since the last time.
+    pub fn pushed(&self) -> Vec<Call> {
+        std::mem::take(&mut *self.sink.0.lock().unwrap())
     }
 
     /// The ids of the messages in the order in which they came.

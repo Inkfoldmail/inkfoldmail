@@ -1,16 +1,23 @@
 //! Every directory here is real, and so is each database that has to be whole.
 
 use crate::report::Outcome::{self, Fail, NotCheckedYet, Pass};
-use crate::vault_files::{IDS, Ids, Line, doctor, inspect, report, strangers};
+use crate::vault_files::{IDS, Ids, Line, doctor, free, inspect, report, set_time, strangers};
 use inkfold_tenancy::system::SystemDb;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const ANNA: &str = "data/accounts/a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1";
 const BEN: &str = "data/accounts/b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2";
+
+/// 2028-06-15T12:00:00Z, and a set made one hour before.
+const NOW: u64 = 1_844_683_200;
+const YOUNG: &str = "backup/backup-20280615T110000Z";
+/// Half of the disk is free.
+const SPARE: Option<(u64, u64)> = Some((50, 100));
 
 const PASSING: &str = "\
 PASS  system database: system.db can be read and holds no damaged id
@@ -19,8 +26,8 @@ PASS  account databases: each of the 2 accounts has its file; only the lengths w
 PASS  blob directories: every directory can be read
 PASS  rights of auth: only vault-auth may enter the directory auth
 PASS  owners: system.db and all that is in accounts belong to vault-core
-NOT CHECKED YET  backup: the vault makes no backups yet
-NOT CHECKED YET  space: this version cannot measure the free space
+PASS  backup: a backup set is younger than 48 hours
+PASS  space: at least a tenth of the disk of the vault's folder is free
 PASS  vault's folder: the vault's folder is root's and only root may write in it
 PASS  rights of backup: only root may enter the directory backup
 PASS  old login folder: nothing is named data/auth
@@ -36,6 +43,8 @@ const ACCOUNTS: usize = 2;
 const BLOBS: usize = 3;
 const RIGHTS: usize = 4;
 const OWNERS: usize = 5;
+const SETS: usize = 6;
+const SPACE: usize = 7;
 const FOLDER: usize = 8;
 const BACKUP: usize = 9;
 const OLD_LOGIN: usize = 10;
@@ -59,7 +68,7 @@ impl Vault {
     /// Two accounts, one of them with mail, and nothing wrong.
     fn healthy() -> Self {
         let vault = Self::empty();
-        for dir in ["auth", "backup", BEN] {
+        for dir in ["auth", YOUNG, BEN] {
             fs::create_dir_all(vault.path(dir)).unwrap();
         }
         for dir in ["blobs/tmp", "blobs/0a/bc", "blobs/0a/bd", "blobs/ff/00"] {
@@ -93,7 +102,7 @@ impl Vault {
     }
 
     fn lines(&self) -> Vec<Line> {
-        inspect(&self.0, &self.ids())
+        inspect(&self.0, &self.ids(), Some(NOW), SPARE)
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -168,7 +177,7 @@ fn a_healthy_vault_passes_what_can_be_checked_and_no_file_changes() {
     let vault = Vault::healthy();
     let before = everything(&vault.0);
     let mut out = Vec::new();
-    // Two checks cannot be made yet.
+    // SCR-040: the checks of DNS and of the hosts have no line here.
     assert_eq!(
         report(vault.lines(), crate::web::not_checked(), &mut out).unwrap(),
         1
@@ -183,11 +192,9 @@ fn an_empty_or_missing_directory_fails_every_check_that_is_made() {
     // With a good mode the line on the vault's folder passes on an empty one, rightly.
     vault.mode("", 0o777);
     for dir in [vault.0.clone(), vault.path("missing")] {
-        let lines = inspect(&dir, &vault.ids());
+        let lines = inspect(&dir, &vault.ids(), Some(NOW), None);
         let outcomes: Vec<_> = lines.iter().map(|line| line.outcome).collect();
-        let mut expected = [Fail; 13];
-        expected[6..8].fill(NotCheckedYet);
-        assert_eq!(outcomes, expected);
+        assert_eq!(outcomes, [Fail; 13]);
     }
 }
 
@@ -453,12 +460,14 @@ fn the_folder_of_the_vault_is_roots_and_only_root_may_write_in_it() {
     }
     let mut ids = vault.ids();
     ids.root += 1;
-    assert_eq!(inspect(&vault.0, &ids)[FOLDER].outcome, Fail);
+    assert_eq!(
+        inspect(&vault.0, &ids, Some(NOW), SPARE)[FOLDER].outcome,
+        Fail
+    );
     // An empty folder with a good mode: this line alone passes.
     let empty = Vault::empty();
     empty.mode("", 0o755);
-    let passing: Vec<_> = empty
-        .lines()
+    let passing: Vec<_> = inspect(&empty.0, &empty.ids(), Some(NOW), None)
         .iter()
         .enumerate()
         .filter(|(_, line)| line.outcome == Pass)
@@ -469,11 +478,17 @@ fn the_folder_of_the_vault_is_roots_and_only_root_may_write_in_it() {
     let file = vault.path("file");
     fs::write(&file, "").unwrap();
     vault.mode("file", 0o644);
-    assert_eq!(inspect(&file, &vault.ids())[FOLDER].outcome, Fail);
+    assert_eq!(
+        inspect(&file, &vault.ids(), Some(NOW), SPARE)[FOLDER].outcome,
+        Fail
+    );
     // A link to the folder is not the folder.
     let link = vault.path("link");
     symlink(&vault.0, &link).unwrap();
-    assert_eq!(inspect(&link, &vault.ids())[FOLDER].outcome, Fail);
+    assert_eq!(
+        inspect(&link, &vault.ids(), Some(NOW), SPARE)[FOLDER].outcome,
+        Fail
+    );
 }
 
 #[test]
@@ -500,7 +515,11 @@ fn auth_and_backup_are_directories_of_their_owners_with_the_mode_0700() {
             missing_text
         };
         let vault = Vault::healthy();
-        let text = |ids: &Ids| inspect(&vault.0, ids).swap_remove(check).text;
+        let text = |ids: &Ids| {
+            inspect(&vault.0, ids, Some(NOW), SPARE)
+                .swap_remove(check)
+                .text
+        };
         let mut other = vault.ids();
         other.auth_owner += 1;
         other.root += 1;
@@ -589,7 +608,7 @@ fn what_is_directly_in_data_and_belongs_to_vault_auth_is_counted() {
     let entries = fs::read_dir(vault.path("data")).unwrap().count();
     // `system.db` and `accounts` at least; what lies deeper is not counted.
     assert!(entries >= 2);
-    let line = inspect(&vault.0, &ids).swap_remove(LOGINS);
+    let line = inspect(&vault.0, &ids, Some(NOW), SPARE).swap_remove(LOGINS);
     assert_eq!(line.outcome, Fail);
     assert!(
         line.text
@@ -606,7 +625,10 @@ fn owners_compares_with_vault_core_and_not_with_the_owner_of_data() {
     let vault = Vault::healthy();
     let mut ids = vault.ids();
     ids.core += 1;
-    assert_eq!(inspect(&vault.0, &ids)[OWNERS].outcome, Fail);
+    assert_eq!(
+        inspect(&vault.0, &ids, Some(NOW), SPARE)[OWNERS].outcome,
+        Fail
+    );
 }
 
 #[test]
@@ -667,7 +689,12 @@ fn inv_7_no_line_names_an_account_or_the_vault_folder() {
     };
     let before = everything_but(&vault);
     let mut out = Vec::new();
-    report(inspect(&vault.0, &ids), crate::web::not_checked(), &mut out).unwrap();
+    report(
+        inspect(&vault.0, &ids, Some(NOW), SPARE),
+        crate::web::not_checked(),
+        &mut out,
+    )
+    .unwrap();
     assert_eq!(everything_but(&vault), before);
     vault.mode(BEN, 0o700);
     let text = String::from_utf8(out).unwrap();
@@ -699,6 +726,22 @@ fn doctor_looks_at_the_given_folder_with_the_ids_of_the_product() {
     ] {
         assert!(text.contains(line), "{line}: {text}");
     }
+    assert!(!text.contains("the free space cannot be read"), "{text}");
+    // The clock of the machine: a set of 2020 is old, and one of 9999 is still to come.
+    fs::remove_dir(vault.path(YOUNG)).unwrap();
+    for (name, words) in [
+        (
+            "backup/backup-20200101T000000Z",
+            "younger than 48 hours; make",
+        ),
+        ("backup/backup-99990101T000000Z", "after this host's clock"),
+    ] {
+        fs::create_dir(vault.path(name)).unwrap();
+        let mut out = Vec::new();
+        doctor(&vault.0, crate::web::not_checked(), &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(words), "{words}: {text}");
+    }
 }
 
 /// With the folder lines failing, a tool that repaired what it looks at would change something.
@@ -728,5 +771,381 @@ fn a_link_in_the_place_of_accounts_is_not_looked_through() {
     let lines = vault.lines();
     for check in [ACCOUNTS, BLOBS, OWNERS] {
         assert_eq!(lines[check].outcome, Fail, "{}", lines[check].name);
+    }
+}
+
+#[test]
+fn below_a_tenth_of_free_space_fails() {
+    let vault = Vault::healthy();
+    let space = |found| inspect(&vault.0, &vault.ids(), Some(NOW), found).swap_remove(SPACE);
+    for found in [(10, 100), (u64::MAX, u64::MAX), (1, 1)] {
+        assert_eq!(space(Some(found)).outcome, Pass, "{found:?}");
+    }
+    for found in [(9, 100), (0, 1), (u64::MAX / 11, u64::MAX)] {
+        let line = space(Some(found));
+        assert_eq!(line.outcome, Fail, "{found:?}");
+        assert!(line.text.starts_with("less than a tenth"), "{}", line.text);
+    }
+    for found in [None, Some((0, 0))] {
+        let line = space(found);
+        assert_eq!(
+            (line.outcome, line.text.as_str()),
+            (Fail, "the free space cannot be read")
+        );
+    }
+}
+
+#[test]
+fn the_free_space_is_that_of_the_folders_disk() {
+    let vault = Vault::empty();
+    let (free_blocks, blocks) = free(&vault.0).unwrap();
+    assert!(blocks > 0 && free_blocks <= blocks);
+    assert_eq!(free(&vault.path("missing")), None);
+}
+
+/// The numbers are those that `date -u` gives.
+#[test]
+fn the_name_of_a_set_gives_its_time() {
+    for (name, time) in [
+        ("backup-19700101T000000Z", 0),
+        ("backup-20000229T123456Z", 951_827_696),
+        ("backup-20271231T230000Z", 1_830_294_000),
+        ("backup-20280229T235959Z", 1_835_481_599),
+        ("backup-20280301T000000Z", 1_835_481_600),
+        ("backup-21000301T000000Z", 4_107_542_400),
+    ] {
+        assert_eq!(set_time(name), Some(time), "{name}");
+    }
+    for name in [
+        "backup-2027",
+        "backup-20281315T110000Z",
+        "backup-20280015T110000Z",
+        "backup-20280600T110000Z",
+        "backup-20280631T110000Z",
+        "backup-20270229T110000Z",
+        "backup-21000229T110000Z",
+        "backup-19691231T235959Z",
+        "backup-20280615T240000Z",
+        "backup-20280615T116000Z",
+        "backup-20280615T110060Z",
+        "backup-20280615 110000Z",
+        "backup-20280615T110000",
+        "backup-20280615T110000z",
+        "backup-20280615T110000Z0",
+        "backup-2028061+T110000Z",
+        "backup-20280615T11000\u{e9}",
+        ".backup-20280615T110000Z.part",
+        "Backup-20280615T110000Z",
+        "20280615T110000Z",
+    ] {
+        assert_eq!(set_time(name), None, "{name}");
+    }
+}
+
+/// The line on the backup sets of a healthy vault with these sets and no other.
+fn sets_line(names: &[&str], now: Option<u64>) -> (Outcome, String) {
+    let vault = Vault::healthy();
+    fs::remove_dir(vault.path(YOUNG)).unwrap();
+    for name in names {
+        fs::create_dir_all(vault.path("backup").join(name)).unwrap();
+    }
+    let line = inspect(&vault.0, &vault.ids(), now, SPARE).swap_remove(SETS);
+    (line.outcome, line.text)
+}
+
+const NONE_YOUNG: &str = "there is no backup set younger than 48 hours; make a backup";
+
+#[test]
+fn a_set_is_young_for_less_than_48_hours() {
+    assert_eq!(sets_line(&["backup-20280613T120001Z"], Some(NOW)).0, Pass);
+    assert_eq!(sets_line(&["backup-20280615T120000Z"], Some(NOW)).0, Pass);
+    assert_eq!(
+        sets_line(&["backup-20280613T120000Z"], Some(NOW)),
+        (Fail, NONE_YOUNG.into())
+    );
+    assert_eq!(
+        sets_line(&["backup-20280615T120001Z"], Some(NOW)),
+        (Fail, "the set's date is after this host's clock".into())
+    );
+    assert_eq!(
+        sets_line(&["backup-20280615T110000Z"], None),
+        (Fail, "this machine's clock is before 1970".into())
+    );
+}
+
+/// The order of a listing is the file system's, so names are tried until it gives no young set first.
+#[test]
+fn the_newest_set_counts_not_the_first_that_is_listed() {
+    let older_first = (0..60).any(|second| {
+        let vault = Vault::healthy();
+        fs::remove_dir(vault.path(YOUNG)).unwrap();
+        let young = format!("backup-20280615T1100{second:02}Z");
+        for name in ["backup-20280101T000000Z", &young, "backup-20280102T000000Z"] {
+            fs::create_dir(vault.path("backup").join(name)).unwrap();
+        }
+        let first = fs::read_dir(vault.path("backup"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(vault.lines()[SETS].outcome, Pass, "{young}");
+        first.file_name() != young.as_str()
+    });
+    assert!(older_first);
+    // One in the future fails the line although another is young.
+    assert_eq!(
+        sets_line(
+            &["backup-20280615T110000Z", "backup-20281231T000000Z"],
+            Some(NOW)
+        )
+        .0,
+        Fail
+    );
+}
+
+#[test]
+fn what_is_no_set_does_not_count() {
+    for name in [
+        ".backup-20280615T110000Z.part",
+        "backup-2027",
+        "backup-20281315T110000Z",
+        "backup-20280615T240000Z",
+    ] {
+        assert_eq!(
+            sets_line(&[name], Some(NOW)),
+            (Fail, NONE_YOUNG.into()),
+            "{name}"
+        );
+    }
+    let vault = Vault::healthy();
+    fs::remove_dir(vault.path(YOUNG)).unwrap();
+    // `vault-core`'s own copy is no set of the vault's folder.
+    fs::create_dir_all(vault.path("data/snapshots/backup-20280615T110000Z")).unwrap();
+    assert_eq!(vault.lines()[SETS].text, NONE_YOUNG);
+    fs::write(vault.path(YOUNG), "").unwrap();
+    assert_eq!(vault.lines()[SETS].text, NONE_YOUNG);
+    fs::remove_file(vault.path(YOUNG)).unwrap();
+    symlink(vault.path("data"), vault.path(YOUNG)).unwrap();
+    assert_eq!(vault.lines()[SETS].text, NONE_YOUNG);
+    fs::remove_dir_all(vault.path("backup")).unwrap();
+    assert_eq!(
+        vault.lines()[SETS].text,
+        "the directory backup is missing or cannot be read; run doctor as root"
+    );
+}
+
+#[test]
+fn an_unfinished_restore_fails_and_a_finished_one_is_only_said() {
+    let closing = "; a restore has finished, and the next start of the vault ends every login";
+    let vault = Vault::healthy();
+    for mark in ["data/closing", "auth/closing"] {
+        fs::write(vault.path(mark), "").unwrap();
+        assert_eq!(
+            vault.only(SETS),
+            (
+                Pass,
+                format!("a backup set is younger than 48 hours{closing}")
+            )
+        );
+        fs::remove_file(vault.path(mark)).unwrap();
+    }
+    fs::write(vault.path("data/restoring"), "").unwrap();
+    vault.fails(SETS, "a restore did not finish; run the restore again");
+    // The first cause that applies, and the sentence on a finished one after it.
+    fs::write(vault.path("auth/closing"), "").unwrap();
+    fs::create_dir(vault.path("backup/replaced-x")).unwrap();
+    assert_eq!(
+        inspect(&vault.0, &vault.ids(), None, SPARE)[SETS].text,
+        format!("a restore did not finish; run the restore again{closing}")
+    );
+    fs::remove_file(vault.path("data/restoring")).unwrap();
+    // A mark that leads nowhere is there too.
+    symlink(vault.path("nothing"), vault.path("data/restoring")).unwrap();
+    vault.fails(SETS, "a restore did not finish");
+    // A mark that cannot be looked at may be there: here `data` is a file.
+    fs::remove_dir_all(vault.path("data")).unwrap();
+    fs::write(vault.path("data"), "").unwrap();
+    assert!(
+        vault.lines()[SETS]
+            .text
+            .starts_with("a restore did not finish")
+    );
+}
+
+#[test]
+fn what_a_restore_put_aside_is_counted_with_its_size() {
+    let vault = Vault::healthy();
+    let aside = vault.path("backup/replaced-x");
+    fs::create_dir_all(aside.join("accounts")).unwrap();
+    fs::write(vault.path("large"), vec![0; 5 << 20]).unwrap();
+    symlink(vault.path("large"), aside.join("link")).unwrap();
+    symlink(&vault.0, aside.join("folder")).unwrap();
+    let text = |mib: &str| {
+        format!(
+            "1 folders that a restore put aside lie in backup, {mib} MiB; they may hold the only copy of \
+             newer mail, so look before you remove them"
+        )
+    };
+    assert_eq!(vault.only(SETS), (Fail, text("0")));
+    fs::write(aside.join("one"), vec![0; 1 << 20]).unwrap();
+    assert_eq!(vault.only(SETS), (Fail, text("1")));
+    fs::write(aside.join("accounts/two"), "x").unwrap();
+    assert_eq!(vault.only(SETS), (Fail, text("2")));
+    fs::create_dir(vault.path("backup/replaced-y")).unwrap();
+    assert!(vault.lines()[SETS].text.starts_with("2 folders"));
+}
+
+#[test]
+fn the_walk_of_what_was_put_aside_stops_at_its_budget() {
+    let more = |vault: &Vault| {
+        let line = vault.only(SETS);
+        assert_eq!(line.0, Fail);
+        line.1.contains(", more than 0 MiB;")
+    };
+    let vault = Vault::healthy();
+    let aside = vault.path("backup/replaced-x");
+    fs::create_dir(&aside).unwrap();
+    for at in 0..10_000 {
+        fs::File::create(aside.join(at.to_string())).unwrap();
+    }
+    assert!(!more(&vault));
+    fs::File::create(aside.join("last")).unwrap();
+    assert!(more(&vault));
+
+    let vault = Vault::healthy();
+    let deepest = vault.path("backup/replaced-x/1/2/3/4/5/6/7/8");
+    fs::create_dir_all(&deepest).unwrap();
+    assert!(!more(&vault));
+    fs::create_dir(deepest.join("9")).unwrap();
+    assert!(more(&vault));
+
+    // What cannot be listed was not counted either.
+    let vault = Vault::healthy();
+    fs::create_dir_all(vault.path("backup/replaced-x/closed")).unwrap();
+    vault.mode("backup/replaced-x/closed", 0);
+    let is_root = fs::metadata(&vault.0).unwrap().uid() == 0;
+    let said = more(&vault);
+    vault.mode("backup/replaced-x/closed", 0o700);
+    assert_eq!(said, !is_root);
+    // Nor what can be listed and not looked at.
+    fs::write(vault.path("backup/replaced-x/closed/mail"), "").unwrap();
+    vault.mode("backup/replaced-x/closed", 0o400);
+    let said = more(&vault);
+    vault.mode("backup/replaced-x/closed", 0o700);
+    assert_eq!(said, !is_root);
+}
+
+#[test]
+fn the_backup_lines_change_no_file() {
+    let vault = Vault::healthy();
+    fs::create_dir_all(vault.path("backup/replaced-x/accounts")).unwrap();
+    fs::write(vault.path("backup/replaced-x/accounts/mail"), "x").unwrap();
+    for mark in ["data/closing", "data/restoring"] {
+        fs::write(vault.path(mark), "").unwrap();
+    }
+    let before = everything(&vault.0);
+    vault.lines();
+    assert_eq!(everything(&vault.0), before);
+    fs::remove_file(vault.path("data/restoring")).unwrap();
+    let after_removal = everything(&vault.0);
+    vault.lines();
+    assert_eq!(everything(&vault.0), after_removal);
+    assert_ne!(before, after_removal);
+}
+
+#[test]
+fn doctor_measures_the_disk_of_the_given_folder() {
+    let vault = Vault::empty();
+    let mut out = Vec::new();
+    doctor(&vault.path("missing"), crate::web::not_checked(), &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.contains("FAIL  space: the free space cannot be read\n"),
+        "{text}"
+    );
+}
+
+/// The name of a set made at `time`, in seconds since 1970 UTC.
+fn set_name(time: u64) -> String {
+    let (mut days, rest) = (time / 86_400, time % 86_400);
+    let leap = |year: u64| {
+        u64::from(year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)))
+    };
+    let mut year = 1970;
+    while days >= 365 + leap(year) {
+        days -= 365 + leap(year);
+        year += 1;
+    }
+    let mut month = 1;
+    for length in [31, 28 + leap(year), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+        if days < length {
+            break;
+        }
+        days -= length;
+        month += 1;
+    }
+    let name = format!(
+        "backup-{year:04}{month:02}{:02}T{:02}{:02}{:02}Z",
+        days + 1,
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    );
+    assert_eq!(set_time(&name), Some(time), "{name}");
+    name
+}
+
+/// A clock in `doctor` that is off by more than an hour, either way, changes one of these.
+#[test]
+fn doctor_judges_a_set_by_the_clock_of_the_machine() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let hour = 60 * 60;
+    for (made, line) in [
+        (
+            now - 47 * hour,
+            "PASS  backup: a backup set is younger than 48 hours\n".to_owned(),
+        ),
+        (now - 49 * hour, format!("FAIL  backup: {NONE_YOUNG}\n")),
+        (
+            now + hour,
+            "FAIL  backup: the set's date is after this host's clock\n".to_owned(),
+        ),
+    ] {
+        let vault = Vault::healthy();
+        fs::remove_dir(vault.path(YOUNG)).unwrap();
+        fs::create_dir(vault.path("backup").join(set_name(made))).unwrap();
+        let mut out = Vec::new();
+        doctor(&vault.0, crate::web::not_checked(), &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(&line), "{line}: {text}");
+    }
+}
+
+#[test]
+fn the_clock_is_judged_before_the_folder_backup() {
+    let vault = Vault::healthy();
+    fs::remove_dir_all(vault.path("backup")).unwrap();
+    let line = inspect(&vault.0, &vault.ids(), None, SPARE).swap_remove(SETS);
+    assert_eq!(
+        (line.outcome, line.text.as_str()),
+        (Fail, "this machine's clock is before 1970")
+    );
+}
+
+#[test]
+fn a_file_or_a_link_named_replaced_fails_beside_a_young_set() {
+    let vault = Vault::healthy();
+    let aside = vault.path("backup/replaced-x");
+    let words = "1 folders that a restore put aside";
+    fs::write(&aside, "").unwrap();
+    vault.fails(SETS, words);
+    fs::remove_file(&aside).unwrap();
+    for target in [vault.path("auth"), vault.path("nothing")] {
+        symlink(target, &aside).unwrap();
+        vault.fails(SETS, words);
+        fs::remove_file(&aside).unwrap();
     }
 }

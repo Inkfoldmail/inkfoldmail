@@ -16,7 +16,7 @@ use inkfold_ingest::{Ingest, Links, LinksNotice, Listen, Notice, Own, Port, Term
 #[cfg(test)]
 use inkfold_ingest::{OutSaid, OwnFrame, OwnLink};
 use inkfold_obs::warn;
-use inkfold_store::InsertDelivery;
+use inkfold_store::{AccountUuid, InsertDelivery, PushHandles, PushSink};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::time::sleep;
@@ -311,10 +311,17 @@ impl Lines {
     }
 }
 
+/// Drops the handles, and so wipes them, until card T26c2c gives the sink that pushes.
+struct NoPush;
+
+impl PushSink for NoPush {
+    fn committed(&self, _: AccountUuid, _: PushHandles) {}
+}
+
 /// Serves the link until the process ends. **One for the process.** An answer `Ack` is `inkfold-ingest`'s alone, after
 /// the row is committed (INV-1).
 pub async fn serve(socket: Socket, insert: InsertDelivery, own: &impl Own) {
-    let take = Arc::new(Ingest::new(insert));
+    let take = Arc::new(Ingest::new(insert, Arc::new(NoPush)));
     let terms = Terms {
         proto: PROTO,
         handshake: HANDSHAKE,

@@ -28,6 +28,7 @@ tokio-rustls = { version = "=0.26.6", default-features = false, optional = true 
 zeroize = "1"
 
 [dev-dependencies]
+ed25519-dalek = { version = "3.0.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # For the paused clock under which the deadlines of the link are tested.
 tokio = { version = "1.55.1", default-features = false, features = ["test-util"] }

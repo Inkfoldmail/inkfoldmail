@@ -32,15 +32,8 @@ impl<R: Fn() -> Option<[u8; 16]> + Send + Sync> UploadStore<R> {
         }
     }
 
-    /// The one way of this file into an account (INV-11).
-    ///
-    /// **`account` comes from a checked token only.** It is what [`Door::enter`](crate::ports::Door::enter) answered,
-    /// and the store is asked for the account of that very value, so its comparison can catch nothing here: the
-    /// protection is the door.
     fn handle(&self, account: AccountId) -> Result<AccountHandle, StoreError> {
-        let id = AccountUuid(account.0);
-        let auth = AuthContext::made_by_vault_core(id);
-        self.store.account(id, &auth)
+        handle(&self.store, account)
     }
 
     /// The end of an upload that begins now, in whole seconds since 1970.
@@ -77,6 +70,29 @@ impl<R: Fn() -> Option<[u8; 16]> + Send + Sync + 'static> Store for UploadStore<
             .blob(inkfold_store::BlobId(blob.0))
             .map_err(not_opened)
     }
+}
+
+/// The one way of this file into an account (INV-11).
+///
+/// **`account` comes from a checked token only.** It is what [`Door::enter`](crate::ports::Door::enter) answered, or the
+/// caller that the gate accepted, and the store is asked for the account of that very value, so its comparison can catch
+/// nothing here: the protection is the door.
+fn handle(store: &Arc<AccountStore>, account: AccountId) -> Result<AccountHandle, StoreError> {
+    let id = AccountUuid(account.0);
+    let auth = AuthContext::made_by_vault_core(id);
+    store.account(id, &auth)
+}
+
+/// The public key of a device as the member's own database has it (SCR-062, "What narrows it"), or `None` without such
+/// a device. **`account` and `device` come from a checked token only**, after the proof has held.
+pub(crate) fn device_key(
+    store: &Arc<AccountStore>,
+    account: AccountId,
+    device: [u8; 16],
+) -> Result<Option<[u8; 32]>, StoreError> {
+    let devices = handle(store, account)?.devices()?;
+    let found = devices.into_iter().find(|known| known.id == device);
+    Ok(found.map(|known| known.pubkey))
 }
 
 /// Without a wildcard, so that each new error of the store gets its answer here.

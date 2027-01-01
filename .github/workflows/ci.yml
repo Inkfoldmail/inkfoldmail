@@ -559,6 +559,7 @@ jobs:
             inv_7_no_key_of_edge_keyd_is_in_a_log \
             a_record_becomes_one_row_in_its_own_account \
             a_record_waits_while_the_vault_is_off \
+            a_refused_record_stays_at_the_edge \
             inv_1_a_kill_of_the_vault_leaves_one_row \
             a_wrong_certificate_either_way_delivers_nothing \
             inv_7_no_id_or_byte_of_the_record_is_in_a_log; do

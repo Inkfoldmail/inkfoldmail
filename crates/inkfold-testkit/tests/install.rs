@@ -822,17 +822,20 @@ mod tests {
     // ---- Stage 2 (card T31a2): a record from the socket of the spool to a row in the vault, through the real programs.
 
     /// The two accounts of an install of stage 2. No row in `system.db`, no device.
-    const A: [u8; 16] = [0xa1; 16];
-    const B: [u8; 16] = [0xb1; 16];
+    const A: [u8; 16] = counting(0xa0);
+    const B: [u8; 16] = counting(0xb0);
+    /// An account that no install has.
+    const NOBODY: [u8; 16] = counting(0xc0);
     /// The quota of each, as the tests of `inkfold-ingest` have it.
     const ROOM: i64 = 100_000_000;
     const SEAL_EPOCH: u32 = 16_909_060;
-    /// The fill bytes of the three parts of a record, and their lengths but for the body's.
+    /// The fill bytes of the three parts of a record (see [`patterned`]), and their lengths but for the body's.
     const PKESK: (u8, u32) = (0xc1, 1_000);
     const ENVELOPE: (u8, u32) = (0xc2, 2_000);
     const SEIPD: u8 = 0xc3;
-    const EDGE_SIG: [[u8; 32]; 2] = [[0x55; 32]; 2];
     const MIB: u32 = 1024 * 1024;
+    /// How long the sender of a record has: a body of 32 MiB on a busy machine needs more than [`LIMIT`].
+    const SENDING: Duration = Duration::from_secs(60);
     /// How long a delivery may take: the edge waits longer after each link that it loses.
     const DELIVERY: Duration = Duration::from_secs(90);
     const SPOOL_SOCKET: &str = "/run/inkfoldmail/spool-smtpd/socket";
@@ -852,6 +855,9 @@ mod tests {
             let sent = record(A, 1, 100_000);
             send(install, sent)?;
             until("the edge is empty", DELIVERY, edge_is_empty)?;
+            // The same record again: the vault has it already, says so, and there is still one row.
+            send(install, sent)?;
+            until("the edge is empty again", DELIVERY, edge_is_empty)?;
             look(install, &[sent])
         })
         .unwrap();
@@ -872,6 +878,32 @@ mod tests {
             start_vault(install, &folder)?;
             until("the edge is empty", DELIVERY, edge_is_empty)?;
             look(install, &[sent])
+        })
+        .unwrap();
+        nothing_is_left();
+    }
+
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn a_refused_record_stays_at_the_edge() {
+        let folder = built();
+        in_an_install(|install| {
+            make_accounts(install)?;
+            start_keyd(install, &folder)?;
+            start_spool(install, &folder)?;
+            start_vault(install, &folder)?;
+            send(install, record(NOBODY, 1, 100_000))?;
+            let refused = files("/var/spool/inkfoldmail/ready");
+            assert_eq!(refused.len(), 1);
+            // One that the vault takes, behind it: once its file is gone, the vault has answered on this link.
+            let sent = record(A, 2, 100_000);
+            send(install, sent)?;
+            until("only the refused record is left", DELIVERY, || {
+                files("/var/spool/inkfoldmail/ready") == refused
+            })?;
+            look(install, &[sent])?;
+            assert_eq!(files("/var/spool/inkfoldmail/ready"), refused);
+            Ok(())
         })
         .unwrap();
         nothing_is_left();
@@ -947,9 +979,12 @@ mod tests {
                     edge_link: install.keys.edge_link.clone(),
                     vault_link: install.keys.vault_link.clone(),
                 };
+                // The edge waits longer after each attempt that fails, from the start of `edge-spool` on.
+                let spool_since;
                 if edge_is_wrong {
                     // The vault pins another certificate of the edge.
                     keys.edge_link = other.edge_link;
+                    spool_since = Instant::now();
                     start_spool(install, &folder)?;
                     install.place(&keys.configuration(3, install.id))?;
                     start_vault(install, &folder)?;
@@ -958,6 +993,7 @@ mod tests {
                     keys.vault_link = other.vault_link;
                     start_vault(install, &folder)?;
                     install.place(&keys.configuration(3, install.id))?;
+                    spool_since = Instant::now();
                     start_spool(install, &folder)?;
                 }
                 // What is there by now is not counted: the system keeps a closed connection for a while, also one of an
@@ -966,7 +1002,9 @@ mod tests {
                 send(install, record(A, 1, 100_000))?;
                 // Neither program says anything of a handshake that failed, so the attempts are seen as connections.
                 let mut seen = BTreeSet::new();
-                until("the edge tries twice", DELIVERY, || {
+                // Two more attempts come within three times what has passed by now, and 15 s.
+                let limit = DELIVERY.max(spool_since.elapsed() * 4);
+                until("the edge tries twice", limit, || {
                     seen.extend(link_ends().map(|(end, _)| end));
                     seen.difference(&before).count() >= 2 || edge_is_empty()
                 })?;
@@ -993,9 +1031,16 @@ mod tests {
                     install.plant("an id of the record", form)?;
                 }
             }
-            for fill in [PKESK.0, ENVELOPE.0, SEIPD, EDGE_SIG[0][0]] {
-                install.plant("bytes of the record", &[fill; 16])?;
-                install.plant("bytes of the record", hex(&[fill; 16]).as_bytes())?;
+            let [first, second] = edge_sig();
+            for part in [
+                &Sent::pkesk()[..16],
+                &Sent::envelope()[..16],
+                &sent.body()[..16],
+                &first[..16],
+                &second[..16],
+            ] {
+                install.plant("bytes of the record", part)?;
+                install.plant("bytes of the record", hex(part).as_bytes())?;
             }
             make_accounts(install)?;
             start_keyd(install, &folder)?;
@@ -1003,6 +1048,9 @@ mod tests {
             start_vault(install, &folder)?;
             send(install, sent)?;
             until("the edge is empty", DELIVERY, edge_is_empty)?;
+            // Also on the way of a record that is stored already.
+            send(install, sent)?;
+            until("the edge is empty again", DELIVERY, edge_is_empty)?;
             install.kill("vault-core")?;
             Ok(())
         })
@@ -1020,10 +1068,36 @@ mod tests {
         seipd: u32,
     }
 
+    /// Sixteen bytes that count up from `first`.
+    const fn counting(first: u8) -> [u8; 16] {
+        let mut bytes = [first; 16];
+        let (mut at, mut step) = (0, 0_u8);
+        while at < bytes.len() {
+            bytes[at] = first.wrapping_add(step);
+            at += 1;
+            step = step.wrapping_add(1);
+        }
+        bytes
+    }
+
+    /// Bytes that depend on where they stand, so that another order is other bytes. The period, 251, divides no size
+    /// of a piece or a block.
+    fn patterned(fill: u8, length: u32) -> Vec<u8> {
+        let places = (0..=250_u8).cycle().take(length as usize);
+        places.map(|place| fill ^ place).collect()
+    }
+
+    /// Two halves that differ.
+    fn edge_sig() -> [[u8; 32]; 2] {
+        let bytes = patterned(0x55, 64);
+        let (first, second) = bytes.split_at(32);
+        [first.try_into().unwrap(), second.try_into().unwrap()]
+    }
+
     fn record(account: [u8; 16], number: u8, seipd: u32) -> Sent {
         Sent {
             account,
-            delivery: [number; 16],
+            delivery: counting(number),
             seipd,
         }
     }
@@ -1070,15 +1144,15 @@ mod tests {
         }
 
         fn pkesk() -> Vec<u8> {
-            vec![PKESK.0; PKESK.1 as usize]
+            patterned(PKESK.0, PKESK.1)
         }
 
         fn envelope() -> Vec<u8> {
-            vec![ENVELOPE.0; ENVELOPE.1 as usize]
+            patterned(ENVELOPE.0, ENVELOPE.1)
         }
 
         fn body(self) -> Vec<u8> {
-            vec![SEIPD; self.seipd as usize]
+            patterned(SEIPD, self.seipd)
         }
     }
 
@@ -1086,7 +1160,7 @@ mod tests {
     fn send(install: &mut Install, sent: Sent) -> io::Result<()> {
         let folder = StandIns::new("send");
         install.start(&folder, "edge-smtpd", &sent.items())?;
-        let status = install.ended("edge-smtpd", LIMIT)?;
+        let status = install.ended("edge-smtpd", SENDING)?;
         assert!(status.success(), "{}", install.log("edge-smtpd")?);
         Ok(())
     }
@@ -1107,12 +1181,14 @@ mod tests {
         })];
         let pieces = bytes.chunks(LARGEST_PIECE);
         frames.extend(pieces.map(|bytes| SessionToSpool::Piece(Piece { bytes })));
-        frames.push(SessionToSpool::EdgeSig(EdgeSig { edge_sig: EDGE_SIG }));
+        frames.push(SessionToSpool::EdgeSig(EdgeSig {
+            edge_sig: edge_sig(),
+        }));
         frames.push(SessionToSpool::Commit);
 
         let mut socket = UnixStream::connect(SPOOL_SOCKET)?;
-        socket.set_read_timeout(Some(LIMIT))?;
-        socket.set_write_timeout(Some(LIMIT))?;
+        socket.set_read_timeout(Some(SENDING))?;
+        socket.set_write_timeout(Some(SENDING))?;
         for frame in frames {
             let mut out = Vec::new();
             frame
@@ -1218,7 +1294,9 @@ mod tests {
                 let sent = left.swap_remove(found.expect("the routing record is another"));
                 assert!(message.pkesk == Some(Sent::pkesk()), "pkesk");
                 assert!(message.envelope == Sent::envelope(), "envelope");
-                assert!(message.edge_sig == EDGE_SIG.concat(), "edge_sig");
+                assert!(message.edge_sig == edge_sig().concat(), "edge_sig");
+                // 1 is the Inbox, as `create_accounts` made it.
+                assert!(message.mailboxes == [1], "not in the Inbox");
                 assert_eq!(message.seal_epoch, SEAL_EPOCH);
                 let mut body = Vec::new();
                 let mut file = handle.body(row.item_id).ok().unwrap();

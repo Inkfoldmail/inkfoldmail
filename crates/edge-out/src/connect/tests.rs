@@ -1,5 +1,7 @@
+use std::cell::RefCell;
+use std::future::{Ready, ready};
 use std::io::ErrorKind;
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
 
 use tokio::time::{Instant, advance};
 
@@ -20,12 +22,24 @@ fn nobody_came(listener: &TcpListener) -> bool {
     listener.accept().err().map(|error| error.kind()) == Some(ErrorKind::WouldBlock)
 }
 
-/// The clock is paused: a connect that does start ends as `Failed` or `TimedOut`, never as `NotPublic`.
-#[tokio::test(start_paused = true)]
+/// An opener that makes no socket: it keeps what it was asked for, and fails. Every test with an address outside
+/// loopback takes this one.
+#[derive(Default)]
+struct Asked(RefCell<Vec<SocketAddr>>);
+
+impl Asked {
+    fn open(&self, to: SocketAddr) -> Ready<io::Result<()>> {
+        self.0.borrow_mut().push(to);
+        ready(Err(ErrorKind::ConnectionRefused.into()))
+    }
+}
+
+#[tokio::test]
 async fn a_refused_address_gets_no_socket() {
     let (listener, beside) = listen();
     // The own address is one that would be public if it were not the edge's.
     let own: [IpAddr; 1] = ["2a00::4".parse().unwrap()];
+    let asked = Asked::default();
     for text in [
         "127.0.0.1",
         "::1",
@@ -36,14 +50,46 @@ async fn a_refused_address_gets_no_socket() {
         "::ffff:198.41.0.4",
     ] {
         let address: IpAddr = text.parse().unwrap();
-        let mail = mail(address, &own, &Known).await;
+        let mail = mail_by(address, &own, |to| asked.open(to)).await;
         assert_eq!(mail.err(), Some(NoConnection::NotPublic), "{text}");
-        let policy = policy(address, &own).await;
+        let policy = policy_by(address, &own, |to| asked.open(to)).await;
         assert_eq!(policy.err(), Some(NoConnection::NotPublic), "{text}");
     }
-    let there = checked(beside.ip(), &own, beside.port()).await;
+    assert_eq!(*asked.0.borrow(), []);
+
+    // The two of the product, on loopback alone.
+    for address in [IpAddr::V4(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()] {
+        let mail = mail(address, &own, &Known).await;
+        assert_eq!(mail.err(), Some(NoConnection::NotPublic), "{address}");
+        let policy = policy(address, &own).await;
+        assert_eq!(policy.err(), Some(NoConnection::NotPublic), "{address}");
+    }
+    let there = checked(beside.ip(), &own, beside.port(), TcpStream::connect).await;
     assert_eq!(there.err(), Some(NoConnection::NotPublic));
     assert!(nobody_came(&listener));
+}
+
+#[tokio::test]
+async fn mail_goes_to_port_25_and_the_policy_fetch_to_443() {
+    let address: IpAddr = "2a00::4".parse().unwrap();
+    let asked = Asked::default();
+    let mail = mail_by(address, &[], |to| asked.open(to)).await;
+    assert_eq!(mail.err(), Some(NoConnection::Failed));
+    assert_eq!(*asked.0.borrow(), [SocketAddr::new(address, 25)]);
+
+    let asked = Asked::default();
+    let policy = policy_by(address, &[], |to| asked.open(to)).await;
+    assert_eq!(policy.err(), Some(NoConnection::Failed));
+    assert_eq!(*asked.0.borrow(), [SocketAddr::new(address, 443)]);
+}
+
+#[tokio::test]
+async fn a_failed_connect_is_not_tried_again() {
+    let address: IpAddr = "2a00::4".parse().unwrap();
+    let asked = Asked::default();
+    let failed = checked(address, &[], 25, |to| asked.open(to)).await;
+    assert_eq!(failed.err(), Some(NoConnection::Failed));
+    assert_eq!(asked.0.borrow().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -63,12 +109,13 @@ async fn a_connect_ends_at_30_s_and_not_before() {
 #[tokio::test]
 async fn one_connection_to_the_address_given() {
     let (listener, to) = listen();
-    let stream = open(to).await.unwrap();
+    let stream = bounded(TcpStream::connect(to)).await.unwrap();
     assert_eq!(stream.peer_addr().unwrap(), to);
     let (_, from) = listener.accept().unwrap();
     assert_eq!(from, stream.local_addr().unwrap());
     assert!(nobody_came(&listener));
 
     drop(listener);
-    assert_eq!(open(to).await.err(), Some(NoConnection::Failed));
+    let refused = bounded(TcpStream::connect(to)).await;
+    assert_eq!(refused.err(), Some(NoConnection::Failed));
 }

@@ -42,7 +42,7 @@ pub async fn mail(
     own: &[IpAddr],
     _settled: &impl Settled,
 ) -> Result<TcpStream, NoConnection> {
-    checked(address, own, MAIL).await
+    mail_by(address, own, TcpStream::connect).await
 }
 
 /// Port 443, for the fetch alone.
@@ -51,20 +51,38 @@ pub async fn mail(
 ///
 /// As [`mail`].
 pub async fn policy(address: IpAddr, own: &[IpAddr]) -> Result<TcpStream, NoConnection> {
-    checked(address, own, POLICY).await
+    policy_by(address, own, TcpStream::connect).await
+}
+
+/// [`mail`] and [`policy`] with the opener of the socket as an argument: a test reads the port and counts the calls.
+async fn mail_by<S, F: Future<Output = io::Result<S>>>(
+    address: IpAddr,
+    own: &[IpAddr],
+    open: impl Fn(SocketAddr) -> F,
+) -> Result<S, NoConnection> {
+    checked(address, own, MAIL, open).await
+}
+
+async fn policy_by<S, F: Future<Output = io::Result<S>>>(
+    address: IpAddr,
+    own: &[IpAddr],
+    open: impl Fn(SocketAddr) -> F,
+) -> Result<S, NoConnection> {
+    checked(address, own, POLICY, open).await
 }
 
 /// The walk has checked the address already. SCR-109, section 1: "The same check guards every connection on
 /// port 25".
-async fn checked(address: IpAddr, own: &[IpAddr], port: u16) -> Result<TcpStream, NoConnection> {
+async fn checked<S, F: Future<Output = io::Result<S>>>(
+    address: IpAddr,
+    own: &[IpAddr],
+    port: u16,
+    open: impl Fn(SocketAddr) -> F,
+) -> Result<S, NoConnection> {
     match check(address, own) {
-        Address::Public => open(SocketAddr::new(address, port)).await,
+        Address::Public => bounded(open(SocketAddr::new(address, port))).await,
         Address::NotPublic | Address::Own => Err(NoConnection::NotPublic),
     }
-}
-
-async fn open(to: SocketAddr) -> Result<TcpStream, NoConnection> {
-    bounded(TcpStream::connect(to)).await
 }
 
 async fn bounded<T>(connect: impl Future<Output = io::Result<T>>) -> Result<T, NoConnection> {

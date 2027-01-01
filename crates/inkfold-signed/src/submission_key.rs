@@ -101,7 +101,7 @@ pub fn read(
         return Err(Refusal::OverBudget);
     };
     *budget = Budget { bytes, fields };
-    let signer = keys
+    let sealed_with = keys
         .public_keys()
         .find(|key| ed25519::verify(SUBMISSION_KEY_SIG, key, signed, signature).is_ok())
         .ok_or(Refusal::NotSigned)?;
@@ -125,7 +125,7 @@ pub fn read(
     // The list has no epoch 0, so a `seal_epoch` of 0 is refused here too.
     if suite != SUITE
         || not_before.checked_add(VALID) != Some(not_after)
-        || keys.of_epoch(seal_epoch) != Some(signer)
+        || keys.of_epoch(seal_epoch) != Some(sealed_with)
     {
         return Err(Refusal::Malformed);
     }

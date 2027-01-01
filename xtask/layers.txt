@@ -191,6 +191,8 @@ allow inkfold-obs tracing
 allow inkfoldmail inkfold-authcheck tokio
 # Card T44d1: doctor looks at system.db through `system::look`, which only reads.
 allow inkfoldmail inkfold-tenancy
+# Card T44d1c: doctor asks the free space of a disk with `statvfs`.
+allow inkfoldmail rustix
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.

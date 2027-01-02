@@ -8,6 +8,7 @@
 /// A module, because `clippy.toml` lets only tests unwrap, and not the functions beside them.
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
     use std::fs::{self, File, Permissions};
     use std::io::{ErrorKind, Read, Write};
     use std::net::{Ipv4Addr, Shutdown, TcpListener};
@@ -19,18 +20,20 @@ mod tests {
     use std::sync::Arc;
     use std::sync::mpsc;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use inkfold_config::{Error, TEST_MARKER};
     use inkfold_evp::{
-        Budget, Deliver, EdgeToVault, KeydToSpool, LARGEST_FRAME, LinkSignature, PROTO, Pin,
-        SpoolToKeyd, VaultToEdge, Welcome, vault_side,
+        Budget, Deliver, Directory, EdgeToVault, KeydToSpool, LARGEST_FRAME, LinkSignature, PROTO,
+        Pin, SpoolToKeyd, VaultToEdge, Welcome, vault_side,
     };
+    use inkfold_signed::{directory, ed25519};
     use inkfold_testkit::install::{DisposableKeys, pkcs8, signed};
     use rustls::crypto::aws_lc_rs::default_provider;
     use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
     use rustls::sign::{CertifiedKey, SigningKey};
     use rustls::{ServerConnection, SignatureScheme, StreamOwned};
+    use zeroize::Zeroizing;
 
     /// The users of the edge image (`plan/status/T15g2.md`).
     const SMTPD: u32 = 47_101;
@@ -297,8 +300,8 @@ mod tests {
         bytes.collect::<Vec<_>>().into()
     }
 
-    /// The vault: takes one link, and sends the delivery id of the first record.
-    fn vault(host: &Host) -> mpsc::Receiver<[u8; 16]> {
+    /// The vault: sends queued Directories after `Welcome` and reports the delivery id of the first record.
+    fn vault(host: &Host, frames: mpsc::Receiver<Zeroizing<Vec<u8>>>) -> mpsc::Receiver<[u8; 16]> {
         let text = host.text();
         let own = certificate_of(&text, "vault_certificate = \"");
         let edge = certificate_of(&text, "edge_certificates = [\"");
@@ -321,7 +324,29 @@ mod tests {
             tls.flush().unwrap();
             let mut arrived = Vec::new();
             let mut part = [0; 4096];
+            let mut poll_frames = true;
+            tls.sock
+                .set_read_timeout(Some(Duration::from_millis(10)))
+                .unwrap();
+            tls.sock.set_write_timeout(Some(GUARD)).unwrap();
             loop {
+                if poll_frames {
+                    match frames.try_recv() {
+                        Ok(signed) => {
+                            let mut frame = Zeroizing::new(Vec::new());
+                            VaultToEdge::Directory(Directory { signed: &signed })
+                                .write(&mut frame)
+                                .unwrap();
+                            tls.write_all(&frame).unwrap();
+                            tls.flush().unwrap();
+                        }
+                        Err(mpsc::TryRecvError::Empty) => {}
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            poll_frames = false;
+                            tls.sock.set_read_timeout(Some(GUARD)).unwrap();
+                        }
+                    }
+                }
                 let read = EdgeToVault::read(&arrived, &mut Budget::new(LARGEST_FRAME)).unwrap();
                 if let Some((frame, size)) = read {
                     if let EdgeToVault::Deliver(Deliver { delivery_id, .. }) = frame {
@@ -331,11 +356,23 @@ mod tests {
                     arrived.drain(..size);
                     continue;
                 }
-                let count = tls.read(&mut part).unwrap();
+                let count = match tls.read(&mut part) {
+                    Err(error)
+                        if poll_frames
+                            && matches!(
+                                error.kind(),
+                                ErrorKind::WouldBlock | ErrorKind::TimedOut
+                            ) =>
+                    {
+                        continue;
+                    }
+                    read => read.unwrap(),
+                };
                 assert_ne!(count, 0, "the edge has closed the link");
                 arrived.extend(&part[..count]);
             }
             // The link stays up until the test ends.
+            tls.sock.set_read_timeout(Some(GUARD)).unwrap();
             while tls.read(&mut part).is_ok_and(|count| count > 0) {}
         });
         got
@@ -414,6 +451,23 @@ mod tests {
         assert_eq!(heard, wanted);
     }
 
+    fn hex(bytes: &[u8]) -> String {
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            write!(out, "{byte:02x}").unwrap();
+        }
+        out
+    }
+
+    fn directory_reader() {
+        let bytes = fs::read(format!("{ROUTES}/directory")).unwrap();
+        assert_eq!(
+            fs::read_dir(ROUTES).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+        println!("\ndirectory: {}", hex(&bytes));
+    }
+
     /// What [`other`] starts. In any other run it does nothing.
     #[test]
     fn the_other_side() {
@@ -421,6 +475,7 @@ mod tests {
             Ok("keyd") => keyd(),
             Ok("caller") => caller(&STORED),
             Ok("caller of a full spool") => caller(&NO_ROOM),
+            Ok("directory reader") => directory_reader(),
             _ => {}
         }
     }
@@ -429,7 +484,9 @@ mod tests {
     #[ignore = "needs root and Linux"]
     fn a_started_spool_has_one_thread_at_confine_and_answers() {
         let host = Host::new();
-        let delivered = vault(&host);
+        let (unused, frames) = mpsc::channel();
+        drop(unused);
+        let delivered = vault(&host, frames);
         // A second certificate of the edge behind its own, which is not the one to show.
         let second = DisposableKeys::random()
             .unwrap()
@@ -480,6 +537,159 @@ mod tests {
         // INV-7.
         for part in ["127.0.0", "/run/", "/var/", "/etc/", "example.org"] {
             assert!(!said.contains(part), "{part} is in {said}");
+        }
+    }
+
+    fn start_with_restrictive_umask(log: &str) -> Running {
+        // Catch a missing chmod even on hosts whose default umask would give mode 0644.
+        Running(
+            Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    "umask 077; exec \"$1\"",
+                    "sh",
+                    &format!("{ETC}/program"),
+                ])
+                .uid(SPOOLER)
+                .gid(SPOOLER)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(File::create(log).unwrap())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    fn directory_inode(path: &str, bytes: &[u8], running: &mut impl FnMut()) -> u64 {
+        until("the Directory bytes", || {
+            running();
+            fs::read(path).is_ok_and(|read| read == bytes)
+        });
+        let file = fs::symlink_metadata(path).unwrap();
+        assert!(file.is_file());
+        assert_eq!((file.uid(), file.mode() & 0o7777), (SPOOLER, 0o644));
+        let error = fs::symlink_metadata(format!("{ROUTES}/directory.new")).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        file.ino()
+    }
+
+    fn unix_seconds() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn a_directory_reaches_the_real_spool_and_its_reader() {
+        const DOMAIN: &str = "directory.example";
+        const DIR_KEY: [u8; 32] = [0xd1; 32];
+        let host = Host::new();
+        let (send, frames) = mpsc::channel();
+        let delivered = vault(&host, frames);
+
+        let mut keyd = Running(
+            other("keyd", KEYD)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        keyd.0
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&pkcs8(&host.keys.edge_link))
+            .unwrap();
+        until("the socket of edge-keyd", || {
+            fs::metadata(format!("{KEYD_DIR}/socket"))
+                .is_ok_and(|found| found.mode() & 0o777 == 0o666)
+        });
+
+        let log = format!("{ETC}/log");
+        let mut started = start_with_restrictive_umask(&log);
+
+        let directory_seed = Zeroizing::new(host.keys.directory.to_bytes());
+        let key = ed25519::SigningKey::from_seed(&directory_seed);
+        let container = |version| {
+            directory::write(
+                &directory::Contents {
+                    version,
+                    expires_at: version + directory::VALID_SECONDS,
+                    domains: &[DOMAIN],
+                    rows: &[directory::Row {
+                        hmac_addr: [0xc1; 32],
+                        account: [0xa0; 16],
+                    }],
+                    dir_key: &DIR_KEY,
+                    install_id: &install_id(),
+                },
+                &key,
+            )
+            .unwrap()
+        };
+
+        let path = format!("{ROUTES}/directory");
+        let mut running = || {
+            assert!(started.0.try_wait().unwrap().is_none(), "edge-spool exited");
+        };
+
+        let version = unix_seconds();
+        let first = container(version);
+        assert!(send.send(first.clone()).is_ok());
+        let first_inode = directory_inode(&path, &first, &mut running);
+
+        let read = other("directory reader", SMTPD).output().unwrap();
+        assert!(read.status.success(), "the reader did not succeed");
+        let output = String::from_utf8(read.stdout).unwrap();
+        let bytes = output
+            .lines()
+            .find_map(|line| line.strip_prefix("directory: "));
+        assert!(
+            bytes == Some(hex(&first).as_str()),
+            "the reader saw other bytes"
+        );
+
+        until("the next second on the test clock", || {
+            unix_seconds() > version
+        });
+        let second = container(version + 1);
+        assert!(send.send(second.clone()).is_ok());
+        let second_inode = directory_inode(&path, &second, &mut running);
+        assert_ne!(second_inode, first_inode);
+
+        assert!(send.send(first).is_ok());
+        let older = format!(
+            r#"level="ERROR" program="edge-spool" message="a directory is refused" refusal="Older" version="{version}""#
+        );
+        let said = || fs::read_to_string(&log).unwrap();
+        until("the Older refusal", || {
+            running();
+            said().lines().any(|line| line.contains(&older))
+        });
+        assert!(fs::read(&path).unwrap() == *second);
+        assert_eq!(fs::metadata(&path).unwrap().ino(), second_inode);
+
+        assert!(
+            other("caller", SMTPD).output().unwrap().status.success(),
+            "the SMTP-side handover failed"
+        );
+        assert_eq!(delivered.recv_timeout(GUARD), Ok(DELIVERY));
+        running();
+
+        // INV-7.
+        let said = said().to_ascii_lowercase();
+        for part in [
+            "127.0.0",
+            "/run/",
+            "/var/",
+            "/etc/",
+            "example.org",
+            DOMAIN,
+            &hex(&DIR_KEY),
+        ] {
+            assert!(!said.contains(part), "edge-spool logged a fixture value");
         }
     }
 

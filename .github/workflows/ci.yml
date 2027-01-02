@@ -327,6 +327,7 @@ jobs:
               | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
             for test in inv_8_a_refused_configuration_starts_nothing a_path_that_is_missing_is_a_refusal \
               a_started_spool_has_one_thread_at_confine_and_answers a_small_spool_bytes_is_the_limit_of_the_spool \
+              a_directory_reaches_the_real_spool_and_its_reader \
               a_spool_that_does_not_open_ends_with_1_and_no_socket; do
               sudo timeout 180 "$binary" --ignored --exact "tests::$test" | tee root.txt
               grep --quiet "^test tests::$test \.\.\. ok\$" root.txt

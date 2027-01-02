@@ -1305,7 +1305,7 @@ mod with_keys {
         home.sql(
             "INSERT INTO account VALUES (x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', 'planted-marker-login', 'member', \
              'active', 0, 0, NULL, 0); \
-             INSERT INTO device_index VALUES (x'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4', \
+             INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) VALUES (x'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4', \
              x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', NULL, 0)",
         );
         let mut started = start(&home, &[]);
@@ -1329,7 +1329,7 @@ mod with_keys {
         home.sql(&format!(
             "INSERT INTO account VALUES (x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', 'planted-marker-login', 'member', \
              'active', 0, 0, NULL, 0); \
-             INSERT INTO device_index VALUES ({DEVICE}, x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', NULL, 0)"
+             INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) VALUES ({DEVICE}, x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', NULL, 0)"
         ));
     }
 

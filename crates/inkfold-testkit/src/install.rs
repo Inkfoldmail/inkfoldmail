@@ -19,6 +19,7 @@ use std::{env, mem, process, thread};
 
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::certificate;
 
@@ -247,12 +248,17 @@ pub fn pkcs8(key: &SigningKey) -> Vec<u8> {
 /// When an item is longer than its length can say.
 pub fn items(list: &[Vec<u8>]) -> io::Result<Vec<u8>> {
     let mut all = Vec::new();
+    frame_items(&mut all, list.iter().map(Vec::as_slice))?;
+    Ok(all)
+}
+
+fn frame_items<'a>(all: &mut Vec<u8>, list: impl Iterator<Item = &'a [u8]>) -> io::Result<()> {
     for item in list {
         let length = u32::try_from(item.len()).map_err(io::Error::other)?;
         all.extend(length.to_be_bytes());
         all.extend(item);
     }
-    Ok(all)
+    Ok(())
 }
 
 /// Whether `bytes` has `part` in it. The search for the marker of a test build is this one too, as in `xtask`.
@@ -282,7 +288,7 @@ pub struct Install {
     logs: PathBuf,
     running: BTreeMap<&'static str, Child>,
     /// What it is, and its bytes.
-    planted: Vec<(&'static str, Vec<u8>)>,
+    planted: Probes,
 }
 
 impl Install {
@@ -359,11 +365,15 @@ impl Install {
     /// # Errors
     /// When `bytes` is empty, which every log has.
     pub fn plant(&mut self, what: &'static str, bytes: &[u8]) -> io::Result<()> {
-        if bytes.is_empty() {
-            return Err(io::Error::other("nothing to plant"));
-        }
-        self.planted.push((what, bytes.to_vec()));
-        Ok(())
+        self.planted.add(what, bytes, false)
+    }
+
+    /// Checks private bytes in logs and masks them in any failure output.
+    ///
+    /// # Errors
+    /// When `bytes` is empty.
+    pub fn plant_private(&mut self, what: &'static str, bytes: &[u8]) -> io::Result<()> {
+        self.planted.add(what, bytes, true)
     }
 
     /// Starts `folder/name` as its user, with an empty environment and no argument, and gives it `keys` on standard input,
@@ -372,11 +382,35 @@ impl Install {
     /// # Errors
     /// When it does not start, runs already, or does not read its keys within 10 seconds.
     pub fn start(&mut self, folder: &Path, name: &str, keys: &[Vec<u8>]) -> io::Result<u32> {
+        self.start_with(folder, name, keys.iter().map(Vec::as_slice))
+    }
+
+    /// Starts a program using borrowed startup items, with only a wiped owned copy of the frame.
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub fn start_borrowed(&mut self, folder: &Path, name: &str, keys: &[&[u8]]) -> io::Result<u32> {
+        self.start_with(folder, name, keys.iter().copied())
+    }
+
+    fn start_with<'a>(
+        &mut self,
+        folder: &Path,
+        name: &str,
+        keys: impl Iterator<Item = &'a [u8]> + Clone,
+    ) -> io::Result<u32> {
         let (name, user) = find(name)?;
         if self.running.contains_key(name) {
             return Err(io::Error::other(format!("{name} runs already")));
         }
-        let input = items(keys)?;
+        let bytes = keys.clone().try_fold(0_usize, |sum, item| {
+            u32::try_from(item.len()).map_err(io::Error::other)?;
+            sum.checked_add(4)
+                .and_then(|sum| sum.checked_add(item.len()))
+                .ok_or_else(|| io::Error::other("startup input is too long"))
+        })?;
+        let mut input = Zeroizing::new(Vec::with_capacity(bytes));
+        frame_items(&mut input, keys)?;
         // A file and no pipe: nobody has to read while the program writes.
         let log = OpenOptions::new()
             .append(true)
@@ -557,8 +591,8 @@ impl Install {
     fn searched(&self) -> io::Result<()> {
         for entry in fs::read_dir(&self.logs)? {
             let entry = entry?;
-            let log = fs::read(entry.path())?;
-            for (what, bytes) in &self.planted {
+            let log = Zeroizing::new(fs::read(entry.path())?);
+            for (what, bytes) in self.planted.iter() {
                 if contains(&log, bytes) {
                     let name = entry.file_name();
                     let why = format!("INV-7: {what} is in the log of {}", name.display());
@@ -569,10 +603,16 @@ impl Install {
         Ok(())
     }
 
+    fn diagnostic_log(&self, name: &str) -> io::Result<Zeroizing<String>> {
+        let mut log = Zeroizing::new(fs::read(self.logs.join(name))?);
+        self.planted.mask_private(&mut log);
+        Ok(Zeroizing::new(String::from_utf8_lossy(&log).into_owned()))
+    }
+
     fn show_logs(&self) {
         for (name, _) in PROGRAMS {
-            if let Ok(log) = self.log(name) {
-                eprintln!("--- the log of {name}\n{log}");
+            if let Ok(log) = self.diagnostic_log(name) {
+                eprintln!("--- the log of {name}\n{}", log.as_str());
             }
         }
     }
@@ -747,12 +787,13 @@ fn collected(name: &str, child: &mut Child) -> io::Result<ExitStatus> {
 fn give(
     name: &str,
     mut stdin: impl Write + Send + 'static,
-    input: Vec<u8>,
+    input: impl AsRef<[u8]> + Send + 'static,
     limit: Duration,
 ) -> io::Result<()> {
     let (done, written) = mpsc::channel();
     thread::spawn(move || {
-        let result = stdin.write_all(&input);
+        let result = stdin.write_all(input.as_ref());
+        drop(input);
         drop(stdin);
         // Nobody listens any more when the time was over.
         done.send(result).ok();
@@ -768,22 +809,83 @@ fn give(
     }
 }
 
+/// A log probe, including the ones that must also be masked in diagnostic output.
+struct Probe {
+    what: &'static str,
+    bytes: Zeroizing<Vec<u8>>,
+    private: bool,
+}
+
+#[derive(Default)]
+struct Probes(Vec<Probe>);
+
+impl Probes {
+    fn add(&mut self, what: &'static str, bytes: &[u8], private: bool) -> io::Result<()> {
+        if bytes.is_empty() {
+            return Err(io::Error::other("nothing to plant"));
+        }
+        self.push(what, Zeroizing::new(bytes.to_vec()), private);
+        Ok(())
+    }
+
+    fn push(&mut self, what: &'static str, bytes: Zeroizing<Vec<u8>>, private: bool) {
+        self.0.push(Probe {
+            what,
+            bytes,
+            private,
+        });
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&'static str, &Vec<u8>)> {
+        self.0.iter().map(|probe| (probe.what, &*probe.bytes))
+    }
+
+    fn mask_private(&self, log: &mut [u8]) {
+        let mut masked = vec![false; log.len()];
+        for probe in self.0.iter().filter(|probe| probe.private) {
+            for (at, bytes) in log.windows(probe.bytes.len()).enumerate() {
+                if bytes == probe.bytes.as_slice() {
+                    masked[at..at + bytes.len()].fill(true);
+                }
+            }
+        }
+        for (byte, hide) in log.iter_mut().zip(masked) {
+            if hide {
+                *byte = b'*';
+            }
+        }
+    }
+}
+
 /// What no log of an install may have: what it is, and its bytes.
-fn planted(keys: &DisposableKeys, install_id: [u8; 16]) -> Vec<(&'static str, Vec<u8>)> {
-    let mut all = vec![("the postmaster", postmaster(install_id).into_bytes())];
+fn planted(keys: &DisposableKeys, install_id: [u8; 16]) -> Probes {
+    let mut all = Probes::default();
+    all.push(
+        "the postmaster",
+        Zeroizing::new(postmaster(install_id).into_bytes()),
+        false,
+    );
     for (what, key) in [
         ("the owner's key", &keys.owner),
         ("the Directory's key", &keys.directory),
         ("the edge's key of the link", &keys.edge_link),
         ("the vault's key of the link", &keys.vault_link),
     ] {
-        all.push((what, key.as_bytes().to_vec()));
-        all.push((what, hex(key.as_bytes()).into()));
+        all.push(what, Zeroizing::new(key.as_bytes().to_vec()), false);
+        all.push(
+            what,
+            Zeroizing::new(hex(key.as_bytes()).into_bytes()),
+            false,
+        );
     }
-    // The private number, and the item that holds it.
+    // The private number, and the item that holds it, in the existing disposable-key witness.
     let number = &CLIENT_KEY[36..68];
-    for bytes in [number.to_vec(), hex(number).into(), CLIENT_KEY.to_vec()] {
-        all.push(("the key for clients", bytes));
+    for bytes in [
+        Zeroizing::new(number.to_vec()),
+        Zeroizing::new(hex(number).into_bytes()),
+        Zeroizing::new(CLIENT_KEY.to_vec()),
+    ] {
+        all.push("the key for clients", bytes, false);
     }
     all
 }
@@ -1208,6 +1310,30 @@ mod tests {
     fn the_login_folder_is_a_place_of_its_own() {
         assert!(PLACES.contains(&"/auth"), "{PLACES:?}");
         assert!(FOLDERS.iter().all(|(path, ..)| *path != "/data/auth"));
+    }
+
+    #[test]
+    fn private_log_probes_mask_overlaps_and_keep_legacy_diagnostics() {
+        let (mut install, own) = by_hand("protected-log");
+        install.plant("a public witness", b"diagnostic").unwrap();
+        install
+            .plant_private("the first private probe", b"abcd")
+            .unwrap();
+        install
+            .plant_private("the second private probe", b"cdef")
+            .unwrap();
+        let log = install.logs.join("vault-auth");
+        fs::write(log, b"diagnostic: \xffabcdef\nnext line\n").unwrap();
+        assert_eq!(
+            install.searched().unwrap_err().to_string(),
+            "INV-7: a public witness is in the log of vault-auth"
+        );
+        assert_eq!(
+            install.diagnostic_log("vault-auth").unwrap().as_str(),
+            "diagnostic: \u{fffd}******\nnext line\n"
+        );
+        drop(install);
+        fs::remove_dir(own).unwrap();
     }
 
     #[test]

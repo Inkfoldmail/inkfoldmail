@@ -43,13 +43,22 @@ two timeouts and six missed out of 401 mutations. The six missed in `key_get` an
 
 The first six changes in Train 27 are #426 (kept submission keys), #436 (T24e decisions), #437
 (push subscription transaction), #438 (private test-install endpoint documentation), #439
-(founding preflight) and #440 (pinned DSN references). The local branch `629-train-27` includes
+(founding preflight) and #440 (pinned DSN references). Train 27 (#469) on `629-train-27` includes
 the actual Train 26 merge commit. Its own hosted checks remain pending.
 
 Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM parser split),
 #442 (disposable founder fixture), #443 (private `Invite/set`), #444 (private `Device/get`)
 and #445 (five additional pinned DSN references). See [the integration status](../plan/status/train-27-extension.md)
 for combined verification.
+
+Train 28 stages #446, #447, #448 and #450 through #454. It includes #449 provisionally.
+The candidate is held until the disposable login, Session and Inbox witness succeeds
+against the running vault daemons in both Linux musl jobs.
+
+Train 29 stages #455 and #456 for the SCR-192 tenancy work, plus #457 for live-edge
+enrolment on a disposable private install. The #449 login witness hold still applies.
+Train 29 is also held until #457's first-enrolment witness passes with real daemons
+in both Linux musl jobs. Train 29 also stages #458, #459, #460, #461 and #462.
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -168,7 +177,7 @@ for combined verification.
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
-| [T15n](../plan/tasks/T15.md) | a Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | open at `c78513fd` on a join with train 25; confined Directory intake and hosted verification remain pending |
+| [T15n](../plan/tasks/T15.md) | a Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | held at `c78513fd` on a join with Train 25. The real-UID Directory startup test passed on Linux musl x86-64 and aarch64 in both release and test-install profiles. The four separate detection checks and exact-head `ci-local` remain pending |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
@@ -259,9 +268,14 @@ for combined verification.
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
 | [T24c1](../plan/tasks/T24.md) | what `edge-out` answers to a submission | `569-t24c1` | 416 | merged (416, in train 23) |
 | [T24c2](../plan/tasks/T24.md) | the service: one connection to `edge-spool`, answers in the order read | `572-t24c2` | 419 | merged (419, in train 25) ([status](../plan/status/T24c2.md)); T24c1 is merged |
-| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal and the B3 report wording; T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md), with five more references under [SCR-197](../scr/197-t24d-pin-more-dsn-texts.md); not on the first-delivery path |
-| [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436 on 2027-01-01. Still not ready: SCR-108 and its delta check, SCR-003 part b, ADR-018, delivery of the device list to the edge, and the submission key (T13g). T13c2's test-install seal-key work is merged (358) |
+| [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: the seal and spool authority are proposed in [SCR-198](../scr/198-t24d-report-reservation-and-handoff.md); B3 is accepted under [SCR-194](../scr/194-t24d-report-format.md) (T24d1 covers fixtures); T12c4d (396, train 22), T13c2 (358, train 17), and T13c3 (314, train 6) are merged; RFC 3464 and 6522 are pinned under [SCR-188](../scr/188-t24d-pin-dsn-texts.md), with five more references under [SCR-197](../scr/197-t24d-pin-more-dsn-texts.md); not on the first-delivery path |
+| [T24d1](../plan/tasks/T24.md#t24d1-the-ascii-report-writer) | pure ASCII delay and terminal report writer | `620-t24d-report` | 446 | staged locally in train 28 for fixture use under SCR-194 ([status](../plan/status/T24d1.md)). The product caller comes with B1/T24f2b |
+| [T24d2](../plan/tasks/T24.md#t24d2-durable-report-reservation-and-settlement) | report reservation and durable settlement | `630-t24d-b1` | 451 | reviewed and staged locally in train 28 for fixtures under SCR-198 §1 ([status](../plan/status/T24d2.md)). B1 transport and startup remain separate |
+| [T24e](../plan/tasks/T24.md#t24e-opening-a-submission-and-its-checks) | opening a submission and its checks (ruling sheet) | none | none | four owner decisions recorded by #436. Only T24e1 released under the scoped contract in #458 (`f2ddd833`). The full T24e remains held for the remaining protected proposals, delivery of the device list and T13g. A future opening requires whole-memory locking, startup refusal if unavailable and a measured limit |
+| [T24e1](../plan/tasks/T24.md#t24e1-signed-submission-statement) | signed submission statement reader and writer | `641-t24e1` | 460 | reviewed and staged at `3a855a74` for disposable test keys ([status](../plan/status/T24e1.md)). Runtime opening remains held |
 | [T24e6a](../plan/tasks/T24.md#t24e6a-split-dkim-header-reading-from-body-feeding) | internal DKIM header and body split | `616-t24e6a` | 441 | staged locally in train 27 at `142c00bd` ([status](../plan/status/T24e6a.md)). T24e6 still owes the SMTP piece source |
+| [T24e6b](../plan/tasks/T24.md#t24e6b-bounded-message-pieces-in-the-smtp-writer) | bounded pieces in the existing SMTP writer | `627-t24e6b` | 448 | staged locally in train 28 ([status](../plan/status/T24e6b.md)). The production reader and joining remain T24e7 and T24f2b work |
+| [T24e7a](../plan/tasks/T24.md#t24e7a-dkim-and-smtp-message-checks-on-one-cleartext-traversal) | DKIM and SMTP message checks on one cleartext traversal | `631-t24e7-brief` | 450 | reviewed and staged locally in train 28 ([status](../plan/status/T24e7a.md)). The full first pass remains T24e7 work |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
 | [T24f2a](../plan/tasks/T24.md) | one attempt for the places of one domain | `570-t24f2a` | 418 | merged (418, in train 23) |
 | [T24f2b](../plan/tasks/T24.md) | the steps of the queue, the signer and the process (outline) | none | none | outline; waits for T24f2a, T24c2, T24d and T24e |
@@ -316,6 +330,7 @@ for combined verification.
 | [T31a1b](../plan/tasks/T31.md) | the harness of a test install starts `edge-keyd` and `edge-smtpd`; the way down when daemons depend on each other | `405-t31a1b` | 283 | merged (283) |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | `515-t31a2` | 385 | merged (385, in train 20) |
 | [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T13c2, T12c2b (being built; SCR-111 is accepted), T12c3a, T33c, T12c4b to T12c4e and T12c5b1; T15g4 (merged (329, in train 11)), T13c3 (merged (314, in train 6)), T12c2a (merged (287, in train 5)) and T31a1c (merged (322, in train 8)) are done |
+| [T31a4](../plan/tasks/T31.md#t31a4-a-disposable-member-logs-in-and-reads-its-inbox) | a disposable member logs in through real vault daemons and reads its Inbox | `623-server-login` | 449 | provisionally staged in Train 28 under SCR-196. Train 29 joins the account fixture correction after the hosted Session 500 and [SCR-237](../scr/237-t31a4-fixture-and-repository-checks.md) ([status](../plan/status/T31a4.md)). Both Linux musl witnesses remain required on the joined head |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | `175-t32b1-migrate-account` | 147 | merged (147) |
 | [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | `395-t32b2` | 273 | merged (273). Released by the CTO on 2026-12-30; ruled: `cargo mutants` over the files the card owns only, locally. T32b1 (147), T32c2 (178) and pull request 155, which it waited for, are merged |
@@ -340,6 +355,7 @@ for combined verification.
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | `178-t34a-admin-table` | 145 | merged (145) |
 | [T34b](../plan/tasks/T34.md) | the handlers of administration | `402-t34b` | 289 | merged (289); T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | `179-t34c-install-door` | 144 | merged (144) |
+| [T34d](../plan/tasks/T34.md#t34d-accountquery-on-the-private-test-install-listener) | Serve `Account/query` on the private test listener | `633-t37e-next` | 453 | review approved and staged locally in train 28 under [SCR-201](../scr/201-account-query-test-install.md) ([status](../plan/status/T34d.md)). Joined private-client checks passed locally |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | `420-t35a` | 299 | merged (299); T34b, which it waited for, is merged (289) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | not built now; whether V1 may be without it is open with the CEO (FR-20) |
 | [T35c](../plan/tasks/T35.md) | an invite counts only while its maker may still make it (outline) | none | none | outline, not released: waits for SCR-115 to be accepted, which waits for the CEO's answer (the account-data rule) |
@@ -350,8 +366,12 @@ for combined verification.
 | [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | `564-t37e2` | 412 | merged (412, in train 24); built on `560-train-22` (409); nothing on this branch starts a listener (pull request 413, T20d3, starts one) |
 | [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process; private listener wiring is staged in T37e4 (#443) |
 | [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | staged locally in train 27 at `d569031b` for native private test installs ([status](../plan/status/T37e4.md)); other administration methods await their joins |
-| [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
-| [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
+| [T37e5](../plan/tasks/T37e5.md) | enrolment on a connected private disposable single-edge test install | `621-enrol-edge` | 457 | staged at `35f81422` in Train 29 after SCR-195 acceptance. Held for positive root-only disposable enrolment with real daemons in both Linux musl jobs ([status](../plan/status/T37e5.md)) |
+| [T37f0](../plan/tasks/T37.md#t37f0-shared-http-statemismatch-response) | Shared HTTP `stateMismatch` response | `642-t37f` | 461 | staged at `c2a3c741` under [SCR-205](../scr/205-joining-state-mismatch-response.md); [status](../plan/status/T37f0.md) |
+| [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e and the linking prerequisites under T37f0 |
+| [T37g1](../plan/tasks/T37.md#t37g1-durable-recovery-completion-in-systemdb) | durable recovery completion in the existing system transaction | `618-t37g` | 455 | staged at `2488dc67` in Train 29 for the SCR-192 flag, version 6 migration and own-account completion predicate ([status](../plan/status/T37g1.md)) |
+| [T37g2](../plan/tasks/T37.md#t37g2-committed-revocation-positions) | confirm revoked candidate positions in the recovery transaction | `639-t37g2` | 456 | staged at `432417dc` in Train 29 for the tenancy portion of SCR-192 OP-4 ([status](../plan/status/T37g2.md)) |
+| [T37g](../plan/tasks/T37.md#t37g-the-recovery-calls) | the recovery calls | none | none | waits for T37g1, T37g2 and remaining SCR-192 review. T37e2 and T22b6 are recorded as merged. No real account before T37g merges |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written (public mode's way in, the profile), `rcgen` at G3 and T20c5; for a live CA key also O-31 (the CEO's); last |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |
 | [T39b](../plan/tasks/T39.md) | `edge-gate` starts | `310-t39b` | 223 | merged (223) ([status](../plan/status/T39b.md)) |
@@ -381,6 +401,9 @@ for combined verification.
 | [T44d4e](../plan/tasks/T44.md) | `doctor`: the certificate of port 25 (outline) | none | none | waits for SCR-111 (proposed) and a reader of a certificate's end |
 | [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (merged, 378, in train 21): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208). Restart requires T32c9 and T32c10. T44e1a covers disposable founding only. The operator command and SCR-070 test 8 remain open. |
 | [T44e1a](../plan/tasks/T44.md#t44e1a--disposable-first-foundation) | Disposable first-owner foundation fixture | `610-t44e1a` | 442 | staged locally in train 27 at `b12a45de` under SCR-184, after T32c9 and T32c10 ([status](../plan/status/T44e1a.md)) |
+| [T44e1a2](../plan/tasks/T44.md#t44e1a2--shared-bootstrap-descriptor-fixture) | Share the existing signed descriptor fixture between restart and HTTP tests | `628-descriptor-test` | 447 | staged locally in train 28 under SCR-193, stacked on #442 ([status](../plan/status/T44e1a2.md)) |
+| [T44e1a3](../plan/tasks/T44.md#t44e1a3--offline-founding-input-handoff) | Join offline domain answers and a reserved ID to disposable first foundation | `634-t44e-next` | 452 | reviewed and staged locally in train 28 under SCR-202, after #447 and T44e2a ([status](../plan/status/T44e1a3.md)) |
+| [T44e1a4](../plan/tasks/T44.md#t44e1a4--rootless-adoption-of-disposable-store-directories) | Verify rootless inode-preserving adoption and rollback | `640-t44e-adopt` | 459 | staged at `2e446552` for rootless fixture verification only under SCR-204 ([status](../plan/status/T44e1a4.md)) |
 | [T44e2a](../plan/tasks/T44.md) | `init`, round 1: the questions and the first DNS records | `596-t44e2a` | 433 | merged (433, in train 26) ([status](../plan/status/T44e2a.md)); offline DNS planning |
 | [T44e2b](../plan/tasks/T44.md) | `init`, the rest (outline) | none | none | waits for T44e2a, T44e1, T13d2a, T13d2b, T48a2, T45b, the request of T13, D-9, and the CEO (H6, WB-09); T44e3 is merged (378, in train 21) |
 | [T44e3](../plan/tasks/T44.md) | `init vault`: the folders `data`, `auth`, `backup` and the two databases | `508-t44e3` | 378 | merged (378, in train 21) ([status](../plan/status/T44e3.md)) |
@@ -394,7 +417,9 @@ for combined verification.
 | [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | merged (429, in train 26) ([status](../plan/status/T47b1.md)); disposable data only |
 | [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | merged (432, in train 26) ([status](../plan/status/T47b1a.md)); private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
 | [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | staged locally in train 27 at `13932d97` for disposable data ([status](../plan/status/T47b4a.md)); hosted checks pending |
-| [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set`, `Device/set`, `Device/revoke`, and doctor diagnostics | none | none | unreleased; writes wait for T47b1 and the account lock in T37 |
+| [T47b4b](../plan/tasks/T47.md#t47b4b-deviceset-on-the-private-test-install-listener) | `Device/set` on the private test-install TLS listener | `632-t47b-next` | 454 | reviewed and staged locally in train 28 for disposable data under SCR-200 ([status](../plan/status/T47b4b.md)). Joined private-client checks passed locally |
+| [T47b5](../plan/tasks/T47.md#t47b5-write-the-enrolled-members-key-row) | write the enrolled member's key row in test-only dispatch | `638-t47b5-key` | 462 | staged at `50fd5903` for test-only dispatch under SCR-203 ([status](../plan/status/T47b5.md)). Private startup waits for T17e2 |
+| [T47b](../plan/tasks/T47.md#t47b-remaining-key-and-device) | `Key/set`, `Device/revoke`, and doctor diagnostics | none | none | unreleased; writes wait for T47b1 and the account lock in T37 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b; T16c4 is merged (238) |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |
 | [T48a2](../plan/tasks/T48.md) | the order at a certificate authority (outline) | none | none | waits for T48a1, T20c5 and T30f; T39b is merged (223); the account at an authority is the CEO's (G5) |

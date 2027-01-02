@@ -1,15 +1,18 @@
-//! `Quota/get` and `Key/get` (cards T47a and T47b1, SCR-061 sections 8 and 9).
+//! `Quota/get`, `Key/get` and `Key/set` (SCR-061 sections 8 and 9, SCR-081).
 //!
 //! The handler gets the handle of the caller's own account and opens nothing (INV-11). Nothing is logged (INV-7).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use inkfold_store::{Keys, Usage};
+use inkfold_store::{Keys, KeysNow, KeysPatch, Usage};
 use inkfold_wire::{
-    Answer, Arguments, Bytes, BytesBetween, FixedBytes, Given, KeyGet, KeyGetAnswer, KeyObject,
-    KeyProperty, MethodErrorType, QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty, Singleton,
-    UnsignedInt,
+    Answer, Arguments, Bytes, BytesBetween, FixedBytes, Given, KeyGet, KeyGetAnswer, KeyHashes,
+    KeyObject, KeyPatch, KeyProperty, KeySet, KeySetAnswer, MethodErrorType, QuotaGet,
+    QuotaGetAnswer, QuotaObject, QuotaProperty, SetError, SetErrorName, Singleton, UnsignedInt,
+    Updated,
 };
+
+use sha2::{Digest, Sha256};
 
 use crate::{Ready, store_failed};
 
@@ -100,6 +103,112 @@ pub fn key_get(
         })
         .map_err(|_| MethodErrorType::ServerFail)
     }))
+}
+
+/// Prepares the enrolled caller's write using the login origin established by the vault.
+///
+/// # Errors
+/// Malformed arguments are refused before the prepared transaction runs. The transaction
+/// can refuse mismatched state, forbidden properties and store or serialization errors.
+pub fn key_set(args: Arguments, from_login: bool) -> Result<Ready, MethodErrorType> {
+    let KeySet {
+        account_id,
+        if_unchanged,
+        update,
+    } = args
+        .into_type()
+        .map_err(|_| MethodErrorType::InvalidArguments)?;
+
+    Ok(Box::new(move |handle| {
+        let mut answer = KeySetAnswer {
+            account_id,
+            updated: BTreeMap::new(),
+            not_updated: BTreeMap::new(),
+        };
+        let Some((id, patch)) = update.into_iter().next() else {
+            return key_set_answer(&answer);
+        };
+        let stored = KeysPatch {
+            key_bundle: patch.key_bundle.as_ref().map(BytesBetween::get),
+            signed_device_list: patch.signed_device_list.as_ref().map(BytesBetween::get),
+            wrapped_openpgp: patch.wrapped_openpgp.as_ref().map(BytesBetween::get),
+        };
+        let mut refused = Err(MethodErrorType::ServerFail);
+        let written = handle
+            .set_keys(&stored, |now| {
+                if !hashes_match(&if_unchanged, &now.keys) {
+                    refused = Err(MethodErrorType::StateMismatch);
+                    return None;
+                }
+                if let Some(error) = key_patch_refusal(now, &patch, from_login, &id.to_text()) {
+                    answer.not_updated.insert(id, error);
+                    refused = key_set_answer(&answer);
+                    return None;
+                }
+                answer.updated.insert(Singleton, Updated::AsAsked);
+                key_set_answer(&answer).ok()
+            })
+            .map_err(store_failed)?;
+        written.map_or(refused, Ok)
+    }))
+}
+
+fn key_set_answer(answer: &KeySetAnswer) -> Result<Answer, MethodErrorType> {
+    Answer::of(answer).map_err(|_| MethodErrorType::ServerFail)
+}
+
+fn hashes_match(expected: &KeyHashes, keys: &Keys) -> bool {
+    [
+        (&expected.key_bundle, keys.key_bundle.as_deref()),
+        (
+            &expected.signed_device_list,
+            Some(keys.signed_device_list.as_slice()),
+        ),
+        (&expected.wrapped_arks, Some(keys.wrapped_arks.as_slice())),
+        (
+            &expected.wrapped_openpgp,
+            Some(keys.wrapped_openpgp.as_slice()),
+        ),
+        (&expected.wrapped_mek, Some(keys.wrapped_mek.as_slice())),
+        (
+            &expected.wrapped_thread_hmac,
+            Some(keys.wrapped_thread_hmac.as_slice()),
+        ),
+        (&expected.wrapped_aik, Some(keys.wrapped_aik.as_slice())),
+    ]
+    .into_iter()
+    .all(|(expected, stored)| match expected {
+        Given::Absent => true,
+        Given::Null => stored.is_none(),
+        Given::Value(FixedBytes(digest)) => {
+            stored.is_some_and(|bytes| <[u8; 32]>::from(Sha256::digest(bytes)) == *digest)
+        }
+    })
+}
+
+fn key_patch_refusal(
+    now: &KeysNow,
+    patch: &KeyPatch,
+    from_login: bool,
+    id: &str,
+) -> Option<SetError> {
+    if id != Singleton.to_text() {
+        return Some(SetError::Only(SetErrorName::NotFound));
+    }
+    if patch.wrapped_arks.is_some()
+        || patch.wrapped_mek.is_some()
+        || patch.wrapped_thread_hmac.is_some()
+        || patch.wrapped_aik.is_some()
+        || (patch.wrapped_openpgp.is_some() && !from_login)
+    {
+        return Some(SetError::Only(SetErrorName::Forbidden));
+    }
+    if patch.key_bundle.is_some() && now.keys.key_bundle.is_none() && !now.has_inbox_and_junk {
+        return Some(SetError::InvalidProperties {
+            properties: vec!["keyBundle".into()],
+        });
+    }
+    None
 }
 
 fn key_object(

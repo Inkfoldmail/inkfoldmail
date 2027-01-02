@@ -357,4 +357,9 @@ impl Member for gate::Caller {
     fn device(&self) -> DeviceId {
         gate::Caller::device(self)
     }
+
+    #[cfg(test)]
+    fn is_login_origin(&self) -> bool {
+        self.origin() == inkfold_authsvc::tokens::Origin::Login
+    }
 }

@@ -35,7 +35,7 @@ pub(crate) trait Edge: Send + Sync {
     fn authority_known(&self) -> bool;
 }
 
-/// The only answer of the product until the snapshot of SCR-004 is built (`scr/070:126`).
+/// The unavailable-authority answer used outside SCR-195's private test-install exception.
 pub(crate) struct NoEdge;
 
 impl Edge for NoEdge {

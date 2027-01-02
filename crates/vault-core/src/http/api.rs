@@ -22,6 +22,13 @@ pub trait Member {
     fn role(&self) -> Role;
     /// The device that proved itself. It is looked up again before a call that changes state.
     fn device(&self) -> DeviceId;
+
+    /// Whether the checked token came from a login. Only the real gate projects this
+    /// in the application. Existing fixture callers have no login authority.
+    #[cfg(test)]
+    fn is_login_origin(&self) -> bool {
+        false
+    }
 }
 
 /// The login name could not be read.

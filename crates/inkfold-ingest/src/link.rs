@@ -113,6 +113,10 @@ pub trait OwnLink: Send + Sync {
     /// for.
     #[must_use]
     fn heard(&self, said: OutSaid) -> bool;
+
+    /// The link reached a terminal result, before any remaining answers are drained.
+    /// The owner is still dropped on cancellation or replacement.
+    fn ended(&self) {}
 }
 
 /// What the operator may have to hear of. The caller limits the lines that it logs.
@@ -223,6 +227,7 @@ pub(crate) async fn run_link<T: Take>(
         limit: None,
     };
     let Err(end) = listen(input, &mut talk, take, port, times).await;
+    own.ended();
     if matches!(end, End::Refused(_) | End::SecondHello) {
         talk.close().await;
     }
@@ -901,6 +906,89 @@ mod tests {
         fn heard(&self, _: OutSaid) -> bool {
             true
         }
+    }
+
+    struct Observe(std::sync::atomic::AtomicBool);
+
+    impl OwnLink for Observe {
+        fn ready(&self) -> impl Future<Output = ()> + Send {
+            pending()
+        }
+        fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
+            pending()
+        }
+        fn written(&self) {}
+        fn heard(&self, _: OutSaid) -> bool {
+            true
+        }
+        fn ended(&self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl Take for Nothing {
+        fn take(
+            &self,
+            _: &crate::Checked,
+            _: &[u8],
+            _: &[u8],
+            _: &mut dyn std::io::Read,
+        ) -> Outcome {
+            panic!("a ping and a hello do not write a record");
+        }
+    }
+
+    impl Port for Nothing {
+        fn submission_key(&self, _: &[u8]) {}
+        fn audit_head(&self, _: AuditHead) {}
+    }
+
+    #[test]
+    fn terminal_result_is_reported_before_a_blocked_pong_drains() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+        use tokio::io::AsyncWriteExt;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (mut peer, mut stream) = io::duplex(64);
+            // Fill the vault-to-edge half first, leaving no way to write the owed Pong.
+            stream.write_all(&[0; 64]).await.unwrap();
+            let mut frames = Vec::new();
+            EdgeToVault::Ping.write(&mut frames).unwrap();
+            EdgeToVault::Hello(inkfold_evp::Hello { proto: 1 })
+                .write(&mut frames)
+                .unwrap();
+            peer.write_all(&frames).await.unwrap();
+            let own = Observe(AtomicBool::new(false));
+            let work = Arc::default();
+            let take = Arc::new(Nothing);
+            let mut link = pin!(run_link(
+                stream,
+                &work,
+                &take,
+                &Nothing,
+                &own,
+                &|_| {},
+                watch::channel(false).1,
+                Times {
+                    silent: Duration::from_secs(120),
+                    frame: Duration::from_secs(60),
+                },
+            ));
+            poll_fn(|context| {
+                assert!(link.as_mut().poll(context).is_pending());
+                assert!(own.0.load(SeqCst));
+                Poll::Ready(())
+            })
+            .await;
+            let mut filled = [0; 64];
+            peer.read_exact(&mut filled).await.unwrap();
+            assert_eq!(link.await, (End::SecondHello, false));
+        });
     }
 
     /// Card T17d1, test 6, where the loop writes. That the memory is wiped no test can see without `unsafe`.

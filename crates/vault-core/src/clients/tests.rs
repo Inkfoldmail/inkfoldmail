@@ -64,6 +64,7 @@ fn one_store_and_one_pool() {
     let parts = Parts {
         data: &data,
         locks: &locks,
+        edge: Arc::new(crate::enrol::NoEdge),
         system: &system,
         store: &store,
         random: |_| true,

@@ -737,7 +737,7 @@ fn the_cost_of_a_member() {
         &db,
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<247) \
          INSERT INTO account SELECT randomblob(16),'m'||i,'member','active',1,1,NULL,1 FROM n; \
-         INSERT INTO device_index SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'; \
+         INSERT INTO device_index(device_id, account_uuid, cert_serial, revoked) SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'; \
          INSERT INTO address SELECT randomblob(32),1,uuid,'alias','active',NULL FROM account, (VALUES(1),(2),(3),(4))",
     );
     for n in 0..14 {

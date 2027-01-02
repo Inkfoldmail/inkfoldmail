@@ -2,7 +2,7 @@
 # A change here needs an accepted SCR (scr/README.md).
 dd945731d2e0a396b9043b7b48bab4018ab7e9c998149459cf5076f0affc6556  spec/account.sql
 dbe6042c30017d0811473207882d5127f5fb1652ae65a62c0197ab99afff0aa2  spec/auth.sql
-a548d1495227d8fb99c8664c5cb06c3ffdc4a1c01db8341b52e7fc821bf221ce  spec/system.sql
+cc6b82f55f19eeee02b56262ed40beb8a810b923a6d18cb11ad5f603e15d6aea  spec/system.sql
 cc0a70cdad05422883af2fb57a515b0deb01d4e4229a0ec4b334c924c5989f7b  vectors/address/mailbox.txt
 6a68e1137e8d1a801304671e8b52d7982b7b5855c76155f703484a10355c0e44  vectors/ark.json
 f8c793cc7fbdbc83bee873c8a5134fcc493b3f964a54848a5fefb9b789e5675b  vectors/ark.py

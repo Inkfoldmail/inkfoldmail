@@ -8,14 +8,20 @@ publish.workspace = true
 [dependencies]
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize"] }
 sha2 = { version = "0.11.3", default-features = false }
+zeroize = "=1.9.2"
 
 [dev-dependencies]
 inkfold-authsvc = { path = "../inkfold-authsvc" }
 inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }
+inkfold-signed = { path = "../inkfold-signed" }
 inkfold-store = { path = "../inkfold-store" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
+inkfold-wire = { path = "../inkfold-wire" }
+opaque-ke = { version = "=4.0.1", default-features = false, features = ["argon2", "ristretto255"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
+sha2-opaque = { package = "sha2", version = "=0.10.9", default-features = false }
 
 [lints]
 workspace = true

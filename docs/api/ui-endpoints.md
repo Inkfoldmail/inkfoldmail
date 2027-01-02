@@ -2,9 +2,9 @@
 
 What a client app needs from the server: how it connects, signs in, and reads and sends mail. For developers who have not read the
 specification. Implementation status as of 2027-01-01. The listener first merged at `b1e6bce4`. This
-guide also covers the local Train 29 candidate at `21f48556`. The candidate is held for the
-real-daemon login, Session and Inbox test (#449) and the first-device enrolment test (#457)
-on both Linux musl x86-64 and arm64. [Train status](../plan.md)
+guide records the disposable real-daemon login, Session and Inbox test (#449) and first-device
+enrolment test (#457) through #476 and #477. Both tests passed on hosted Linux musl x86-64 and
+ARM64. [Train status](../plan.md)
 
 > **Private test-install HTTPS is available.** With `test-install` and disposable keys, `vault-core` serves the routes marked **Test HTTPS**
 > below on the private network. Authenticated routes require an enrolled test device. First-device enrolment has its own prerequisites in
@@ -158,8 +158,8 @@ The access token lives 15 minutes, a refresh token 30 days from its own making. 
 ### 6.1 Login
 
 The native login, Session and Inbox test in #449 uses a provisioned disposable device and real
-`vault-core` and `vault-auth` daemons. Its required runs on both Linux musl architectures are pending
-for this candidate. First-device enrolment is covered separately in section 6.5. [T31a4](../../plan/status/T31a4.md)
+`vault-core` and `vault-auth` daemons. It passed on hosted Linux musl x86-64 and ARM64 in
+#476 and #477. First-device enrolment is covered separately in section 6.5. [T31a4](../../plan/status/T31a4.md)
 
 The password never leaves the client. The method is OPAQUE (RFC 9807) with ristretto255-SHA512, 3DH and Argon2id (64 MiB, 3 passes,
 1 lane), the context `inkfoldmail/opaque/v1`, and no identities. **Set the Argon2id values yourself, at login and at a
@@ -338,8 +338,9 @@ configuration has exactly one edge pin and the current authenticated EVP connect
 compatible `Welcome`. A disconnect or replacement clears that authority until a qualifying connection
 is ready again. If the authority check is reached while unavailable, the server returns `503`
 (`urn:x-inkfoldmail:error:edgeUnreachable`). Public mode and restored or unconfirmed routes keep the
-private listener closed. The positive first-device flow through the real daemons still awaits its
-root-only runs in both Linux musl jobs. [T37e5](../../plan/status/T37e5.md) · [SCR-195](../../scr/195-private-test-install-enrolment.md)
+private listener closed. The root-only first-device test passed through real daemons on
+disposable Linux musl x86-64 and ARM64 runners in #476 and #477.
+[T37e5](../../plan/status/T37e5.md) · [SCR-195](../../scr/195-private-test-install-enrolment.md)
 
 `GET /.well-known/inkfoldmail/enrol` returns a plain-text instruction to install the app and scan the code.
 `GET /.well-known/inkfoldmail/install` returns the stored descriptor bytes when available and `404` otherwise.
@@ -1336,7 +1337,7 @@ Use mocks for the remaining flows and for screens that need unimplemented client
 
 | Screen | Against a mock |
 |---|---|
-| Sign in on a known device, sign out, new password | The private test listener has these routes. The real-daemon login test still awaits both Linux musl runs (6.1) |
+| Sign in on a known device, sign out, new password | The private test listener has these routes. The disposable real-daemon login test passed on both Linux musl architectures (6.1) |
 | Token refresh and the proof, as a layer under everything | yes. Test the lost answer, the late answer and `deviceRevoked` first |
 | Mailbox list, unread numbers, create, sort and delete folders | yes, with test names |
 | Message list, paging, move, mark, Trash, live updates | yes |
@@ -1348,7 +1349,7 @@ Use mocks for the remaining flows and for screens that need unimplemented client
 | Aliases: list, label, switch off | yes, with test labels |
 | "Revoked", "suspended", "server unavailable" and "failed its check" | yes. Build these early |
 | Create or withdraw an invite | Use `Invite/set` on the test listener with an owner or administrator |
-| Complete enrolment | Test only within the disposable private boundary in 6.5. The real-daemon witness is pending |
+| Complete enrolment | Test only within the disposable private boundary in 6.5. The real-daemon test passed on both Linux musl architectures |
 | Recovery, remaining administration, push set-up | drawings only |
 
 Build the mock strict: it should refuse unknown members, a second use of a proof, a request above 1,048,576 bytes and more than 256 entries,
@@ -1378,7 +1379,7 @@ without which they do not open. On a shared computer the member chooses that not
 
 | Step | What happens | State |
 |---|---|---|
-| **The first device** | The owner makes an invite. The member scans it in an app (or uses the command-line client). The app makes the account key and shows 24 recovery words. This cannot be done on the page | Planned flow. The private test listener has the routes and requires the live single-edge connection. The real-daemon witness is pending (6.5) |
+| **The first device** | The owner makes an invite. The member scans it in an app (or uses the command-line client). The app makes the account key and shows 24 recovery words. This cannot be done on the page | The app flow is planned. The private test listener requires a live single-edge connection. Disposable real-daemon enrolment passed on both Linux musl architectures (6.5) |
 | **Another app** | An app that is already in shows a QR code. The new one scans it, the member types the password, and the first hands over the account key, encrypted. The server passes it on and cannot open it | **Open** (6.5) |
 | **Signing in on an app again** | The password, on a device that the account lists | Server calls available over **Test HTTPS** (6.1) |
 | **Switching the page on** | Off at first. The member switches it on in an app, after reading what it costs | **Proposed** |

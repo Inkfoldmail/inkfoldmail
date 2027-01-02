@@ -16,7 +16,12 @@ use inkfold_wire::{AccountId, Answer, Arguments, Budget, DeviceId, MethodErrorTy
 #[cfg(test)]
 use crate::account_locks::AccountLocks;
 use crate::administration::Administration;
+#[cfg(test)]
+use crate::http::api::completion::{Candidate, Observer, Ticket};
 use crate::http::api::{Member, Methods};
+
+#[cfg(test)]
+mod revocation;
 
 /// The device could not be looked up.
 pub struct NotKnown;
@@ -46,7 +51,11 @@ pub struct StoreMethods<S, C> {
     device_set_enabled: bool,
     #[cfg(test)]
     key_set_locks: Option<Arc<AccountLocks>>,
+    #[cfg(test)]
+    completion: Option<Arc<Observer<C>>>,
     administration: Option<Administration>,
+    #[cfg(test)]
+    revoke_for_test: Option<Arc<revocation::Revoke>>,
     callers: PhantomData<fn(C)>,
 }
 
@@ -66,7 +75,11 @@ impl<S, C> StoreMethods<S, C> {
             device_set_enabled: false,
             #[cfg(test)]
             key_set_locks: None,
+            #[cfg(test)]
+            completion: None,
             administration: None,
+            #[cfg(test)]
+            revoke_for_test: None,
             callers: PhantomData,
         }
     }
@@ -107,8 +120,21 @@ impl<S, C> StoreMethods<S, C> {
     /// Enables Key/set for tests exercising the write without a live publication path.
     #[cfg(test)]
     #[must_use]
-    fn with_key_set_for_test(mut self, locks: Arc<AccountLocks>) -> Self {
+    pub(crate) fn with_key_set_for_test(mut self, locks: Arc<AccountLocks>) -> Self {
         self.key_set_locks = Some(locks);
+        self
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    fn with_device_revoke_for_test(mut self, revoke: revocation::Revoke) -> Self {
+        self.revoke_for_test = Some(Arc::new(revoke));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_completion(mut self, observer: Arc<Observer<C>>) -> Self {
+        self.completion = Some(observer);
         self
     }
 
@@ -125,7 +151,7 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
     type Caller = C;
     type OfOne = OfOne<S>;
 
-    fn of(&self, caller: C) -> OfOne<S> {
+    fn of(&self, caller: &C) -> OfOne<S> {
         let account = caller.account();
         OfOne {
             store: Arc::clone(&self.store),
@@ -139,13 +165,38 @@ impl<S: Standing, C: Member + Send + Sync + 'static> Methods for StoreMethods<S,
             key_set_locks: self.key_set_locks.clone(),
             #[cfg(test)]
             from_login: caller.is_login_origin(),
+            #[cfg(test)]
+            committed: None,
             administration: self.administration.clone(),
+            #[cfg(test)]
+            revoke_for_test: self.revoke_for_test.clone(),
             account,
             device: caller.device(),
             // `account` comes from a checked token only.
             auth: AuthContext::made_by_vault_core(AccountUuid(account.0)),
             handle: None,
         }
+    }
+
+    #[cfg(test)]
+    fn completion(&self, caller: &C) -> Option<Ticket<C>> {
+        self.completion.as_ref()?.start(caller)
+    }
+
+    #[cfg(test)]
+    fn committed(handlers: OfOne<S>) -> Option<Candidate> {
+        handlers.committed
+    }
+}
+
+#[cfg(test)]
+impl<S: Standing, C: Member + Send + Sync + 'static> StoreMethods<S, C> {
+    pub(crate) fn read_first_bundle(&self, caller: &C) -> Result<Option<Vec<u8>>, MethodErrorType> {
+        self.of(caller)
+            .open(&caller.account().to_text())?
+            .keys()
+            .map(|keys| keys.key_bundle)
+            .map_err(store_failed)
     }
 }
 
@@ -162,10 +213,14 @@ pub struct OfOne<S> {
     #[cfg(test)]
     key_set_locks: Option<Arc<AccountLocks>>,
     administration: Option<Administration>,
+    #[cfg(test)]
+    revoke_for_test: Option<Arc<revocation::Revoke>>,
     account: AccountId,
     device: DeviceId,
     #[cfg(test)]
     from_login: bool,
+    #[cfg(test)]
+    committed: Option<Candidate>,
     auth: AuthContext,
     /// Opened by the first call that needs it. After a failure the next one tries again.
     handle: Option<AccountHandle>,
@@ -178,6 +233,33 @@ impl<S: Standing> OfOne<S> {
             Ok(false) => Err(MethodErrorType::Forbidden),
             Err(NotKnown) => Err(MethodErrorType::ServerFail),
         }
+    }
+
+    #[cfg(test)]
+    fn revoke_device_for_test(
+        &mut self,
+        revoke: &revocation::Revoke,
+        call: &AllowedCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        let runtime =
+            tokio::runtime::Handle::try_current().map_err(|_| MethodErrorType::ServerFail)?;
+        let _guard = runtime.block_on(revoke.locks.lock(self.account));
+        self.require_standing()?;
+        let parsed = arguments
+            .into_type()
+            .map_err(|_| MethodErrorType::InvalidArguments)?;
+        let handle = match self.handle.take() {
+            Some(handle) => handle,
+            None => self.open(call.account())?,
+        };
+        revoke.run(
+            &runtime,
+            self.account,
+            self.device,
+            parsed,
+            self.handle.insert(handle),
+        )
     }
 
     /// The account that the door has allowed. The store holds it against `auth`.
@@ -273,9 +355,19 @@ impl<S: Standing> Handlers for OfOne<S> {
                 tokio::runtime::Handle::try_current().map_err(|_| MethodErrorType::ServerFail)?;
             let _guard = runtime.block_on(locks.lock(self.account));
             self.require_standing()?;
-            let ready = inkfold_jmap::key_set(arguments, self.from_login)?;
+            let ready = inkfold_jmap::key_set_with_completion(arguments, self.from_login)?;
             let handle = self.open(call.account())?;
-            return ready(&handle);
+            let completed = ready(&handle)?;
+            if let Some(bundle) = completed.bundle {
+                Candidate::keep(&mut self.committed, bundle);
+            }
+            return Ok(completed.reply);
+        }
+        #[cfg(test)]
+        if method == Method::DeviceRevoke
+            && let Some(revoke) = self.revoke_for_test.clone()
+        {
+            return self.revoke_device_for_test(&revoke, &call, arguments);
         }
         let row = self.table.iter().find(|row| row.0 == method);
         let push = self.system.is_some()

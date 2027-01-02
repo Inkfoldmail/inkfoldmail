@@ -3,6 +3,8 @@
 use super::{BodyHash, Budget, Header, SignDkim, SigningRequest, Unfit};
 use crate::client::{self, CheckedMessage, MessageCheck};
 
+pub(crate) mod signed_pieces;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Error {
     Dkim(Unfit),

@@ -178,12 +178,18 @@ impl Header {
 /// Whether an answer is the two fields of SCR-057, decision 4, in their order, and nothing else. An empty line would end
 /// the header, and a third field would be one that nobody asked for.
 fn are_two_signatures(answer: &[u8]) -> bool {
-    let end = answer
+    signature_fields(answer).is_some()
+}
+
+fn signature_fields(answer: &[u8]) -> Option<[&[u8]; 2]> {
+    let second = answer
         .strip_prefix(b"DKIM-Signature: v=1;\r\n a=ed25519-sha256;\r\n")
-        .and_then(after_folded)
-        .and_then(|rest| rest.strip_prefix(b"DKIM-Signature: v=1;\r\n a=rsa-sha256;\r\n"))
-        .and_then(after_folded);
-    end.is_some_and(<[u8]>::is_empty)
+        .and_then(after_folded)?;
+    let end = second
+        .strip_prefix(b"DKIM-Signature: v=1;\r\n a=rsa-sha256;\r\n")
+        .and_then(after_folded)?;
+    end.is_empty()
+        .then_some([&answer[..answer.len() - second.len()], second])
 }
 
 /// What follows the folded lines at the start. `None` if one of them is blank or does not end in CRLF.

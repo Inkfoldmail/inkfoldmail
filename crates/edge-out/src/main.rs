@@ -19,7 +19,10 @@ mod fetch;
 mod outcome;
 #[cfg(test)]
 mod report;
-#[cfg(test)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T24f2b owns the running caller")
+)]
 mod report_queue;
 mod sandbox;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f2b serves with it"))]

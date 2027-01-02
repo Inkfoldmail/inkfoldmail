@@ -5,12 +5,15 @@ use inkfold_jmap::{
     BaseAddress, Caller, DeviceStanding, Handlers, MAX_SIZE_REQUEST, ReadRequest, RequestRefusal,
     Role, Served, WrittenSession, read_request, run_request, session,
 };
-use inkfold_wire::{AccountId, Budget, DeviceId, Error};
+use inkfold_wire::{AccountId, Budget, DeviceId, Error, FixedBytes, Response};
 
 use super::answer::{Answer, Refusal};
 use super::ceiling::MOST_ITEMS;
 use super::path::Route;
 use super::serve::Work;
+
+#[cfg(test)]
+pub(crate) mod completion;
 
 /// The most lists and objects inside each other in a request (SCR-060, decision 2).
 const MOST_LEVELS: usize = 16;
@@ -46,7 +49,17 @@ pub trait Methods: Send + Sync + 'static {
     type Caller: Member + Send + Sync + 'static;
     type OfOne: Handlers;
 
-    fn of(&self, caller: Self::Caller) -> Self::OfOne;
+    fn of(&self, caller: &Self::Caller) -> Self::OfOne;
+
+    #[cfg(test)]
+    fn completion(&self, _: &Self::Caller) -> Option<completion::Ticket<Self::Caller>> {
+        None
+    }
+
+    #[cfg(test)]
+    fn committed(_: Self::OfOne) -> Option<completion::Candidate> {
+        None
+    }
 }
 
 /// The [`Work`] of the vault. Logout and the password never come here: they are calls of
@@ -57,6 +70,13 @@ pub struct Api<L, M> {
     served: Served,
     logins: L,
     methods: M,
+}
+
+struct PendingResponse {
+    response: Result<Response, RequestRefusal>,
+    state: FixedBytes<32>,
+    #[cfg(test)]
+    bundle: Option<completion::Candidate>,
 }
 
 impl<L: Logins, M: Methods> Api<L, M> {
@@ -78,20 +98,24 @@ impl<L: Logins, M: Methods> Api<L, M> {
         session(&self.base, account, &login, &self.served).map_err(|_| Refusal::Fault)
     }
 
-    fn call(&self, caller: M::Caller, request: ReadRequest) -> Result<Vec<u8>, Refusal> {
+    fn call(&self, checked: &M::Caller, request: ReadRequest) -> Result<PendingResponse, Refusal> {
         // First: a fault here says that no call has run.
-        let state = self.session(&caller)?.state;
-        let account = caller.account().to_text();
-        let role = caller.role();
-        let mut handlers = self.methods.of(caller);
+        let state = self.session(checked)?.state;
+        let account = checked.account().to_text();
+        let role = checked.role();
+        let mut handlers = self.methods.of(checked);
         let caller = Caller {
             account: &account,
             role,
             device: DeviceStanding::Registered,
         };
         let response = run_request(caller, request, &mut handlers);
-        let response = response.map_err(once_begun)?;
-        response.finish(&state).map_err(|_| Refusal::Fault)
+        Ok(PendingResponse {
+            response,
+            state,
+            #[cfg(test)]
+            bundle: M::committed(handlers),
+        })
     }
 }
 
@@ -113,8 +137,53 @@ impl<L: Logins, M: Methods> Work for Api<L, M> {
     }
 
     fn run(&self, route: Route, caller: M::Caller, request: Self::Request) -> Option<Answer> {
+        Some(self.run_request(
+            route,
+            caller,
+            request,
+            #[cfg(test)]
+            None,
+        ))
+    }
+
+    #[cfg(test)]
+    fn completion(&self, caller: &M::Caller) -> Option<completion::Ticket<M::Caller>> {
+        self.methods.completion(caller)
+    }
+
+    #[cfg(test)]
+    fn run_with_completion(
+        &self,
+        route: Route,
+        caller: M::Caller,
+        request: Self::Request,
+        ticket: Option<completion::Ticket<M::Caller>>,
+    ) -> Option<Answer> {
+        Some(self.run_request(route, caller, request, ticket))
+    }
+}
+
+impl<L: Logins, M: Methods> Api<L, M> {
+    fn run_request(
+        &self,
+        route: Route,
+        caller: M::Caller,
+        request: Option<ReadRequest>,
+        #[cfg(test)] ticket: Option<completion::Ticket<M::Caller>>,
+    ) -> Answer {
         let done = match (route, request) {
-            (Route::Api, Some(request)) => self.call(caller, request),
+            (Route::Api, Some(request)) => self.call(&caller, request).and_then(|done| {
+                #[cfg(test)]
+                if let Some(ticket) = ticket
+                    && ticket.complete(caller, done.bundle)
+                {
+                    return Err(Refusal::Fault);
+                }
+                done.response
+                    .map_err(once_begun)?
+                    .finish(&done.state)
+                    .map_err(|_| Refusal::Fault)
+            }),
             (Route::Session, _) => self.session(&caller).map(|session| session.bytes),
             (Route::WebSocket, _) => Err(Refusal::UnknownPath),
             // An upload and a download never come here.
@@ -128,7 +197,9 @@ impl<L: Logins, M: Methods> Work for Api<L, M> {
                 _,
             ) => Err(Refusal::Fault),
         };
-        Some(done.map_or_else(Answer::Refused, Answer::Done))
+        #[cfg(not(test))]
+        drop(caller);
+        done.map_or_else(Answer::Refused, Answer::Done)
     }
 }
 

@@ -12,6 +12,7 @@ use core::time::Duration;
 
 pub mod device_list;
 mod format;
+pub mod pair;
 #[cfg(test)]
 mod tests;
 

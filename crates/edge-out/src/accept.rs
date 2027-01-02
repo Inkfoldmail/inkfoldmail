@@ -176,6 +176,7 @@ impl<'s> Taker<'s> {
             | VaultToEdge::Ack(_)
             | VaultToEdge::Nack(_)
             | VaultToEdge::Directory(_)
+            | VaultToEdge::DeviceList(_)
             | VaultToEdge::KeyBundle(_)
             | VaultToEdge::Pong => Err(Fault::Pipe),
         }

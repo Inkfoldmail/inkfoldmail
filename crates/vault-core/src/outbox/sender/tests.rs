@@ -540,7 +540,9 @@ impl Edge {
             OwnFrame::Done { id, account } => {
                 self.confirmed.insert((account, id));
             }
-            OwnFrame::KeyBundle(_) | OwnFrame::Directory(_) => panic!("not the sender's"),
+            OwnFrame::DevicePair { .. } | OwnFrame::KeyBundle(_) | OwnFrame::Directory(_) => {
+                panic!("not the sender's")
+            }
         }
     }
 
@@ -1165,7 +1167,7 @@ fn size_of_frame(frame: &OwnFrame) -> (u8, usize) {
         OwnFrame::Piece(bytes) => (2, bytes.len()),
         OwnFrame::Stop => (3, 0),
         OwnFrame::Done { .. } => (4, 0),
-        OwnFrame::KeyBundle(_) | OwnFrame::Directory(_) => (5, 0),
+        OwnFrame::DevicePair { .. } | OwnFrame::KeyBundle(_) | OwnFrame::Directory(_) => (5, 0),
     }
 }
 

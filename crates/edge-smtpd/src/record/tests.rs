@@ -285,6 +285,15 @@ impl Rig {
 
     /// `tamper` is the number of a read of the staged message and the byte of it that is flipped.
     fn with(late: usize, keyd: Keyd0, tamper: Option<(usize, usize)>) -> Self {
+        Self::with_receipt(late, keyd, tamper, true)
+    }
+
+    fn with_receipt(
+        late: usize,
+        keyd: Keyd0,
+        tamper: Option<(usize, usize)>,
+        receipt: bool,
+    ) -> Self {
         let rig = Self {
             keys: Keys0::new(late),
             staging: Place::new(),
@@ -321,7 +330,7 @@ impl Rig {
                 lock(&spooled).connections += 1;
                 let stall = *lock(&stall);
                 let (spooled, read) = (Arc::clone(&spooled), Arc::clone(&read));
-                let serving = spool_serve(stream, Arc::clone(&spooled), read, stall);
+                let serving = spool_serve(stream, Arc::clone(&spooled), read, stall, receipt);
                 tokio::spawn(async move {
                     serving.await;
                     lock(&spooled).ended += 1;
@@ -493,6 +502,7 @@ async fn spool_serve(
     spooled: Arc<Mutex<Spooled>>,
     read: Arc<Mutex<Reading>>,
     stall: Duration,
+    receipt: bool,
 ) {
     tokio::time::sleep(stall).await;
     let mut held = Vec::new();
@@ -536,6 +546,9 @@ async fn spool_serve(
             }
         }
         if stored {
+            if !receipt {
+                return;
+            }
             // The close is on its way if the staged message was dropped before the commit; if it is held until
             // `Stored`, it cannot come.
             for _ in 0..200 {
@@ -1036,10 +1049,12 @@ async fn the_producer_is_one_record_ahead_and_no_more() {
     let length = staged.length();
     let message = Message {
         received: received(&envelope, &authentication, &checked),
-        length,
-        bucket: smallest_body(length).and_then(smallest_bucket).unwrap(),
-        seipd_len: 4_096,
-        epoch: EPOCH,
+        shape: Shape {
+            length,
+            bucket: smallest_body(length).and_then(smallest_bucket).unwrap(),
+            seipd_len: 4_096,
+            epoch: EPOCH,
+        },
     };
     let (first, job) = recipients[0].prepare(&with, &message).await.ok().unwrap();
     let (ready, mut records) = mpsc::channel(1);
@@ -1342,4 +1357,187 @@ fn an_address_that_is_not_utf_8_is_left_out_and_marked() {
     assert_eq!(read.mail_from, "");
     assert_eq!(read.rcpt_to, ["a@example.com"]);
     assert_eq!(read.cut, Cut(0xdf));
+}
+
+const REPORT_ID: [u8; 16] = [0xd5; 16];
+const REPORT_RETURN: &str = "Sender@example.test";
+
+fn golden_report() -> String {
+    include_str!("../../../edge-out/src/report/fixtures/failed.txt").replace('\n', "\r\n")
+}
+
+impl BodySource for &[u8] {
+    async fn piece(&mut self, buffer: &mut [u8]) -> Result<Option<usize>, Stop> {
+        let n = self.read(buffer).await.map_err(|_| Stop::Failed)?;
+        Ok((n != 0).then_some(n))
+    }
+}
+
+async fn fixture_report(
+    rig: &Rig,
+    binding: Option<(Account, &str)>,
+    bytes: &[u8],
+) -> Result<HandedOver, Stop> {
+    let (account, return_to) = binding.ok_or(Stop::NoKey)?;
+    let (spool, keyd) = (rig.spool.path(), rig.keyd.path());
+    let with = Sealing {
+        spool: rig.spool.spool(&spool),
+        keyd: &keyd,
+        keyd_uid: rig.keyd.spool(&keyd).uid,
+        seal_limit: Duration::from_secs(20),
+        seal_keys: &rig.seal_keys,
+        install_id: INSTALL,
+        keys: &rig.keys.store,
+        spawn: crate::check::Seams::REAL.spawn,
+    };
+    let shape = Shape::new(with.seal_keys, bytes.len() as u64)?;
+    let routing = shape.routing(account, REPORT_ID, Hint::Inbox, HOUR);
+    let plaintext = encode_envelope(Plaintext {
+        from: Vec::new(),
+        to: Vec::new(),
+        cc: Vec::new(),
+        subject: "",
+        date: None,
+        message_id: "",
+        in_reply_to: Vec::new(),
+        references: Vec::new(),
+        snippet: "",
+        attachments: Vec::new(),
+        auth_summary: None,
+        spam_score: None,
+        mail_from: "",
+        rcpt_to: vec![return_to],
+        ip_net: &[],
+        content_sha256: sha256(bytes),
+        cut: Cut::NO_HEADER_FIELDS,
+    })?;
+    let (record, job) =
+        prepare_record(&with, &shape, account, REPORT_ID, routing, plaintext).await?;
+    let (handed, produced) = tokio::join!(
+        hand_over(rig.spool.spool(&spool), 1, [record], DEADLINES),
+        async {
+            let Job {
+                body,
+                pkesk,
+                envelope,
+                routing,
+                seipd,
+                sig,
+            } = job;
+            let mut input = bytes;
+            let digest = seal_body(
+                &mut input,
+                &shape,
+                body,
+                &pkesk,
+                AfterSeipd {
+                    envelope: &envelope,
+                    routing: &routing,
+                },
+                seipd,
+            )
+            .await?;
+            sig.send(sign(&with, shape.epoch, digest).await?)
+                .map_err(|_| Stop::Failed)
+        }
+    );
+    produced?;
+    Ok(handed)
+}
+
+#[tokio::test]
+async fn golden_report_opens_byte_for_byte_with_neutral_metadata() {
+    let rig = Rig::new();
+    let golden = golden_report();
+    let result = fixture_report(
+        &rig,
+        Some((Account(ALICE), REPORT_RETURN)),
+        golden.as_bytes(),
+    )
+    .await;
+    assert!(matches!(result, Ok(HandedOver::Stored)));
+    assert_eq!(rig.settled().await, 1);
+    let spooled = lock(&rig.spooled);
+    assert_eq!(spooled.commits, 1);
+    let [record] = spooled.records.as_slice() else {
+        panic!("one report record");
+    };
+    assert_eq!(record.account, ALICE);
+    assert_eq!(record.delivery_id, REPORT_ID);
+    assert_eq!(record.lengths[3], 0);
+    assert_eq!(record.epoch, EPOCH);
+    let mut expected_routing = vec![1];
+    expected_routing.extend_from_slice(&ALICE);
+    expected_routing.push(0);
+    expected_routing.extend_from_slice(&HOUR.to_be_bytes());
+    expected_routing.push(0);
+    expected_routing.extend_from_slice(&REPORT_ID);
+    assert_eq!(record.routing, expected_routing);
+    let [pkesk, envelope, seipd] = record.parts();
+    let mut out = Vec::new();
+    open_message(pkesk, seipd, &secret_key(), &mut out, &mut budget()).unwrap();
+    assert_eq!(out, golden.as_bytes());
+    opened(&rig, record, |read| {
+        assert_eq!(read.mail_from, "");
+        assert_eq!(read.cut.0 & Cut::MAIL_FROM.0, 0);
+        assert_eq!(read.rcpt_to, [REPORT_RETURN]);
+        assert_eq!(read.ip_net.len(), 0);
+        assert!(read.auth_summary.is_none() && read.spam_score.is_none());
+        assert_eq!(read.content_sha256, sha256(golden.as_bytes()));
+    });
+    let mut budget = fields::Budget {
+        bytes: 1 << 20,
+        fields: 0,
+    };
+    let mut hash = SealHash::start(pkesk, seipd.len() as u64, &mut budget).unwrap();
+    hash.seipd(seipd).unwrap();
+    let digest = hash
+        .finish(
+            AfterSeipd {
+                envelope,
+                routing: &record.routing,
+            },
+            EPOCH,
+        )
+        .unwrap();
+    check(
+        &rig.seal_keys,
+        &INSTALL,
+        EPOCH,
+        &digest,
+        &record.sig.unwrap(),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn report_without_binding_hands_off_nothing() {
+    let rig = Rig::new();
+    let golden = golden_report();
+    for binding in [None, Some((Account(CAROL), REPORT_RETURN))] {
+        assert!(matches!(
+            fixture_report(&rig, binding, golden.as_bytes()).await,
+            Err(Stop::NoKey)
+        ));
+    }
+    rig.assert_nothing_went_out(0).await;
+    assert_eq!(rig.signed.load(SeqCst), 0);
+}
+
+#[tokio::test]
+async fn report_commit_without_receipt_does_not_confirm_storage() {
+    let rig = Rig::with_receipt(usize::MAX, Keyd0::Good, None, false);
+    let golden = golden_report();
+    let result = fixture_report(
+        &rig,
+        Some((Account(ALICE), REPORT_RETURN)),
+        golden.as_bytes(),
+    )
+    .await;
+    assert!(matches!(result, Ok(HandedOver::MayBeStored)));
+    assert_eq!(rig.settled().await, 1);
+    let spooled = lock(&rig.spooled);
+    assert_eq!(spooled.commits, 1);
+    assert_eq!(spooled.records.len(), 1);
+    assert_eq!(spooled.records[0].delivery_id, REPORT_ID);
 }

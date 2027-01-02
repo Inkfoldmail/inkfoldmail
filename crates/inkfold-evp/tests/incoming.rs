@@ -103,7 +103,7 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
         ([0x21, 0, 0, 0, 0x82], LARGEST_FRAME, FrameError::Length),
         (header(33, 0x82), 36, FrameError::OverBudget),
     ];
-    for kind in [0, 0x80, 0x86, 0x8c, 0x0a, 0xff] {
+    for kind in [0, 0x80, 0x86, 0x8d, 0x0a, 0xff] {
         cases.push((header(33, kind), LARGEST_FRAME, FrameError::UnknownType));
     }
     for (len, kind) in [

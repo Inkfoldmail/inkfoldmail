@@ -110,7 +110,7 @@ impl Fixture {
             body.as_bytes(),
             &mut budget(),
             &[ADMIN],
-            &mut self.methods.of(checked),
+            &mut self.methods.of(&checked),
         )
         .unwrap()
         .finish(&FixedBytes([0; 32]))

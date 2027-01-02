@@ -20,7 +20,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::num::NonZeroU16;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 const DESCRIPTOR: &str = "install-descriptor";
@@ -460,6 +460,265 @@ fn private_bytes_absent(path: &Path, samples: &[&[u8]]) {
             );
         }
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum AdoptionError {
+    Refused,
+    UnresolvedRollback { data: bool, auth: bool },
+}
+
+struct AdoptionParent {
+    path: PathBuf,
+    fd: rustix::fd::OwnedFd,
+}
+
+impl AdoptionParent {
+    fn open(path: PathBuf) -> std::result::Result<Self, AdoptionError> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let fd = rustix::fs::open(
+            path.as_os_str().as_bytes(),
+            flags,
+            rustix::fs::Mode::empty(),
+        )
+        .map_err(|_| AdoptionError::Refused)?;
+        Ok(Self { path, fd })
+    }
+
+    fn unchanged(&self) -> bool {
+        rustix::fs::fstat(&self.fd).is_ok_and(|opened| {
+            fs::symlink_metadata(&self.path).is_ok_and(|named| {
+                i128::from(opened.st_dev) == i128::from(named.dev()) && opened.st_ino == named.ino()
+            })
+        })
+    }
+
+    fn matches(&self, name: &str, expected: Option<&Metadata>) -> bool {
+        match (fs::symlink_metadata(self.path.join(name)), expected) {
+            (Ok(named), Some(expected)) => same(&named, expected),
+            (Err(error), None) => error.kind() == ErrorKind::NotFound,
+            _ => false,
+        }
+    }
+
+    fn move_to(&self, target: &Self, name: &str) -> bool {
+        renameat_with(&self.fd, name, &target.fd, name, RenameFlags::NOREPLACE).is_ok()
+    }
+}
+
+fn adopt_stores(
+    scratch: &Scratch,
+    mut after_move: impl FnMut(usize) -> bool,
+) -> std::result::Result<(), AdoptionError> {
+    let refused = AdoptionError::Refused;
+    let locks = lock_layout(scratch).map_err(|_| AdoptionError::Refused)?;
+    let data = locks.0.metadata().map_err(|_| AdoptionError::Refused)?;
+    let auth = locks.1.metadata().map_err(|_| AdoptionError::Refused)?;
+    let stores = [("data", &data), ("auth", &auth)];
+    let source = AdoptionParent::open(scratch.path("vault"))?;
+    let destination = scratch.path("adopted");
+    fs::create_dir(&destination).map_err(|_| AdoptionError::Refused)?;
+    let target = AdoptionParent::open(destination)?;
+    let owners = scratch.owners();
+    let paths = [
+        ("data/system.db", owners.core),
+        ("auth/auth.db", owners.auth),
+        ("data/install-descriptor", owners.core),
+    ];
+    let files = paths.map(|(path, owner)| {
+        let meta = fs::symlink_metadata(source.path.join(path)).ok()?;
+        plain_file(&meta, owner).then_some((path, meta))
+    });
+    let [Some(system), Some(logins), Some(descriptor)] = files else {
+        return Err(refused);
+    };
+    let parents_match = || source.unchanged() && target.unchanged();
+    let placement_matches = |moved| {
+        parents_match()
+            && stores.iter().enumerate().all(|(index, (name, expected))| {
+                if index < moved {
+                    source.matches(name, None) && target.matches(name, Some(expected))
+                } else {
+                    source.matches(name, Some(expected)) && target.matches(name, None)
+                }
+            })
+    };
+
+    let mut moved = 0;
+    while moved < stores.len() && placement_matches(moved) {
+        if !source.move_to(&target, stores[moved].0) {
+            break;
+        }
+        moved += 1;
+        if !after_move(moved) {
+            break;
+        }
+        if moved == stores.len()
+            && placement_matches(moved)
+            && [&system, &logins, &descriptor]
+                .into_iter()
+                .all(|(name, expected)| target.matches(name, Some(expected)))
+        {
+            return Ok(());
+        }
+    }
+
+    let mut unresolved = [false; 2];
+    for index in (0..moved).rev() {
+        let (name, expected) = stores[index];
+        let restored = parents_match()
+            && target.matches(name, Some(expected))
+            && source.matches(name, None)
+            && target.move_to(&source, name)
+            && parents_match()
+            && source.matches(name, Some(expected))
+            && target.matches(name, None);
+        unresolved[index] = !restored;
+    }
+    drop(locks);
+    match unresolved {
+        [false, false] => Err(refused),
+        [data, auth] => Err(AdoptionError::UnresolvedRollback { data, auth }),
+    }
+}
+
+fn founded_fixture() -> Scratch {
+    let scratch = fixture();
+    let seed = random_secret::<32>().unwrap();
+    let identity = SigningKey::from_seed(&seed);
+    let domains = ["example.test".to_owned()];
+    let inputs = inputs(&identity, &domains);
+    assert_eq!(
+        first_owner(&scratch, &inputs, |_| Ok(()), drop),
+        Ok(EXPIRES)
+    );
+    scratch
+}
+
+#[test]
+fn rootless_adoption_keeps_the_store_and_file_inodes() {
+    let scratch = founded_fixture();
+    let relative = [
+        "data",
+        "auth",
+        "data/system.db",
+        "auth/auth.db",
+        "data/install-descriptor",
+    ];
+    let original =
+        relative.map(|name| fs::symlink_metadata(scratch.path("vault").join(name)).unwrap());
+    let descriptor = fs::read(scratch.path(DESCRIPTOR_PATH)).unwrap();
+
+    adopt_stores(&scratch, |moved| {
+        for (index, name) in ["data", "auth"].iter().enumerate() {
+            let parent = if index < moved { "adopted" } else { "vault" };
+            let lock = File::open(scratch.path(parent).join(name)).unwrap();
+            assert!(matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        }
+        true
+    })
+    .unwrap();
+
+    for (name, expected) in relative.into_iter().zip(&original) {
+        assert!(same(
+            &fs::symlink_metadata(scratch.path("adopted").join(name)).unwrap(),
+            expected
+        ));
+        assert!(!scratch.path("vault").join(name).exists());
+    }
+    assert_eq!(
+        fs::read(scratch.path("adopted/data/install-descriptor")).unwrap(),
+        descriptor
+    );
+    for name in ["adopted/data", "adopted/auth"] {
+        assert!(File::open(scratch.path(name)).unwrap().try_lock().is_ok());
+    }
+}
+
+#[test]
+fn a_collision_between_moves_restores_data_without_touching_the_destination() {
+    let scratch = founded_fixture();
+    let data = fs::metadata(scratch.path("vault/data")).unwrap();
+    let auth = fs::metadata(scratch.path("vault/auth")).unwrap();
+
+    let result = adopt_stores(&scratch, |moved| {
+        assert_eq!(moved, 1);
+        fs::write(scratch.path("adopted/auth"), "destination collision").unwrap();
+        true
+    });
+
+    assert_eq!(result, Err(AdoptionError::Refused));
+    assert!(same(
+        &fs::metadata(scratch.path("vault/data")).unwrap(),
+        &data
+    ));
+    assert!(same(
+        &fs::metadata(scratch.path("vault/auth")).unwrap(),
+        &auth
+    ));
+    assert!(!scratch.path("adopted/data").exists());
+    assert_eq!(
+        fs::read(scratch.path("adopted/auth")).unwrap(),
+        b"destination collision"
+    );
+}
+
+#[test]
+fn a_failure_after_both_moves_restores_both_stores() {
+    let scratch = founded_fixture();
+    let data = fs::metadata(scratch.path("vault/data")).unwrap();
+    let auth = fs::metadata(scratch.path("vault/auth")).unwrap();
+
+    assert_eq!(
+        adopt_stores(&scratch, |moved| moved != 2),
+        Err(AdoptionError::Refused)
+    );
+    assert!(same(
+        &fs::metadata(scratch.path("vault/data")).unwrap(),
+        &data
+    ));
+    assert!(same(
+        &fs::metadata(scratch.path("vault/auth")).unwrap(),
+        &auth
+    ));
+    assert!(!scratch.path("adopted/data").exists());
+    assert!(!scratch.path("adopted/auth").exists());
+}
+
+#[test]
+fn an_unsafe_auth_inverse_does_not_prevent_data_rollback() {
+    let scratch = founded_fixture();
+    let data = fs::metadata(scratch.path("vault/data")).unwrap();
+    let auth = fs::metadata(scratch.path("vault/auth")).unwrap();
+
+    let result = adopt_stores(&scratch, |moved| {
+        if moved == 2 {
+            fs::write(scratch.path("vault/auth"), "original-name collision").unwrap();
+            return false;
+        }
+        true
+    });
+
+    assert_eq!(
+        result,
+        Err(AdoptionError::UnresolvedRollback {
+            data: false,
+            auth: true
+        })
+    );
+    assert!(same(
+        &fs::metadata(scratch.path("vault/data")).unwrap(),
+        &data
+    ));
+    assert!(same(
+        &fs::metadata(scratch.path("adopted/auth")).unwrap(),
+        &auth
+    ));
+    assert!(!scratch.path("adopted/data").exists());
+    assert_eq!(
+        fs::read(scratch.path("vault/auth")).unwrap(),
+        b"original-name collision"
+    );
 }
 
 #[test]

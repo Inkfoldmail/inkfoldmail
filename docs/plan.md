@@ -22,10 +22,12 @@ four merged pull requests that belong to no card. The task graph will be
 card's own branch and arrives here when that card merges.
 
 Finish server development first. The vault client listener (T20d3) merged in train 25.
-Complete the remaining server cards, including the SMTP listener (T12c5b1) and confined
-Directory intake (T15n). Merge all server delivery pull requests and pass the full local
-server end-to-end suite before starting work in the separate client repository. After
-developing the client, run the full local end-to-end suite with both in a test install.
+The confined Directory startup witness (T15n, #428) merged as `970f9a80`.
+Post-merge verification is pending. The SMTP listener (T12c5b1) and the
+joint Directory path with the real vault and SMTP peers remain server work.
+Merge all server delivery pull requests and pass the full local server end-to-end
+suite before starting work in the separate client repository. After developing
+the client, run the full local end-to-end suite with both in a test install.
 
 Astra 6.3 leads as CTO, with separate Astra 6.3 reviewers and Sol 6.2 engineers at medium effort.
 Run 20 agents in parallel when independent work permits. See the [CEO's decision](company/decisions.md)
@@ -177,7 +179,7 @@ and x86-64. [Integration and acceptance](../plan/status/train-30.md).
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
-| [T15n](../plan/tasks/T15.md#t15n-a-directory-through-the-real-main-of-edge-spool-2027-01-01) | A Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | Held. The original `c78513fd` passed both real-UID musl profiles on x86-64 and aarch64 and its local `ci-local` run exited zero. On exact replay `70e59c44`, both Linux AArch64 musl profiles passed, all four detection controls failed as expected, and the rebuilt unmodified test-install passed. Hosted final-head checks and local V3 remain pending. This fixture precedes the joint vault/spool start. [Evidence](../plan/status/T15n.md) |
+| [T15n](../plan/tasks/T15.md#t15n-a-directory-through-the-real-main-of-edge-spool-2027-01-01) | A Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | Merged as `970f9a80`. All seven applicable PR checks passed at `c2c8e0a8`. The exact real-UID Directory case passed twice on each hosted Linux musl architecture. The local replay at `70e59c44` passed V3 and detected all four planted faults. Main push checks are pending. The joint real-peer start remains separate. [Evidence](../plan/status/T15n.md) |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |

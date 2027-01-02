@@ -39,8 +39,7 @@ at `76f91cc7`.
   was preserved. The join touched only references and their records.
 
 - At local integration head `1fc4a0a9`, an offline focused Nextest run passed all 86 selected
-  tests, with 1,353 outside the selection. It used a reserved existing build target. The final
-  head still requires a fresh worktree-local target.
+  tests, with 1,353 outside the selection. That run used a reserved existing build target.
   ```sh
   cargo nextest run --offline --locked -j 1 --no-fail-fast \
     -p vault-core -p inkfold-jmap -p inkfold-admin-api -p edge-out -p inkfoldmail \
@@ -63,4 +62,6 @@ at `76f91cc7`.
 - Train 27 joined the actual Train 26 merge `2ed9d035` at `4fde612b`. That merge matched
   Git's automatic merge tree and kept the previous Train 27 tree byte for byte. The prep
   changes after `75d51935` are documentation only.
-- Train 27's own hosted CI and Linux confinement checks remain pending.
+- [Train 27 (#469)](https://github.com/Inkfoldmail/inkfoldmail/pull/469) merged into
+  `main` at `de27dc9c`. All seven applicable hosted pull-request checks passed,
+  and all 12 checks passed on the resulting `main` run.

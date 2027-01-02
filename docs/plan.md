@@ -35,35 +35,30 @@ for the scope of the delegation.
 with #413, #417, #419, #422, #424, #425 and #427 after all four required checks passed. The
 post-merge run on `main` was still in progress at the last check.
 
-[Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) merged as `2ed9d035`
-with #429, #430, #432, #433 and #434 after all four hosted checks passed. The hosted workspace
-run passed 6,023 tests with 120 configured skips. Mutation checks reported 393 caught,
-two timeouts and six missed out of 401 mutations. The six missed in `key_get` and
-`key_bytes_or_null` need follow-up regression coverage.
+[Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) merged as
+`2ed9d035` with #429, #430, #432, #433 and #434 after all four applicable
+hosted checks passed. That train's hosted workspace run passed 6,023 tests
+with 120 skips. Its mutation run reported 393 caught, two timeouts and six
+missed out of 401. The later #473 fixtures add targeted `Key/get` coverage.
 
-The first six changes in Train 27 are #426 (kept submission keys), #436 (T24e decisions), #437
-(push subscription transaction), #438 (private test-install endpoint documentation), #439
-(founding preflight) and #440 (pinned DSN references). Train 27 (#469) reached local
-`origin/main` at `de27dc9c`, with the actual Train 26 merge in its ancestry.
+[Train 27 (#469)](https://github.com/Inkfoldmail/inkfoldmail/pull/469) merged as
+`de27dc9c`. All seven applicable hosted PR jobs and all 12 main push jobs
+passed. It includes #426 and #436 through #445, including the scoped native
+private listener joins for #443 `Invite/set` and #444 `Device/get`.
+[Historical integration evidence](../plan/status/train-27-extension.md).
 
-Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM parser split),
-#442 (disposable founder fixture), #443 (private `Invite/set`), #444 (private `Device/get`)
-and #445 (five additional pinned DSN references). See [the integration status](../plan/status/train-27-extension.md)
-for combined verification.
+[Train 28 and 29 (#476)](https://github.com/Inkfoldmail/inkfoldmail/pull/476)
+merged as `2abfdb15`. All 17 heads for #446 through #462 are in its ancestry.
+All seven applicable hosted PR jobs and all 12 main push jobs passed. The
+exact PR head `f6503e97` passed the #449 login and Inbox case and the #457
+live-edge enrolment case on Linux musl ARM64 and x86-64.
 
-Train 28 stages #446, #447, #448 and #450 through #454. It includes #449 provisionally.
-The candidate is held until the disposable login, Session and Inbox witness succeeds
-against the running vault daemons in both Linux musl jobs.
-
-Train 29 stages #455 and #456 for the SCR-192 tenancy work, plus #457 for live-edge
-enrolment on a disposable private install. The #449 login witness hold still applies.
-Train 29 is also held until #457's first-enrolment witness passes with real daemons
-in both Linux musl jobs. Train 29 also stages #458, #459, #460, #461 and #462.
-
-Train 30 replays #463 through #468, #470 and #472 through #475 on `f6503e97`,
-with the reviewed #474 correction as a separate join. The corrected #449 fixture is
-already in the base. See the [integration record](../plan/status/train-30.md).
-The #449 and #457 Linux musl witnesses and the final integrated gates remain pending.
+[Train 30 (#477)](https://github.com/Inkfoldmail/inkfoldmail/pull/477) merged as
+`f6d48755`. All seven applicable hosted PR jobs and all 12 main push jobs
+passed. The exact PR head `6810fdde` includes #463 through #468, #470 and
+#472 through #475, with the reviewed #474 correction joined separately.
+The exact #449 and #457 installer cases passed again on Linux musl ARM64
+and x86-64. [Integration and acceptance](../plan/status/train-30.md).
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|

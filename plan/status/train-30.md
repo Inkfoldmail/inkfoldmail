@@ -1,16 +1,38 @@
-# Train 30 local integration
+# Train 30 integration and acceptance
 
-## Replay on the Train 29 fixture correction
+## Merged acceptance
+
+[Train 30 (#477)](https://github.com/Inkfoldmail/inkfoldmail/pull/477) merged
+as `f6d48755e6ed7c2ce7e71c72807805dd8355be8d`. The merge includes the
+reviewed replay and the actual [Train 28 and 29 merge (#476)](https://github.com/Inkfoldmail/inkfoldmail/pull/476)
+at `2abfdb15`. All seven applicable hosted PR jobs passed at
+`6810fdde6834eae434bae4d4f4d3c58c1fc86bf2`, and all 12 main push jobs passed
+at `f6d48755`. The #476 and #469 PRs each passed their seven applicable
+hosted jobs, and the main pushes at `2abfdb15` and `de27dc9c` each passed
+all 12 jobs.
+
+The exact confined installer cases passed again on both Linux musl
+architectures, ARM64 and x86-64, at the #477 PR head.
+
+- #449 used `tests::an_enrolled_member_logs_in_and_reads_its_inbox`.
+- #457 used `tests::an_invited_owner_enrols_over_a_live_edge_link`.
+
+#473 adds regression fixtures for the targeted `Key/get` cases.
+Mutation evidence stays scoped to the cases and source pins exercised.
+The installed activation and real-mail gates remain held.
+
+## Historical replay and archived local integration
 
 Local branch `742-train-30` starts at `f6503e97` with the actual Train 27 merge and
 the corrected #449 fixture already in its ancestry. The original #474 source and
 the reviewed SCR-247 correction were joined separately. The corrected fixture and
-repository-check paths are retained. The historical results below apply to the archived
-train. Integrated builds and Linux acceptance for this replay remain pending.
+repository-check paths are retained. The historical results below apply
+to the archived local integration. At that point, the replay's integrated
+builds and Linux acceptance were pending.
 
 - Base: reviewed local Train 29 at `e245f29b7acdce48cd638e0438cfd9107aaa0bff`.
 - Branch: `657-train-30`. Staged membership includes #463–#468, #470 and #472–#475. The Train 29 documentation refresh and reviewed #449 fixture correction are integrated. Astra confirmed the join at `1af136e2`.
-- Integrated checks: focused macOS test runs and Git/static review. Train 29's root-only real-daemon login, Session and Inbox witness (#449) and first-enrolment witness (#457) still require both Linux musl architectures. #471 and #423 are outside this train. No live exposure or real-mail release.
+- Integrated checks at that stage covered focused portable tests and static review. The real-daemon #449 and #457 installer cases still awaited both Linux musl architectures. #471 and #423 are outside this train. Live exposure and real-mail release retain their separate gates.
 
 | PR | Exact source tip | Merge | Manual resolution |
 |---|---|---|---|
@@ -38,6 +60,6 @@ At `ac0c1a34`, the two focused `vault-core` runs used one job, offline mode, deb
 - Test-install: the same command with `--features test-install` and `| test(start::tests::with_keys::clients::)` appended to the filter passed 54 tests, with 745 outside the selection. All 16 private TLS startup cases passed.
 - `cargo fmt --all -- --check` and `git diff --check` passed. All 88 contract digests match. At `ac0c1a34`, offline `cargo xtask test-install-guard` passed for all four guarded packages. Default checks totaled 1,049 passing tests with 18 configured skips.
 - At `0fd889d0`, the focused joining, publication, methods and Key/get selection passed 78 tests (851 outside the selection). The `test-install` run passed 92 (726 outside), including all 16 private TLS startup cases. The scoped report and DeviceList flight selection passed 37 (1,513 outside).
-- At `1af136e2`, the portable `inkfold-testkit` install suite passed six tests in each of the default and `inkfold-config/test-install` configurations, with 26 configured skips in each. The device-key fixture passed in both runs. The edge-out unexpected-frame boundary test passed separately (one selected, 274 outside). Full workspace, hosted and Linux musl verification remain pending.
+- At `1af136e2`, the portable `inkfold-testkit` install suite passed six tests in each of the default and `inkfold-config/test-install` configurations, with 26 configured skips in each. The device-key fixture passed in both runs. The edge-out unexpected-frame boundary test passed separately (one selected, 274 outside). Full workspace, hosted and Linux musl verification were pending at that archived tip.
 
 T24e4a pair use stays fixture-only. T24d3 report transport, T24e6d live signing and dialogue joining, and live `Key/set` and `Device/revoke` activation remain held.

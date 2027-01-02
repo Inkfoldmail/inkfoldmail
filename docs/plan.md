@@ -22,10 +22,12 @@ four merged pull requests that belong to no card. The task graph will be
 card's own branch and arrives here when that card merges.
 
 Finish server development first. The vault client listener (T20d3) merged in train 25.
-Complete the remaining server cards, including the SMTP listener (T12c5b1) and confined
-Directory intake (T15n). Merge all server delivery pull requests and pass the full local
-server end-to-end suite before starting work in the separate client repository. After
-developing the client, run the full local end-to-end suite with both in a test install.
+The confined Directory startup witness (T15n, #428) merged as `970f9a80`.
+[Post-merge checks](https://github.com/Inkfoldmail/inkfoldmail/actions/runs/53262406255). The SMTP listener (T12c5b1) and the
+joint Directory path with the real vault and SMTP peers remain server work.
+Merge all server delivery pull requests and pass the full local server end-to-end
+suite before starting work in the separate client repository. After developing
+the client, run the full local end-to-end suite with both in a test install.
 
 Astra 6.3 leads as CTO, with separate Astra 6.3 reviewers and Sol 6.2 engineers at medium effort.
 Run 20 agents in parallel when independent work permits. See the [CEO's decision](company/decisions.md)
@@ -35,35 +37,30 @@ for the scope of the delegation.
 with #413, #417, #419, #422, #424, #425 and #427 after all four required checks passed. The
 post-merge run on `main` was still in progress at the last check.
 
-[Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) merged as `2ed9d035`
-with #429, #430, #432, #433 and #434 after all four hosted checks passed. The hosted workspace
-run passed 6,023 tests with 120 configured skips. Mutation checks reported 393 caught,
-two timeouts and six missed out of 401 mutations. The six missed in `key_get` and
-`key_bytes_or_null` need follow-up regression coverage.
+[Train 26 (#435)](https://github.com/Inkfoldmail/inkfoldmail/pull/435) merged as
+`2ed9d035` with #429, #430, #432, #433 and #434 after all four applicable
+hosted checks passed. That train's hosted workspace run passed 6,023 tests
+with 120 skips. Its mutation run reported 393 caught, two timeouts and six
+missed out of 401. The later #473 fixtures add targeted `Key/get` coverage.
 
-The first six changes in Train 27 are #426 (kept submission keys), #436 (T24e decisions), #437
-(push subscription transaction), #438 (private test-install endpoint documentation), #439
-(founding preflight) and #440 (pinned DSN references). Train 27 (#469) reached local
-`origin/main` at `de27dc9c`, with the actual Train 26 merge in its ancestry.
+[Train 27 (#469)](https://github.com/Inkfoldmail/inkfoldmail/pull/469) merged as
+`de27dc9c`. All seven applicable hosted PR jobs and all 12 main push jobs
+passed. It includes #426 and #436 through #445, including the scoped native
+private listener joins for #443 `Invite/set` and #444 `Device/get`.
+[Historical integration evidence](../plan/status/train-27-extension.md).
 
-Train 27 continues from its six-member review head `6c2455db` with #441 (DKIM parser split),
-#442 (disposable founder fixture), #443 (private `Invite/set`), #444 (private `Device/get`)
-and #445 (five additional pinned DSN references). See [the integration status](../plan/status/train-27-extension.md)
-for combined verification.
+[Train 28 and 29 (#476)](https://github.com/Inkfoldmail/inkfoldmail/pull/476)
+merged as `2abfdb15`. All 17 heads for #446 through #462 are in its ancestry.
+All seven applicable hosted PR jobs and all 12 main push jobs passed. The
+exact PR head `f6503e97` passed the #449 login and Inbox case and the #457
+live-edge enrolment case on Linux musl ARM64 and x86-64.
 
-Train 28 stages #446, #447, #448 and #450 through #454. It includes #449 provisionally.
-The candidate is held until the disposable login, Session and Inbox witness succeeds
-against the running vault daemons in both Linux musl jobs.
-
-Train 29 stages #455 and #456 for the SCR-192 tenancy work, plus #457 for live-edge
-enrolment on a disposable private install. The #449 login witness hold still applies.
-Train 29 is also held until #457's first-enrolment witness passes with real daemons
-in both Linux musl jobs. Train 29 also stages #458, #459, #460, #461 and #462.
-
-Train 30 replays #463 through #468, #470 and #472 through #475 on `f6503e97`,
-with the reviewed #474 correction as a separate join. The corrected #449 fixture is
-already in the base. See the [integration record](../plan/status/train-30.md).
-The #449 and #457 Linux musl witnesses and the final integrated gates remain pending.
+[Train 30 (#477)](https://github.com/Inkfoldmail/inkfoldmail/pull/477) merged as
+`f6d48755`. All seven applicable hosted PR jobs and all 12 main push jobs
+passed. The exact PR head `6810fdde` includes #463 through #468, #470 and
+#472 through #475, with the reviewed #474 correction joined separately.
+The exact #449 and #457 installer cases passed again on Linux musl ARM64
+and x86-64. [Integration and acceptance](../plan/status/train-30.md).
 
 | Card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -182,7 +179,7 @@ The #449 and #457 Linux musl witnesses and the final integrated gates remain pen
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | `485-t15m` | 352 | merged (352, in train 17) ([status](../plan/status/T15m.md)); test installs only |
-| [T15n](../plan/tasks/T15.md#t15n-a-directory-through-the-real-main-of-edge-spool-2027-01-01) | A Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | Held. The original `c78513fd` passed both real-UID musl profiles on x86-64 and aarch64 and its local `ci-local` run exited zero. On exact replay `70e59c44`, both Linux AArch64 musl profiles passed, all four detection controls failed as expected, and the rebuilt unmodified test-install passed. Hosted final-head checks and local V3 remain pending. This fixture precedes the joint vault/spool start. [Evidence](../plan/status/T15n.md) |
+| [T15n](../plan/tasks/T15.md#t15n-a-directory-through-the-real-main-of-edge-spool-2027-01-01) | A Directory through the real `main` of `edge-spool` | `582-t15n` | 428 | Merged as `970f9a80`. All seven applicable PR checks passed at `c2c8e0a8`. The exact real-UID Directory case passed twice on each hosted Linux musl architecture. The local replay at `70e59c44` passed the full local checks and detected all four planted faults. [Post-merge checks](https://github.com/Inkfoldmail/inkfoldmail/actions/runs/53262406255). The joint real-peer start remains separate. [Evidence](../plan/status/T15n.md) |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
@@ -342,7 +339,7 @@ The #449 and #457 Linux musl witnesses and the final integrated gates remain pen
 | [T31a1b](../plan/tasks/T31.md) | the harness of a test install starts `edge-keyd` and `edge-smtpd`; the way down when daemons depend on each other | `405-t31a1b` | 283 | merged (283) |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | `515-t31a2` | 385 | merged (385, in train 20) |
 | [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T13c2, T12c2b (being built; SCR-111 is accepted), T12c3a, T33c, T12c4b to T12c4e and T12c5b1; T15g4 (merged (329, in train 11)), T13c3 (merged (314, in train 6)), T12c2a (merged (287, in train 5)) and T31a1c (merged (322, in train 8)) are done |
-| [T31a4](../plan/tasks/T31.md#t31a4-a-disposable-member-logs-in-and-reads-its-inbox) | a disposable member logs in through real vault daemons and reads its Inbox | `623-server-login` | 449 | provisionally staged in Train 28 under SCR-196. Train 29 joins the account fixture correction after the hosted Session 500 and [SCR-237](../scr/237-t31a4-fixture-and-repository-checks.md) ([status](../plan/status/T31a4.md)). Both Linux musl witnesses remain required on the joined head |
+| [T31a4](../plan/tasks/T31.md#t31a4-a-disposable-member-logs-in-and-reads-its-inbox) | a disposable member logs in through real vault daemons and reads its Inbox | `623-server-login` | 449 | integrated via #476 after the Session 500 fixture correction and [SCR-237](../scr/237-t31a4-fixture-and-repository-checks.md). Exact disposable daemon login and Inbox witness passed on both Linux musl architectures in #476 and #477 ([status](../plan/status/T31a4.md)) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | `175-t32b1-migrate-account` | 147 | merged (147) |
 | [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | `395-t32b2` | 273 | merged (273). Released by the CTO on 2026-12-30; ruled: `cargo mutants` over the files the card owns only, locally. T32b1 (147), T32c2 (178) and pull request 155, which it waited for, are merged |
@@ -376,9 +373,9 @@ The #449 and #457 Linux musl witnesses and the final integrated gates remain pen
 | [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | merged (221): the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | `518-t37e` | 387 | part A (the writes) is merged (387, in train 22); parts B (T37e2) and C (T37e3) are rows of their own |
 | [T37e2](../plan/tasks/T37.md) | the enrolment calls over HTTP (part B of T37e): the three paths, the order of refusals, the `Keys` of the joining check, the two files under `/.well-known/` | `564-t37e2` | 412 | merged (412, in train 24); built on `560-train-22` (409); nothing on this branch starts a listener (pull request 413, T20d3, starts one) |
-| [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | merged (400, in train 22) ([status](../plan/status/T37e3.md)); built and tested in-process; private listener wiring is staged in T37e4 (#443) |
-| [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | staged locally in train 27 at `d569031b` for native private test installs ([status](../plan/status/T37e4.md)); the separate T34d join stages `Account/query` in train 28 |
-| [T37e5](../plan/tasks/T37e5.md) | enrolment on a connected private disposable single-edge test install | `621-enrol-edge` | 457 | staged at `35f81422` in Train 29 after SCR-195 acceptance. Held for positive root-only disposable enrolment with real daemons in both Linux musl jobs ([status](../plan/status/T37e5.md)) |
+| [T37e3](../plan/tasks/T37.md) | `Invite/set` (part C of T37e) | `550-t37e3` | 400 | portable handler merged in #400 (Train 22) ([status](../plan/status/T37e3.md)). Private listener wiring from #443 merged via #469 in T37e4 |
+| [T37e4](../plan/tasks/T37.md#t37e4-serve-inviteset-over-jmap-in-private-test-installs) | Serve `Invite/set` over JMAP | `622-t37e4` | 443 | merged on `main` via Train 27 (#469, `de27dc9c`), including the reviewed `d569031b` default-test fixture correction. Native private test installs only ([status](../plan/status/T37e4.md)) |
+| [T37e5](../plan/tasks/T37e5.md) | enrolment on a connected private disposable single-edge test install | `621-enrol-edge` | 457 | reviewed source `35f81422` integrated via #476. Exact root-only disposable enrolment witness passed on both Linux musl architectures in #476 and #477 ([status](../plan/status/T37e5.md)) |
 | [T37f0](../plan/tasks/T37.md#t37f0-shared-http-statemismatch-response) | Shared HTTP `stateMismatch` response | `642-t37f` | 461 | staged at `c2a3c741` under [SCR-205](../scr/205-joining-state-mismatch-response.md); [status](../plan/status/T37f0.md) |
 | [T37f1](../plan/tasks/T37.md#t37f1-link-a-second-device-on-the-private-test-server) | Complete second-device linking on the private test server | `650-t37f1` | — | held pending the remaining [SCR-211](../scr/211-private-device-linking.md) decisions and activation prerequisites. #470 covers only T37f1a admission |
 | [T37f1a](../plan/tasks/T37.md#t37f1a-bound-existing-joining-first-step-work) | Bound existing joining first-step work | `650-t37f1` | 470 | reviewed and staged in Train 30 under SCR-211 OP-11; [status](../plan/status/T37f1a.md) |
@@ -431,7 +428,7 @@ The #449 and #457 Linux musl witnesses and the final integrated gates remain pen
 | [T47b1](../plan/tasks/T47.md#t47b1-keyget) | Read-only `Key/get` | `592-t47b1` | 429 | merged (429, in train 26) ([status](../plan/status/T47b1.md)); disposable data only |
 | [T47b1a](../plan/tasks/T47.md#t47b1a-keyget-at-private-test-install-startup) | Read-only `Key/get` at private test-install startup | `597-t47b1a` | 432 | merged (432, in train 26) ([status](../plan/status/T47b1a.md)); private test installs only; hosted Linux startup tests passed on x86-64 and arm64, including the TLS API call |
 | [T47b1b](../plan/tasks/T47.md#t47b1b-focused-keyget-regression-witnesses) | `Key/get` regression and mutation coverage | `658-key-get-tests` | 473 | staged in Train 30 ([status](../plan/status/T47b1b.md)); additive fixtures only |
-| [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | staged locally in train 27 at `13932d97` for disposable data ([status](../plan/status/T47b4a.md)); hosted checks pending |
+| [T47b4a](../plan/tasks/T47.md#t47b4a-read-only-deviceget-on-the-private-test-install-listener) | Read-only `Device/get` on the private test-install TLS listener | `611-device-get` | 444 | merged through Train 27 [#469](https://github.com/Inkfoldmail/inkfoldmail/pull/469) at `de27dc9c` for disposable data. Hosted checks passed ([status](../plan/status/T47b4a.md)) |
 | [T47b4b](../plan/tasks/T47.md#t47b4b-deviceset-on-the-private-test-install-listener) | `Device/set` on the private test-install TLS listener | `632-t47b-next` | 454 | reviewed and staged locally in train 28 for disposable data under SCR-200 ([status](../plan/status/T47b4b.md)). Joined private-client checks passed locally |
 | [T47b5](../plan/tasks/T47.md#t47b5-write-the-enrolled-members-key-row) | write the enrolled member's key row in test-only dispatch | `638-t47b5-key` | 462 | staged at `50fd5903` for test-only dispatch under SCR-203 ([status](../plan/status/T47b5.md)). Private startup waits for T17e2 |
 | [T47b6](../plan/tasks/T47.md#t47b6-devicerevoke-checked-write-and-eviction) | Test-only `Device/revoke` commit and eviction path | `644-device-revoke` | 467 | reviewed and staged in Train 30 at `960e7126` with disposable fixtures under SCR-206 ([status](../plan/status/T47b6.md)); live activation and hosted checks pending |

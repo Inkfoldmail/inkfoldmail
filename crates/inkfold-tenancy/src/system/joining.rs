@@ -684,6 +684,22 @@ impl<'a> Joining<'a> {
         self.recovered_device_in_steps(device, revoke, &mut || {})
     }
 
+    /// Commits recovery and confirms revoked rows by position in the exact filtered candidate slice.
+    ///
+    /// Bit zero corresponds to the first candidate. Only this account's revoked rows contribute
+    /// bits. An existing successful replay returns zero.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::recovered_device`].
+    pub fn recovered_device_with_confirmations(
+        &self,
+        device: DeviceId,
+        revoke: &[DeviceId],
+    ) -> Result<Result<u16, JoinRefusal>, SystemError> {
+        self.recovery_write(device, revoke, &mut || {})
+    }
+
     /// `step` is called between the steps, for the crash test.
     pub(super) fn recovered_device_in_steps(
         &self,
@@ -691,6 +707,15 @@ impl<'a> Joining<'a> {
         revoke: &[DeviceId],
         step: &mut dyn FnMut(),
     ) -> Result<Result<(), JoinRefusal>, SystemError> {
+        Ok(self.recovery_write(device, revoke, step)?.map(drop))
+    }
+
+    fn recovery_write(
+        &self,
+        device: DeviceId,
+        revoke: &[DeviceId],
+        step: &mut dyn FnMut(),
+    ) -> Result<Result<u16, JoinRefusal>, SystemError> {
         if revoke.len() > REVOKED {
             return Ok(Err(JoinRefusal::Shape));
         }
@@ -712,9 +737,20 @@ impl<'a> Joining<'a> {
                 step();
             }
             match known {
-                None => self.add_if_room(transaction, device, true, step),
-                // The same call again finds every id revoked: both were one transaction.
-                Some((true, false)) if revoked == 0 => Ok(Ok(())),
+                None => {
+                    if let Err(refusal) = self.add_if_room(transaction, device, true, step)? {
+                        return Ok(Err(refusal));
+                    }
+                    let mut confirmed = 0;
+                    for (position, candidate) in revoke.iter().enumerate() {
+                        if self.standing(transaction, *candidate)? == Some((true, true)) {
+                            confirmed |= 1 << position;
+                        }
+                    }
+                    Ok(Ok(confirmed))
+                }
+                // Keep the changed-row test for replay. An existing success confirms nothing.
+                Some((true, false)) if revoked == 0 => Ok(Ok(0)),
                 Some(_) => Ok(Err(JoinRefusal::DeviceExists)),
             }
         })

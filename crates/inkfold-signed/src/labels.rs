@@ -89,6 +89,9 @@ pub const ENROLMENT_BINDING: Label = Label("inkfoldmail/v1/sig/enrolment-binding
 /// write a record; the edge's writer is card T13g's.
 pub const SUBMISSION_KEY_SIG: Label = Label("inkfoldmail/v1/sig/submission-key");
 
+/// The start of the signed bytes of a submission statement (SCR-108, decision 6).
+pub const SUBMISSION_SIG: Label = Label("inkfoldmail/v1/sig/submission");
+
 /// The start of the signed bytes of an install descriptor (SCR-070, decision 2).
 pub const INSTALL_DESCRIPTOR: Label = Label("inkfoldmail/v1/sig/install-descriptor");
 
